@@ -235,12 +235,19 @@ const QuizModule = {
 
         const banner = document.getElementById('feedbackBanner');
         const feedbackContent = document.getElementById('feedbackContent');
+        const sa = window.VOCAB_SYN_ANT && window.VOCAB_SYN_ANT[String(question.target_word || '').toLowerCase()];
+        let saNote = '';
+        if (sa) {
+            const synTxt = (sa.synonyms || []).map(s => s.split('/')[0].trim()).join(', ');
+            const antTxt = (sa.antonyms || []).map(a => a.split('/')[0].trim()).join(', ');
+            saNote = `<div class="quiz-synant-note">${synTxt ? `<span><strong>Syn:</strong> ${escapeHtml(synTxt)}</span>` : ''}${antTxt ? `<span><strong>Ant:</strong> ${escapeHtml(antTxt)}</span>` : ''}</div>`;
+        }
 
         if (isCorrect) {
             btnElem.classList.add('opt-correct');
             banner.className = 'feedback-card correct';
             banner.style.display = 'flex';
-            feedbackContent.innerHTML = `<strong>回答正确</strong> — ${escapeHtml(question.target_word)}: ${escapeHtml(question.correct_meaning)}`;
+            feedbackContent.innerHTML = `<strong>回答正确</strong> — ${escapeHtml(question.target_word)}: ${escapeHtml(question.correct_meaning)}${saNote}`;
             sounds.playCorrect();
         } else {
             btnElem.classList.add('opt-wrong');
@@ -254,7 +261,7 @@ const QuizModule = {
 
             banner.className = 'feedback-card wrong';
             banner.style.display = 'flex';
-            feedbackContent.innerHTML = `<strong>选错</strong> — 正确答案是 <strong>${escapeHtml(question.target_word)}</strong>（${escapeHtml(question.correct_meaning)}）`;
+            feedbackContent.innerHTML = `<strong>选错</strong> — 正确答案是 <strong>${escapeHtml(question.target_word)}</strong>（${escapeHtml(question.correct_meaning)}）${saNote}`;
             sounds.playWrong();
 
             // Record mistake into list

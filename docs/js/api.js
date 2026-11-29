@@ -270,10 +270,80 @@ function requireUser() {
     return acc;
 }
 
+function ensureMissingSeedLists(store) {
+    const seed = window.EC_SEED_DATA;
+    if (!store || !seed || !Array.isArray(seed.lists) || !Array.isArray(seed.words)) return false;
+    if (!Array.isArray(store.lists)) store.lists = [];
+    if (!Array.isArray(store.words)) store.words = [];
+
+    let changed = false;
+    const existingListNames = new Set(store.lists.map(l => String(l.name || '').trim().toLowerCase()));
+    const allInOneList = store.lists.find(l => String(l.name || '').includes('我的首选词库')) || null;
+    const existingAllWords = new Set(
+        allInOneList
+            ? store.words.filter(w => Number(w.list_id) === Number(allInOneList.id)).map(w => String(w.word || '').toLowerCase())
+            : []
+    );
+
+    // Auto-deliver any newly released official EC Packet lists (e.g., Packet 4) to existing student accounts
+    for (const sList of seed.lists) {
+        const nameKey = String(sList.name || '').trim().toLowerCase();
+        if (!nameKey || !nameKey.includes('packet 4')) continue;
+        if (!existingListNames.has(nameKey)) {
+            const newLid = nextId(store.lists);
+            store.lists.push({
+                id: newLid,
+                name: sList.name,
+                description: sList.description || '',
+                sort_order: sList.sort_order ?? store.lists.length,
+                created_at: sList.created_at || new Date().toISOString()
+            });
+            existingListNames.add(nameKey);
+            const seedWords = seed.words.filter(w => Number(w.list_id) === Number(sList.id));
+            for (const sw of seedWords) {
+                store.words.push({
+                    id: nextId(store.words),
+                    list_id: newLid,
+                    word: sw.word,
+                    meaning: sw.meaning,
+                    phonetic: sw.phonetic || '',
+                    example_en: sw.example_en || '',
+                    example_cn: sw.example_cn || '',
+                    wrong_count: 0,
+                    correct_count: 0,
+                    mastered: 0,
+                    created_at: sw.created_at || new Date().toISOString()
+                });
+                if (allInOneList && !existingAllWords.has(String(sw.word || '').toLowerCase())) {
+                    store.words.push({
+                        id: nextId(store.words),
+                        list_id: allInOneList.id,
+                        word: sw.word,
+                        meaning: sw.meaning,
+                        phonetic: sw.phonetic || '',
+                        example_en: sw.example_en || '',
+                        example_cn: sw.example_cn || '',
+                        wrong_count: 0,
+                        correct_count: 0,
+                        mastered: 0,
+                        created_at: sw.created_at || new Date().toISOString()
+                    });
+                    existingAllWords.add(String(sw.word || '').toLowerCase());
+                }
+            }
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 function loadUserStore() {
     const acc = requireUser();
     if (!acc.data || !Array.isArray(acc.data.lists) || !Array.isArray(acc.data.words)) {
         acc.data = cloneSeedData();
+    }
+    if (ensureMissingSeedLists(acc.data)) {
+        saveUserStore(acc.data).catch(() => {});
     }
     return acc.data;
 }

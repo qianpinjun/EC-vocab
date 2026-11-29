@@ -84,12 +84,16 @@ def _has_leading_clause(sentence):
         return True
     return False
 
-# Semantically & grammatically curated bilingual story beats for ALL 137 EC vocabulary words.
+# Semantically & grammatically curated bilingual story beats for ALL 157 EC vocabulary words.
 # Every single sentence matches the word's exact English collocation, part of speech, and real-world meaning!
 WORD_STORY_BEATS = {
     "a class act": (
         "even her toughest rival had to admit that the veteran mentor was {WORD_TAG} who treated every newcomer with grace.",
         "连她最强劲的对手也不得不承认，那位资深导师真是位“{MEANING_TAG}”，对待每位新人都风度翩翩。"
+    ),
+    "abound": (
+        "local nature journals noted that the restored coastal marshes now {WORD_TAG} with rare birds and native reeds.",
+        "当地自然志记录道，修复后的沿海沼泽如今“{MEANING_TAG}”着珍稀鸟类与原生芦苇。"
     ),
     "abstain": (
         "when the committee finally called for a vote, two undecided members chose to {WORD_TAG} until more evidence arrived.",
@@ -151,6 +155,10 @@ WORD_STORY_BEATS = {
         "everyone rehearsed twice more because nobody wanted to {WORD_TAG} the opening presentation in front of the visiting faculty.",
         "大家又多排练了两遍，因为谁也不想在来访教师面前把开场展示给“{MEANING_TAG}”了。"
     ),
+    "braggart": (
+        "everyone quietly appreciated the humble captain far more than the loud {WORD_TAG} who took credit for the team's win.",
+        "大家在心里都更敬佩谦逊的队长，而非那个抢占全队功劳、爱炫耀的“{MEANING_TAG}”。"
+    ),
     "buoy": (
         "the warm applause from the audience helped {WORD_TAG} the young speaker's spirits during the toughest round of questions.",
         "观众席传来的热烈掌声，在最棘手的提问环节极大地“{MEANING_TAG}”了这位年轻演讲者的信心。"
@@ -158,6 +166,10 @@ WORD_STORY_BEATS = {
     "bystander": (
         "an observant {WORD_TAG} who had witnessed the morning incident from across the street stepped forward with the exact timestamp.",
         "一位当时在街对面目睹早间经过的细心“{MEANING_TAG}”主动站出来，提供了准确的时间点。"
+    ),
+    "cache": (
+        "behind a loose brick in the basement, the archivist discovered a hidden {WORD_TAG} of nineteenth-century harbor maps.",
+        "在地下室一块松动的砖块后，档案员发现了一批秘密保存的十九世纪海港地图“{MEANING_TAG}”。"
     ),
     "canvass": (
         "over the weekend, volunteers fanned out across four neighborhoods to {WORD_TAG} residents and collect honest feedback.",
@@ -174,6 +186,10 @@ WORD_STORY_BEATS = {
     "circumvent": (
         "the audit uncovered an awkward attempt to {WORD_TAG} standard safety reviews by filing the paperwork late on a Friday.",
         "审计发现了一起拙劣的企图——有人试图在周五临近下班时提交文件，以此“{MEANING_TAG}”标准安全审查。"
+    ),
+    "clarification": (
+        "before publishing the chart, the editor emailed the town clerk to request an official {WORD_TAG} of the budget numbers.",
+        "在刊登图表之前，主编发邮件向市政书记员请求对预算数字作出正式的“{MEANING_TAG}”。"
     ),
     "clutter": (
         "piles of unindexed folders threatened to {WORD_TAG} the entire workspace until the interns sorted them by year.",
@@ -206,6 +222,10 @@ WORD_STORY_BEATS = {
     "demure": (
         "beneath her {WORD_TAG} manner at the seminar table lay one of the sharpest analytical minds in the department.",
         "在研讨会桌旁她举止“{MEANING_TAG}”，而在这份克制之下，却藏着全系最敏锐的思辨头脑之一。"
+    ),
+    "despondent": (
+        "after two prototypes failed in a row, the young designer briefly grew {WORD_TAG} before a mentor helped her pinpoint the flaw.",
+        "连续两台原型机测试失败后，年轻设计师一度感到十分“{MEANING_TAG}”，直到导师帮她找到了症结。"
     ),
     "detestable": (
         "nearly every reader agreed that spreading fabricated rumors about a classmate was a truly {WORD_TAG} tactic.",
@@ -242,6 +262,10 @@ WORD_STORY_BEATS = {
     "embargo": (
         "the history chapter explained how a sudden trade {WORD_TAG} had once forced coastal merchants to rethink their entire supply chain.",
         "历史章节解释了一场突如其来的贸易“{MEANING_TAG}”，当年曾如何迫使沿海商人们重构整条供应链。"
+    ),
+    "embezzle": (
+        "court files from 1924 revealed how a corrupt clerk attempted to {WORD_TAG} relief funds meant for dockworkers' families.",
+        "1924年的法庭卷宗揭露了一名贪腐职员如何企图“{MEANING_TAG}”原本拨给码头工人家庭的救济金。"
     ),
     "emblem": (
         "the brass compass engraved above the archway had long served as the town's proud {WORD_TAG} of perseverance.",
@@ -323,6 +347,10 @@ WORD_STORY_BEATS = {
         "after hours in the chilly sea air, they were relieved to sit by the warm stone {WORD_TAG} and dry their notebooks.",
         "在寒冷的海风中奔波数小时后，他们终于得以围坐在温暖的石砌“{MEANING_TAG}”旁，烘干潮湿的笔记本。"
     ),
+    "heartrending": (
+        "tucked inside the ledger was a {WORD_TAG} letter written by a sailor saying goodbye to his family before a storm.",
+        "账簿里夹着一封水手在风暴前与家人诀别的信件，读来实在“{MEANING_TAG}”。"
+    ),
     "horrid": (
         "braving the {WORD_TAG} sleet outside, three dedicated volunteers still arrived early to open the community center.",
         "顶着窗外“{MEANING_TAG}”的雨夹雪，三名尽责的志愿者依然提前赶到，打开了社区中心的大门。"
@@ -363,6 +391,14 @@ WORD_STORY_BEATS = {
         "turning {WORD_TAG} at the brick clocktower, they found the side entrance to the quiet municipal archive.",
         "在红砖钟楼处拐向“{MEANING_TAG}”小路，他们便找到了通往静谧市政档案馆的侧门。"
     ),
+    "leisurely": (
+        "after turning in the final manuscript, she took a {WORD_TAG} walk under the autumn maples along the canal.",
+        "交出终稿后，她沿着运河在秋日枫树下进行了一场“{MEANING_TAG}”散步。"
+    ),
+    "lethargic": (
+        "without fresh air in the crowded study hall, even eager debaters began to feel {WORD_TAG} by late afternoon.",
+        "闷热拥挤的自习室里缺乏新鲜空气，到了傍晚连精力旺盛的辩手们也开始显得“{MEANING_TAG}”。"
+    ),
     "lionize": (
         "newspapers were quick to {WORD_TAG} the solo inventor, though she insisted on sharing credit with her entire lab team.",
         "各大报纸很快便将这位发明家“{MEANING_TAG}”，但她坚持把荣誉与整个实验室团队共享。"
@@ -370,6 +406,10 @@ WORD_STORY_BEATS = {
     "make a clean breast of": (
         "sensing the truth would surface anyway, the student treasurer decided to {WORD_TAG} the accounting error right away.",
         "意识到真相迟早会浮出水面，学生财务干事决定立刻就账目失误“{MEANING_TAG}”。"
+    ),
+    "malady": (
+        "physicians at the harbor clinic worked tirelessly to diagnose the unfamiliar seasonal {WORD_TAG} affecting sailors.",
+        "海港诊所的医生们不知疲倦地研究，试图诊断困扰水手们的那种罕见季节性“{MEANING_TAG}”。"
     ),
     "mar": (
         "a single careless typo on the cover page could {WORD_TAG} weeks of careful editing, so they proofread every line twice.",
@@ -386,6 +426,10 @@ WORD_STORY_BEATS = {
     "mellifluous": (
         "the cellist's {WORD_TAG} phrasing filled the small recital hall and immediately hushed the restless crowd.",
         "大提琴手“{MEANING_TAG}”的乐句回荡在小型音乐厅里，瞬间让躁动的人群安静下来。"
+    ),
+    "mellow": (
+        "golden late-afternoon light cast a {WORD_TAG} glow across the brick reading room as the cello rehearsal began.",
+        "大提琴排练开始时，傍晚的金色斜阳为红砖阅览室洒下一片“{MEANING_TAG}”微光。"
     ),
     "meticulously": (
         "each fragile map was {WORD_TAG} photographed under soft museum lighting before being returned to its acid-free folder.",
@@ -414,6 +458,10 @@ WORD_STORY_BEATS = {
     "nepotism": (
         "adopting blind resume screening was a deliberate step to eliminate any suspicion of {WORD_TAG} in internship selections.",
         "在实习选拔中采用匿名简历筛选，正是为了彻底消除人们对“{MEANING_TAG}”的任何疑虑。"
+    ),
+    "nomadic": (
+        "travel sketches in the exhibit traced how {WORD_TAG} herders adapted their portable tents to changing mountain seasons.",
+        "展出的旅行速写记录了“{MEANING_TAG}”牧民如何顺应山间季节变化搭建便携帐篷。"
     ),
     "non-sequitur": (
         "the moderator pointed out an obvious {WORD_TAG} when someone argued that a longer lunch break would lower library late fees.",
@@ -471,6 +519,10 @@ WORD_STORY_BEATS = {
         "eager for an early scoop, the freshman reporter tried not to {WORD_TAG} the busy curator with repetitive questions.",
         "渴望抢先拿到独家消息的大一记者，尽量克制着不去用重复的问题“{MEANING_TAG}”忙碌的策展人。"
     ),
+    "piecemeal": (
+        "lacking a single large grant, the volunteers restored the historic boathouse {WORD_TAG} over four quiet weekends.",
+        "由于缺少一次性大额拨款，志愿者们利用四个安静的周末“{MEANING_TAG}”修复了历史悠久的船屋。"
+    ),
     "pontificate": (
         "the seminar worked best when participants shared concrete evidence instead of pausing to {WORD_TAG} at length.",
         "当参与者分享扎实证据而不是长篇大论地“{MEANING_TAG}”时，研讨会的效果最好。"
@@ -483,9 +535,21 @@ WORD_STORY_BEATS = {
         "compared with the sweeping goals on the banner, the initial starter budget looked frustratingly {WORD_TAG}.",
         "与横幅上宏大的目标相比，最初的启动预算显得令人沮丧地“{MEANING_TAG}”。"
     ),
+    "quest": (
+        "every footnote in the professor's notebook reflected a lifelong {WORD_TAG} for verifiable historical truth.",
+        "教授笔记本里的每一条脚注，都折射出她对可验证历史真相的毕生“{MEANING_TAG}”。"
+    ),
     "quibble": (
         "with only ten minutes left before submission, there was no time to {WORD_TAG} over whether to use a semicolon or a dash.",
         "距离提交只剩十分钟，大家实在没时间再为该用分号还是破折号而“{MEANING_TAG}”了。"
+    ),
+    "random": (
+        "instead of a {WORD_TAG} guess, the engineering students ran three controlled trials to verify the sensor.",
+        "工科学生们没有靠“{MEANING_TAG}”猜测，而是做了三轮对照实验来验证传感器。"
+    ),
+    "rant": (
+        "rather than letting the town hall turn into a noisy {WORD_TAG}, the moderator invited residents to present specific evidence.",
+        "主持人没有让市政听证会沦为嘈杂的“{MEANING_TAG}”，而是请居民们逐一提出具体证据。"
     ),
     "ratify": (
         "the student assembly met on Thursday afternoon to formally {WORD_TAG} the updated club charter.",
@@ -507,6 +571,10 @@ WORD_STORY_BEATS = {
         "renovated to its original splendor, the domed reading room once again possessed a quiet, {WORD_TAG} elegance.",
         "修缮恢复原貌之后，这座穹顶阅览室再度散发出沉静而“{MEANING_TAG}”的典雅气度。"
     ),
+    "reinforce": (
+        "additional timber beams were installed before autumn storms to {WORD_TAG} the century-old pier.",
+        "在秋日风暴来临之前，工人们加装了木梁以“{MEANING_TAG}”这座百年老码头。"
+    ),
     "resourceful": (
         "when the main microphone failed, a {WORD_TAG} technician quickly rerouted the audio through a backup mixer.",
         "主麦克风突发故障时，一位“{MEANING_TAG}”的技术员迅速通过备用调音台重新接通了音频。"
@@ -522,6 +590,10 @@ WORD_STORY_BEATS = {
     "scrimp": (
         "to afford the field-trip train tickets, the photography club had to {WORD_TAG} on printing supplies for two months.",
         "为了凑齐外出采风的火车票钱，摄影社不得不在印刷耗材上连续“{MEANING_TAG}”了两个月。"
+    ),
+    "seclusion": (
+        "retreating into quiet {WORD_TAG} inside the hilltop observatory, the novelist completed her final chapters in peace.",
+        "在山顶天文台安静的“{MEANING_TAG}”之中，小说家心无旁骛地完成了最后几章。"
     ),
     "see the punishment through": (
         "rather than asking for special leniency, the captain accepted the bench suspension and resolved to {WORD_TAG} with dignity.",
@@ -551,6 +623,10 @@ WORD_STORY_BEATS = {
         "after two hours of deadlock, a fresh compromise on shared lab hours finally broke the {WORD_TAG}.",
         "僵持两小时后，一份关于共享实验室时段的新折中方案终于打破了“{MEANING_TAG}”。"
     ),
+    "status": (
+        "years of selfless volunteer work earned the retired librarian unmatched civic {WORD_TAG} throughout the town.",
+        "多年无私的志愿服务为这位退休图书管理员赢得了全城无与伦比的公民“{MEANING_TAG}”。"
+    ),
     "stifle": (
         "her column argued that healthy classrooms welcomed thoughtful questions instead of letting rigid rules {WORD_TAG} genuine curiosity.",
         "她的专栏指出，健康的课堂欢迎深思熟虑的提问，而不会让死板的条框去“{MEANING_TAG}”真正的好奇心。"
@@ -574,6 +650,10 @@ WORD_STORY_BEATS = {
     "trifle with": (
         "the lab supervisor emphasized that no student should ever {WORD_TAG} chemical storage protocols.",
         "实验室主管郑重强调，任何学生都绝不能“{MEANING_TAG}”化学品存放规程。"
+    ),
+    "turmoil": (
+        "even during a week of economic {WORD_TAG}, neighborhood merchants organized a steady food co-op to keep families calm.",
+        "即便在经历了一周的经济“{MEANING_TAG}”之际，社区商户们仍组织起稳健的食品合作社安抚民心。"
     ),
     "up": (
         "glancing {WORD_TAG} at the vaulted ceiling, visitors noticed dates from 1894 painted along the wooden beams.",

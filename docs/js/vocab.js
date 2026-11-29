@@ -210,10 +210,15 @@ const VocabModule = {
 
         let filtered = this.words;
         if (filterQuery) {
-            filtered = this.words.filter(w =>
-                w.word.toLowerCase().includes(filterQuery) ||
-                w.meaning.toLowerCase().includes(filterQuery)
-            );
+            filtered = this.words.filter(w => {
+                const sa = window.VOCAB_SYN_ANT && window.VOCAB_SYN_ANT[String(w.word || '').toLowerCase()];
+                const saText = sa ? `${sa.en_def || ''} ${(sa.synonyms || []).join(' ')} ${(sa.antonyms || []).join(' ')}`.toLowerCase() : '';
+                return (
+                    w.word.toLowerCase().includes(filterQuery) ||
+                    w.meaning.toLowerCase().includes(filterQuery) ||
+                    saText.includes(filterQuery)
+                );
+            });
         }
 
         if (filtered.length === 0) {
@@ -226,6 +231,15 @@ const VocabModule = {
         if (table) table.style.display = 'table';
 
         filtered.forEach((item, idx) => {
+            const sa = window.VOCAB_SYN_ANT && window.VOCAB_SYN_ANT[String(item.word || '').toLowerCase()];
+            let synAntHtml = '';
+            if (sa) {
+                const enDefHtml = sa.en_def ? `<div class="vocab-en-def">${escapeHtml(sa.en_def)}</div>` : '';
+                const synChips = (sa.synonyms || []).map(s => `<span class="vocab-syn-tag"><b>Syn</b> ${escapeHtml(s)}</span>`).join('');
+                const antChips = (sa.antonyms || []).map(a => `<span class="vocab-ant-tag"><b>Ant</b> ${escapeHtml(a)}</span>`).join('');
+                synAntHtml = `${enDefHtml}<div class="vocab-synant-row">${synChips}${antChips}</div>`;
+            }
+
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td>${idx + 1}</td>
@@ -233,7 +247,10 @@ const VocabModule = {
                     <span class="word-term">${escapeHtml(item.word)}</span>
                     ${item.phonetic ? `<span class="word-phonetic">${escapeHtml(item.phonetic)}</span>` : ''}
                 </td>
-                <td class="word-meaning">${escapeHtml(item.meaning)}</td>
+                <td class="word-meaning">
+                    <div>${escapeHtml(item.meaning)}</div>
+                    ${synAntHtml}
+                </td>
                 <td class="word-context">${escapeHtml(item.example_en || '（系统将自动匹配情境）')}</td>
                 <td>
                     <span class="badge-mistake ${item.wrong_count > 0 ? 'has-errors' : ''}">
