@@ -1,13 +1,14 @@
 import json
 import os
 from werkzeug.security import generate_password_hash, check_password_hash
-from config import BASE_DIR, DATA_DIR
+from config import BASE_DIR, DATA_DIR, ADMIN_USERNAME
 from database import db_cursor
 from security import mask_email
 
 
 def _load_starter_seed():
     candidates = [
+        os.path.join(DATA_DIR, 'starter_vocab.json'),
         os.path.join(BASE_DIR, 'data', 'starter_vocab.json'),
         os.path.join(BASE_DIR, 'docs', 'data', 'vocab.json'),
     ]
@@ -42,8 +43,10 @@ class UserModel:
         password = password or ''
         email = (email or '').strip()
 
-        if len(username) < 2:
-            raise ValueError("用户名至少需要 2 个字符")
+        if len(username) < 2 or len(username) > 40:
+            raise ValueError("用户名长度需在 2-40 个字符之间")
+        if username.lower() == (ADMIN_USERNAME or 'admin').strip().lower():
+            raise ValueError("admin 为系统保留管理员账号，不可注册")
         if len(password) < 4:
             raise ValueError("密码至少需要 4 个字符")
 
@@ -621,9 +624,13 @@ class AdminModel:
             raise ValueError("新密码至少需要 4 个字符")
         pw_hash = generate_password_hash(new_password)
         with db_cursor() as cur:
-            cur.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, target_user_id))
-            if cur.rowcount == 0:
+            cur.execute("SELECT id, COALESCE(is_admin, 0) AS is_admin FROM users WHERE id = ?", (target_user_id,))
+            row = cur.fetchone()
+            if not row:
                 raise ValueError("目标账号不存在")
+            if row['is_admin']:
+                raise ValueError("不能通过学生管理接口重置管理员密码")
+            cur.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, target_user_id))
 
     @staticmethod
     def toggle_disabled(target_user_id):
@@ -842,6 +849,11 @@ class AdminModel:
             AdminModel.save_template(tpl)
         elif scope.startswith('user:'):
             uid = int(scope.split(':', 1)[1])
+            lists = VocabListModel.get_all_lists(uid)
+            target = next((l for l in lists if int(l['id']) == list_id), None)
+            if target:
+                list_name = target['name']
+                list_desc = target.get('description', '')
             added = WordModel.batch_add_words(uid, list_id, word_items)
         else:
             raise ValueError("无效的词库管理范围")

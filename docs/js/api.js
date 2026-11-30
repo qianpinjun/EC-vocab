@@ -1057,17 +1057,27 @@ const API = {
             for (const rawLine of (text || '').trim().split('\n')) {
                 const line = rawLine.trim();
                 if (!line) continue;
-                const parts = line.split(/[\t,：:\-—]+|\s{2,}/);
                 let w = '';
                 let m = '';
-                if (parts.length >= 2) {
-                    w = parts[0].trim();
-                    m = line.slice(parts[0].length).replace(/^[\t,：:\-—\s]+/, '').trim();
+                if (line.includes('|')) {
+                    const p = line.split('|').map(s => s.trim());
+                    w = p[0] || '';
+                    m = p[1] || '';
+                } else if (line.includes('\t')) {
+                    const p = line.split('\t').map(s => s.trim());
+                    w = p[0] || '';
+                    m = p.slice(1).join(' ').trim();
                 } else {
-                    const idx = line.indexOf(' ');
-                    if (idx > 0) {
-                        w = line.slice(0, idx).trim();
-                        m = line.slice(idx + 1).trim();
+                    const sepMatch = line.match(/^(.+?)(?:\s+[-—]+\s+|\s*[：:,]\s*|\s{2,})(.+)$/);
+                    if (sepMatch) {
+                        w = sepMatch[1].trim();
+                        m = sepMatch[2].trim();
+                    } else {
+                        const idx = line.indexOf(' ');
+                        if (idx > 0) {
+                            w = line.slice(0, idx).trim();
+                            m = line.slice(idx + 1).trim();
+                        }
                     }
                 }
                 if (w && m) parsed.push({ word: w, meaning: m });
@@ -1407,6 +1417,13 @@ const API = {
             }
         },
         async _broadcastToStudents(name, description, wordItems) {
+            if (getEdgeUrl() && getEdgeToken()) {
+                const res = await edgeFetch('/admin/wordbanks/broadcast', {
+                    method: 'POST',
+                    body: JSON.stringify({ name, description, words: wordItems || [] })
+                });
+                return Number(res.pushed_students || 0);
+            }
             const map = await this._fetchAllCloudUsers();
             let count = 0;
             for (const [k, row] of map.entries()) {
@@ -1634,12 +1651,18 @@ const API = {
             let d;
             if (scope === 'template') {
                 d = loadAdminTemplate();
+                ensureMissingSeedLists(d);
             } else if (scope.startsWith('user:')) {
                 const k = scope.slice(5).toLowerCase();
-                const map = await this._fetchAllCloudUsers();
-                const row = map.get(k);
-                if (!row) throw new Error('目标账号不存在');
-                d = (row.data && typeof row.data === 'object') ? row.data : cloneSeedData();
+                if (getEdgeUrl() && getEdgeToken()) {
+                    const res = await edgeFetch(`/admin/user_wordbanks?username=${encodeURIComponent(k)}`, { method: 'GET' });
+                    d = { lists: res.lists || [], words: res.words || [] };
+                } else {
+                    const map = await this._fetchAllCloudUsers();
+                    const row = map.get(k);
+                    if (!row) throw new Error('目标账号不存在');
+                    d = (row.data && typeof row.data === 'object') ? row.data : cloneSeedData();
+                }
             } else {
                 throw new Error('无效的词库范围');
             }
@@ -1662,6 +1685,7 @@ const API = {
 
             if (scope === 'template') {
                 const tpl = loadAdminTemplate();
+                ensureMissingSeedLists(tpl);
                 const newLid = nextId(tpl.lists);
                 tpl.lists.push({ id: newLid, name, description, sort_order: tpl.lists.length + 1 });
                 for (const item of wordItems) {
@@ -1670,16 +1694,23 @@ const API = {
                 saveAdminTemplate(tpl);
             } else if (scope.startsWith('user:')) {
                 const k = scope.slice(5).toLowerCase();
-                const map = await this._fetchAllCloudUsers();
-                const row = map.get(k);
-                if (!row) throw new Error('目标账号不存在');
-                const d = (row.data && typeof row.data === 'object') ? JSON.parse(JSON.stringify(row.data)) : cloneSeedData();
-                const newLid = nextId(d.lists);
-                d.lists.push({ id: newLid, name, description, sort_order: d.lists.length + 1 });
-                for (const item of wordItems) {
-                    d.words.push({ id: nextId(d.words), list_id: newLid, ...item, wrong_count: 0, correct_count: 0, mastered: 0 });
+                if (getEdgeUrl() && getEdgeToken()) {
+                    await edgeFetch('/admin/user_wordbank_action', {
+                        method: 'POST',
+                        body: JSON.stringify({ action: 'create_bank', target_username: k, name, description, words: wordItems })
+                    });
+                } else {
+                    const map = await this._fetchAllCloudUsers();
+                    const row = map.get(k);
+                    if (!row) throw new Error('目标账号不存在');
+                    const d = (row.data && typeof row.data === 'object') ? JSON.parse(JSON.stringify(row.data)) : cloneSeedData();
+                    const newLid = nextId(d.lists);
+                    d.lists.push({ id: newLid, name, description, sort_order: d.lists.length + 1 });
+                    for (const item of wordItems) {
+                        d.words.push({ id: nextId(d.words), list_id: newLid, ...item, wrong_count: 0, correct_count: 0, mastered: 0 });
+                    }
+                    await this._saveStudentRow(k, d);
                 }
-                await this._saveStudentRow(k, d);
             }
 
             let pushed = 0;
@@ -1697,18 +1728,26 @@ const API = {
             const lid = Number(listId);
             if (scope === 'template') {
                 const tpl = loadAdminTemplate();
+                ensureMissingSeedLists(tpl);
                 tpl.lists = tpl.lists.filter(l => Number(l.id) !== lid);
                 tpl.words = tpl.words.filter(w => Number(w.list_id) !== lid);
                 saveAdminTemplate(tpl);
             } else if (scope.startsWith('user:')) {
                 const k = scope.slice(5).toLowerCase();
-                const map = await this._fetchAllCloudUsers();
-                const row = map.get(k);
-                if (!row) throw new Error('目标账号不存在');
-                const d = JSON.parse(JSON.stringify(row.data || cloneSeedData()));
-                d.lists = (d.lists || []).filter(l => Number(l.id) !== lid);
-                d.words = (d.words || []).filter(w => Number(w.list_id) !== lid);
-                await this._saveStudentRow(k, d);
+                if (getEdgeUrl() && getEdgeToken()) {
+                    await edgeFetch('/admin/user_wordbank_action', {
+                        method: 'POST',
+                        body: JSON.stringify({ action: 'delete_bank', target_username: k, list_id: lid })
+                    });
+                } else {
+                    const map = await this._fetchAllCloudUsers();
+                    const row = map.get(k);
+                    if (!row) throw new Error('目标账号不存在');
+                    const d = JSON.parse(JSON.stringify(row.data || cloneSeedData()));
+                    d.lists = (d.lists || []).filter(l => Number(l.id) !== lid);
+                    d.words = (d.words || []).filter(w => Number(w.list_id) !== lid);
+                    await this._saveStudentRow(k, d);
+                }
             }
             return { success: true, message: '词库单元已删除' };
         },
@@ -1718,12 +1757,18 @@ const API = {
             let d;
             if (scope === 'template') {
                 d = loadAdminTemplate();
+                ensureMissingSeedLists(d);
             } else if (scope.startsWith('user:')) {
                 const k = scope.slice(5).toLowerCase();
-                const map = await this._fetchAllCloudUsers();
-                const row = map.get(k);
-                if (!row) throw new Error('目标账号不存在');
-                d = row.data || cloneSeedData();
+                if (getEdgeUrl() && getEdgeToken()) {
+                    const res = await edgeFetch(`/admin/user_wordbanks?username=${encodeURIComponent(k)}`, { method: 'GET' });
+                    d = { lists: res.lists || [], words: res.words || [] };
+                } else {
+                    const map = await this._fetchAllCloudUsers();
+                    const row = map.get(k);
+                    if (!row) throw new Error('目标账号不存在');
+                    d = row.data || cloneSeedData();
+                }
             }
             return { success: true, words: (d.words || []).filter(w => Number(w.list_id) === lid) };
         },
@@ -1737,6 +1782,7 @@ const API = {
 
             if (scope === 'template') {
                 const tpl = loadAdminTemplate();
+                ensureMissingSeedLists(tpl);
                 const target = tpl.lists.find(l => Number(l.id) === lid);
                 if (!target) throw new Error('模板词库单元不存在');
                 listName = target.name;
@@ -1747,16 +1793,25 @@ const API = {
                 saveAdminTemplate(tpl);
             } else if (scope.startsWith('user:')) {
                 const k = scope.slice(5).toLowerCase();
-                const map = await this._fetchAllCloudUsers();
-                const row = map.get(k);
-                if (!row) throw new Error('目标账号不存在');
-                const d = JSON.parse(JSON.stringify(row.data || cloneSeedData()));
-                const target = (d.lists || []).find(l => Number(l.id) === lid);
-                if (target) { listName = target.name; listDesc = target.description || ''; }
-                for (const item of items) {
-                    d.words.push({ id: nextId(d.words), list_id: lid, ...item, wrong_count: 0, correct_count: 0, mastered: 0 });
+                if (getEdgeUrl() && getEdgeToken()) {
+                    const res = await edgeFetch('/admin/user_wordbank_action', {
+                        method: 'POST',
+                        body: JSON.stringify({ action: 'add_words', target_username: k, list_id: lid, words: items })
+                    });
+                    listName = res.list_name || '';
+                    listDesc = res.list_description || '';
+                } else {
+                    const map = await this._fetchAllCloudUsers();
+                    const row = map.get(k);
+                    if (!row) throw new Error('目标账号不存在');
+                    const d = JSON.parse(JSON.stringify(row.data || cloneSeedData()));
+                    const target = (d.lists || []).find(l => Number(l.id) === lid);
+                    if (target) { listName = target.name; listDesc = target.description || ''; }
+                    for (const item of items) {
+                        d.words.push({ id: nextId(d.words), list_id: lid, ...item, wrong_count: 0, correct_count: 0, mastered: 0 });
+                    }
+                    await this._saveStudentRow(k, d);
                 }
-                await this._saveStudentRow(k, d);
             }
 
             let pushed = 0;
@@ -1775,16 +1830,24 @@ const API = {
             const wid = Number(wordId);
             if (scope === 'template') {
                 const tpl = loadAdminTemplate();
+                ensureMissingSeedLists(tpl);
                 tpl.words = tpl.words.filter(w => Number(w.id) !== wid);
                 saveAdminTemplate(tpl);
             } else if (scope.startsWith('user:')) {
                 const k = scope.slice(5).toLowerCase();
-                const map = await this._fetchAllCloudUsers();
-                const row = map.get(k);
-                if (!row) throw new Error('目标账号不存在');
-                const d = JSON.parse(JSON.stringify(row.data || cloneSeedData()));
-                d.words = (d.words || []).filter(w => Number(w.id) !== wid);
-                await this._saveStudentRow(k, d);
+                if (getEdgeUrl() && getEdgeToken()) {
+                    await edgeFetch('/admin/user_wordbank_action', {
+                        method: 'POST',
+                        body: JSON.stringify({ action: 'delete_word', target_username: k, list_id: Number(listId), word_id: wid })
+                    });
+                } else {
+                    const map = await this._fetchAllCloudUsers();
+                    const row = map.get(k);
+                    if (!row) throw new Error('目标账号不存在');
+                    const d = JSON.parse(JSON.stringify(row.data || cloneSeedData()));
+                    d.words = (d.words || []).filter(w => Number(w.id) !== wid);
+                    await this._saveStudentRow(k, d);
+                }
             }
             return { success: true, message: '词汇已移除' };
         },
@@ -1794,12 +1857,18 @@ const API = {
             let d;
             if (scope === 'template') {
                 d = loadAdminTemplate();
+                ensureMissingSeedLists(d);
             } else if (scope.startsWith('user:')) {
                 const k = scope.slice(5).toLowerCase();
-                const map = await this._fetchAllCloudUsers();
-                const row = map.get(k);
-                if (!row) throw new Error('目标账号不存在');
-                d = row.data || cloneSeedData();
+                if (getEdgeUrl() && getEdgeToken()) {
+                    const res = await edgeFetch(`/admin/user_wordbanks?username=${encodeURIComponent(k)}`, { method: 'GET' });
+                    d = { lists: res.lists || [], words: res.words || [] };
+                } else {
+                    const map = await this._fetchAllCloudUsers();
+                    const row = map.get(k);
+                    if (!row) throw new Error('目标账号不存在');
+                    d = row.data || cloneSeedData();
+                }
             }
             const target = (d.lists || []).find(l => Number(l.id) === lid);
             if (!target) throw new Error('词库单元不存在');

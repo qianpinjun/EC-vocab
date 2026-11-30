@@ -481,6 +481,17 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         self.assertTrue(r_esc.get_json().get('neon_easter_egg'))
         self.assertEqual(r_esc.get_json().get('signature'), 'd@w&!d@!')
 
+        # 5. Hyphenated word batch import preserves hyphens cleanly
+        r_l = self.client_a.post('/api/lists', json={'name': 'Hyphen Test', 'description': ''})
+        lid = r_l.get_json()['list_id']
+        r_batch = self.client_a.post(f'/api/lists/{lid}/words/batch', json={
+            'text': 'well-being | 安康\nnon-sequitur - 不合逻辑的推论\nyellow-page：黄页'
+        })
+        self.assertEqual(r_batch.status_code, 200)
+        self.assertEqual(r_batch.get_json()['added_count'], 3)
+        ws = [w['word'] for w in self.client_a.get(f'/api/lists/{lid}/words').get_json()['words']]
+        self.assertEqual(ws, ['well-being', 'non-sequitur', 'yellow-page'])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

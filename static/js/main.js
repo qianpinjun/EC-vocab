@@ -121,6 +121,10 @@ function switchMode(mode, subTab = 'vocab') {
     if (mode !== 'grammar' && window.GrammarVideoPlayer) {
         GrammarVideoPlayer.stop();
     }
+    if ((mode !== 'vocab' || subTab !== 'quiz') && window.QuizModule && QuizModule.autoNextTimer) {
+        clearTimeout(QuizModule.autoNextTimer);
+        QuizModule.autoNextTimer = null;
+    }
     if (window.StorySpeech) {
         StorySpeech.stop(true);
     }

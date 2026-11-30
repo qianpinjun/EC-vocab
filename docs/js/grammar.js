@@ -572,6 +572,7 @@ const GrammarModule = {
         const btnStartAfterVideo = document.getElementById('btnGrammarStartPractice');
         if (btnStartAfterVideo) {
             btnStartAfterVideo.onclick = () => {
+                if (!this.activeTopic) return;
                 GrammarVideoPlayer.stop();
                 this.startQuiz(this.activeTopic.questions, false, '全题型综合练习');
             };
@@ -1014,7 +1015,7 @@ const GrammarModule = {
             sounds.playCorrect();
             banner.className = 'feedback-card correct';
             banner.style.display = 'flex';
-            fbContent.innerHTML = `<strong>回答正确！</strong> ${q.hint ? `<span class="text-muted">${q.hint}</span>` : ''}`;
+            fbContent.innerHTML = `<strong>回答正确！</strong> ${q.hint ? `<span class="text-muted">${gEscapeHtml(q.hint)}</span>` : ''}`;
         } else {
             sounds.playWrong();
             const correctDisp = q.type === 'multi' ? q.correctAnswers.join(' / ') : q.sampleAnswer;

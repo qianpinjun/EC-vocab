@@ -28,8 +28,8 @@ const OnboardingModule = {
             subTab: 'vocab',
             selector: '#tabVocab .toolbar-card',
             badge: '词汇库',
-            title: '切换 9 个内置单元或管理词库',
-            desc: '新账号已自动预装 Packet 1–3 与逻辑谬误共 270 个核心词，下拉这里即可切换单元。',
+            title: '切换 10 个内置单元或管理词库',
+            desc: '新账号已自动预装 Packet 1–4 与逻辑谬误共 157 个核心词（含同反义词标注），下拉这里即可切换单元。',
             actions: [
                 '点击上方「新建单元」可创建自己的课堂或考前词表',
                 '点击右上角「开始本单元训练」可直接进入本单元测验'

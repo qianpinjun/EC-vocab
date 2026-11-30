@@ -1,3 +1,4 @@
+import html
 import os
 import re
 import random
@@ -99,9 +100,9 @@ def _neon_json_response(base_payload: dict, status_code: int, reason: str, inspe
 
 
 def _neon_html_page(egg: dict) -> str:
-    msg = (egg.get('easter_egg_message') or 'good try, but u r not as good as neon')
-    sig = egg.get('signature') or NEON_SIGNATURE
-    reason = egg.get('reason') or 'Intrusion Attempt'
+    msg = html.escape(str(egg.get('easter_egg_message') or 'good try, but u r not as good as neon'))
+    sig = html.escape(str(egg.get('signature') or NEON_SIGNATURE))
+    reason = html.escape(str(egg.get('reason') or 'Intrusion Attempt'))
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -382,17 +383,24 @@ def api_batch_add_words(list_id):
         line = line.strip()
         if not line:
             continue
-        parts = re.split(r'[\t,：:\-—]+|\s{2,}', line, maxsplit=1)
-        if len(parts) >= 2:
-            w = parts[0].strip()
-            m = parts[1].strip()
+        w = ''
+        m = ''
+        if '|' in line:
+            parts = [p.strip() for p in line.split('|')]
+            if len(parts) >= 2:
+                w, m = parts[0], parts[1]
+        elif '\t' in line:
+            parts = [p.strip() for p in line.split('\t', 1)]
+            if len(parts) >= 2:
+                w, m = parts[0], parts[1]
         else:
-            space_parts = line.split(' ', 1)
-            if len(space_parts) == 2:
-                w = space_parts[0].strip()
-                m = space_parts[1].strip()
+            sep_match = re.match(r'^(.+?)(?:\s+[-—]+\s+|\s*[：:,]\s*|\s{2,})(.+)$', line)
+            if sep_match:
+                w, m = sep_match.group(1).strip(), sep_match.group(2).strip()
             else:
-                continue
+                space_parts = line.split(' ', 1)
+                if len(space_parts) == 2:
+                    w, m = space_parts[0].strip(), space_parts[1].strip()
         if w and m:
             parsed_items.append({'word': w, 'meaning': m})
 

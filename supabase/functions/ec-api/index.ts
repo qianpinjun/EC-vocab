@@ -307,10 +307,11 @@ function validateAndSanitizeSyncStore(
   const elapsedSec = prevUpdatedAt ? Math.max(0, (Date.now() - Date.parse(prevUpdatedAt)) / 1000) : 9999;
 
   // Hard anti-cheat ceilings per single sync & high-velocity bursts
-  if (deltaVr > 60 || deltaGc > 45 || deltaMastered > 35) {
+  // Generous enough for offline-reconnect 20-30 word rounds, strict against score forging
+  if (deltaVr > 80 || deltaGc > 65 || deltaMastered > 50) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Impossible Single-Sync Jump)' };
   }
-  if (elapsedSec < 45 && (deltaVr > 25 || deltaGc > 20 || deltaMastered > 18)) {
+  if (elapsedSec < 30 && (deltaVr > 45 || deltaGc > 35 || deltaMastered > 30)) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Superhuman Speed Burst)' };
   }
 
@@ -820,12 +821,12 @@ Deno.serve(async (req: Request) => {
           const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
           const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
           const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
-          const vc = Math.max(Number(st.vocab_correct || 0), wordOk);
+          const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
           const gc = Number(st.grammar_completed || 0);
-          const gok = Number(st.grammar_correct || 0);
+          const gok = Math.min(gc, Number(st.grammar_correct || 0));
           const gUniq = Array.isArray(st.grammar_unique_ids) ? st.grammar_unique_ids.length : 0;
           const tot = vr + gc;
-          const accPct = tot > 0 ? Math.round(((vc + gok) / tot) * 100) : 0;
+          const accPct = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
           const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
           return {
             username: r.display_name || r.username,
@@ -890,13 +891,15 @@ Deno.serve(async (req: Request) => {
           const lists = Array.isArray(d.lists) ? d.lists : [];
           const words = Array.isArray(d.words) ? d.words : [];
           const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
-          const vr = Number(st.vocab_reviewed || 0);
-          const vc = Number(st.vocab_correct || 0);
+          const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
+          const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
+          const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+          const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
           const gc = Number(st.grammar_completed || 0);
-          const gok = Number(st.grammar_correct || 0);
+          const gok = Math.min(gc, Number(st.grammar_correct || 0));
           const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
           const tot = vr + gc;
-          const acc = tot > 0 ? Math.round(((vc + gok) / tot) * 100) : 0;
+          const acc = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
           const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
           if (!isAdm) {
             studentCount++;
@@ -1028,6 +1031,172 @@ Deno.serve(async (req: Request) => {
           return jsonResp(req, { success: true, message: '账号已永久删除' });
         }
         return jsonResp(req, { success: false, error: '未知管理操作' }, 400);
+      }
+
+      // ---- GET /admin/user_wordbanks (Zero-Trust Admin Inspection of Student Word Banks) ----
+      if (req.method === 'GET' && path === '/admin/user_wordbanks') {
+        const k = String(url.searchParams.get('username') || '').trim().toLowerCase();
+        if (!k || k === ADMIN_USERNAME) {
+          return jsonResp(req, { success: false, error: '无效的学生账号' }, 400);
+        }
+        const { data: row } = await supabase.from('ec_users').select('username, data').eq('username', k).maybeSingle();
+        if (!row) return jsonResp(req, { success: false, error: '目标账号不存在' }, 404);
+        const d = (row.data && typeof row.data === 'object') ? row.data : { lists: [], words: [] };
+        const lists = Array.isArray(d.lists) ? d.lists : [];
+        const words = Array.isArray(d.words) ? d.words : [];
+        return jsonResp(req, { success: true, lists, words });
+      }
+
+      // ---- POST /admin/user_wordbank_action (Admin CRUD on a Student's Word Bank) ----
+      if (req.method === 'POST' && path === '/admin/user_wordbank_action') {
+        const body = await req.json().catch(() => ({}));
+        const action = String(body.action || '');
+        const k = String(body.target_username || '').trim().toLowerCase();
+        if (!k || k === ADMIN_USERNAME) {
+          return jsonResp(req, { success: false, error: '无效的目标学生账号' }, 400);
+        }
+        const { data: row } = await supabase.from('ec_users').select('username, data').eq('username', k).maybeSingle();
+        if (!row) return jsonResp(req, { success: false, error: '目标账号不存在' }, 404);
+
+        const d = (row.data && typeof row.data === 'object') ? JSON.parse(JSON.stringify(row.data)) : { lists: [], words: [], stats: {} };
+        if (!Array.isArray(d.lists)) d.lists = [];
+        if (!Array.isArray(d.words)) d.words = [];
+        const nextNumericId = (arr: any[]) => arr.reduce((m, it) => Math.max(m, Number(it?.id) || 0), 0) + 1;
+
+        if (action === 'create_bank') {
+          const name = String(body.name || '').trim();
+          const description = String(body.description || '').trim();
+          if (!name) return jsonResp(req, { success: false, error: '词库单元名称不能为空' }, 400);
+          const newLid = nextNumericId(d.lists);
+          d.lists.push({ id: newLid, name, description, sort_order: d.lists.length + 1, created_at: new Date().toISOString() });
+          const items = Array.isArray(body.words) ? body.words : [];
+          for (const item of items) {
+            const w = String(item?.word || '').trim();
+            const m = String(item?.meaning || '').trim();
+            if (!w || !m) continue;
+            d.words.push({
+              id: nextNumericId(d.words),
+              list_id: newLid,
+              word: w,
+              meaning: m,
+              phonetic: String(item?.phonetic || '').trim(),
+              example_en: String(item?.example_en || '').trim(),
+              example_cn: String(item?.example_cn || '').trim(),
+              wrong_count: 0,
+              correct_count: 0,
+              mastered: 0,
+            });
+          }
+          await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
+          await writeAudit(sess.sub, 'admin_create_user_bank', `${k}:${name}`, req);
+          return jsonResp(req, { success: true, list_id: newLid });
+        }
+
+        if (action === 'delete_bank') {
+          const lid = Number(body.list_id);
+          d.lists = d.lists.filter((l: any) => Number(l.id) !== lid);
+          d.words = d.words.filter((w: any) => Number(w.list_id) !== lid);
+          await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
+          await writeAudit(sess.sub, 'admin_delete_user_bank', `${k}:${lid}`, req);
+          return jsonResp(req, { success: true, message: '词库单元已删除' });
+        }
+
+        if (action === 'add_words') {
+          const lid = Number(body.list_id);
+          const target = d.lists.find((l: any) => Number(l.id) === lid);
+          if (!target) return jsonResp(req, { success: false, error: '词库单元不存在' }, 404);
+          const items = Array.isArray(body.words) ? body.words : [];
+          let added = 0;
+          for (const item of items) {
+            const w = String(item?.word || '').trim();
+            const m = String(item?.meaning || '').trim();
+            if (!w || !m) continue;
+            d.words.push({
+              id: nextNumericId(d.words),
+              list_id: lid,
+              word: w,
+              meaning: m,
+              phonetic: String(item?.phonetic || '').trim(),
+              example_en: String(item?.example_en || '').trim(),
+              example_cn: String(item?.example_cn || '').trim(),
+              wrong_count: 0,
+              correct_count: 0,
+              mastered: 0,
+            });
+            added++;
+          }
+          await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
+          await writeAudit(sess.sub, 'admin_add_user_words', `${k}:${target.name}(+${added})`, req);
+          return jsonResp(req, { success: true, added, list_name: target.name, list_description: target.description || '' });
+        }
+
+        if (action === 'delete_word') {
+          const wid = Number(body.word_id);
+          d.words = d.words.filter((w: any) => Number(w.id) !== wid);
+          await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
+          await writeAudit(sess.sub, 'admin_delete_user_word', `${k}:${wid}`, req);
+          return jsonResp(req, { success: true, message: '词汇已移除' });
+        }
+
+        return jsonResp(req, { success: false, error: '未知词库管理操作' }, 400);
+      }
+
+      // ---- POST /admin/wordbanks/broadcast (Push Word Bank to All Cloud Students via Service Role) ----
+      if (req.method === 'POST' && path === '/admin/wordbanks/broadcast') {
+        const body = await req.json().catch(() => ({}));
+        const name = String(body.name || '').trim();
+        const description = String(body.description || '').trim();
+        const wordItems = Array.isArray(body.words) ? body.words : [];
+        if (!name) return jsonResp(req, { success: false, error: '词库单元名称不能为空' }, 400);
+
+        const { data: rows } = await supabase
+          .from('ec_users')
+          .select('username, data')
+          .limit(300);
+
+        let pushed = 0;
+        const nextNumericId = (arr: any[]) => arr.reduce((m, it) => Math.max(m, Number(it?.id) || 0), 0) + 1;
+        for (const u of (rows || [])) {
+          const k = String(u.username || '').toLowerCase();
+          if (!k || k === ADMIN_USERNAME) continue;
+          const d = (u.data && typeof u.data === 'object') ? JSON.parse(JSON.stringify(u.data)) : { lists: [], words: [], stats: {} };
+          if (!Array.isArray(d.lists)) d.lists = [];
+          if (!Array.isArray(d.words)) d.words = [];
+
+          let target = d.lists.find((l: any) => String(l.name || '').trim().toLowerCase() === name.toLowerCase());
+          if (!target) {
+            target = { id: nextNumericId(d.lists), name, description, sort_order: d.lists.length + 1, created_at: new Date().toISOString() };
+            d.lists.push(target);
+          } else if (description) {
+            target.description = description;
+          }
+
+          const existingWords = new Set(
+            d.words.filter((w: any) => Number(w.list_id) === Number(target.id)).map((w: any) => String(w.word || '').toLowerCase()),
+          );
+          for (const item of wordItems) {
+            const w = String(item?.word || '').trim();
+            const m = String(item?.meaning || '').trim();
+            if (!w || !m || existingWords.has(w.toLowerCase())) continue;
+            existingWords.add(w.toLowerCase());
+            d.words.push({
+              id: nextNumericId(d.words),
+              list_id: target.id,
+              word: w,
+              meaning: m,
+              phonetic: String(item?.phonetic || '').trim(),
+              example_en: String(item?.example_en || '').trim(),
+              example_cn: String(item?.example_cn || '').trim(),
+              wrong_count: 0,
+              correct_count: 0,
+              mastered: 0,
+            });
+          }
+          await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
+          pushed++;
+        }
+        await writeAudit(sess.sub, 'broadcast_wordbank', `${name}->${pushed}`, req);
+        return jsonResp(req, { success: true, pushed_students: pushed });
       }
 
       // ---- POST /admin/storage/signed_upload (Private Bucket + Magic-Byte Validation) ----
