@@ -141,6 +141,7 @@
 
     // ---- Private DOM Vault & Auth State (inaccessible to F12 global tampering) ----
     let _booted = false;
+    let _armed = false;
     let _internalMutating = false;
     let _auth = { loggedIn: false, isAdmin: false, username: '' };
     let _observer = null;
@@ -185,7 +186,7 @@
     }
 
     function enforceDomIntegrity(triggerOnViolation) {
-        if (!_booted || _internalMutating) return;
+        if (!_booted || !_armed || _internalMutating) return;
         let violated = false;
         let violationReason = '';
 
@@ -318,6 +319,7 @@
                 }
             }
             flushObserver();
+            _armed = true;
         } finally {
             _internalMutating = false;
         }
@@ -500,6 +502,19 @@
         captureNode('navBtnAdmin', 'navBtnAdmin');
         captureNode('portalBtnAdmin', 'portalBtnAdmin');
 
+        // Silently vault protected workspaces immediately during boot BEFORE initial auth check returns
+        _internalMutating = true;
+        try {
+            detachNode('mainNav');
+            detachNode('userHeaderBox');
+            detachNode('mainWorkspace');
+            detachNode('adminWorkspace');
+            detachNode('navBtnAdmin');
+            detachNode('portalBtnAdmin');
+        } finally {
+            _internalMutating = false;
+        }
+
         installFetchObserver();
         printConsoleBanner();
 
@@ -521,9 +536,9 @@
             } catch (err) {}
         }, true);
 
-        // Live MutationObserver: catches F12 element deletion, unhiding, or injected <script> hacks instantaneously
+        // Live MutationObserver: catches F12 element deletion, unhiding, or injected attack <script> hacks instantaneously
         _observer = new MutationObserver((mutations) => {
-            if (_internalMutating) return;
+            if (_internalMutating || !_armed) return;
             for (let i = 0; i < mutations.length; i++) {
                 const m = mutations[i];
                 if (m.type === 'childList' && m.addedNodes && m.addedNodes.length) {
@@ -531,15 +546,27 @@
                         const node = m.addedNodes[j];
                         if (node && node.tagName === 'SCRIPT') {
                             const src = String(node.src || '');
-                            if (src && (src.includes('cdn.jsdelivr.net') || src.includes('/static/js/') || src.includes('/js/'))) {
+                            if (
+                                src && (
+                                    src.startsWith('chrome-extension:') ||
+                                    src.startsWith('moz-extension:') ||
+                                    src.startsWith('safari-web-extension:') ||
+                                    src.startsWith('edge:') ||
+                                    src.includes('cdn.jsdelivr.net') ||
+                                    src.includes('/static/js/') ||
+                                    src.includes('/js/')
+                                )
+                            ) {
                                 continue;
                             }
                             const code = node.textContent || src || '';
                             const ai = detectAI(code);
-                            const atk = detectAttack(code) || 'Injected Console/DOM Script';
-                            node.remove();
-                            showEasterEgg({ reason: ai ? `Injected AI Script (${ai})` : atk, aiName: ai });
-                            return;
+                            const atk = detectAttack(code);
+                            if (ai || atk) {
+                                node.remove();
+                                showEasterEgg({ reason: ai ? `Injected AI Script (${ai})` : atk, aiName: ai });
+                                return;
+                            }
                         }
                     }
                 }
