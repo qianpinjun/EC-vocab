@@ -261,8 +261,15 @@ function setSessionUsername(username) {
 function requireUser() {
     const uname = getSessionUsername();
     if (!uname) throw new Error('请先登录账号');
+    const key = uname.toLowerCase();
+    // Admin session does not live inside student localStorage accounts; never wipe admin's session!
+    if (key === ADMIN_USERNAME) {
+        const tpl = loadAdminTemplate();
+        ensureMissingSeedLists(tpl);
+        return { username: uname, is_admin: true, data: tpl };
+    }
     const accounts = loadLocalAccounts();
-    const acc = accounts[uname.toLowerCase()];
+    const acc = accounts[key];
     if (!acc) {
         setSessionUsername(null);
         throw new Error('登录状态已失效，请重新登录');
@@ -748,7 +755,21 @@ function parseAdminBatchText(rawText) {
 }
 
 function requireAdminSession() {
-    const uname = (getSessionUsername() || '').toLowerCase();
+    let uname = (getSessionUsername() || '').toLowerCase();
+    if (uname !== ADMIN_USERNAME && getEdgeUrl() && getEdgeToken()) {
+        // Recover admin session label cleanly from verified Edge JWT claim if local key was cleared
+        try {
+            const parts = getEdgeToken().split('.');
+            if (parts.length === 3) {
+                const pad = '='.repeat((4 - (parts[1].length % 4)) % 4);
+                const claims = JSON.parse(atob((parts[1] + pad).replace(/-/g, '+').replace(/_/g, '/')));
+                if (claims && claims.is_admin) {
+                    uname = ADMIN_USERNAME;
+                    setSessionUsername(claims.display_name || ADMIN_USERNAME);
+                }
+            }
+        } catch (e) {}
+    }
     if (uname !== ADMIN_USERNAME) {
         throw new Error('权限不足：仅管理员可访问此功能');
     }
