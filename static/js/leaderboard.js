@@ -2,6 +2,7 @@
 
 const LeaderboardModule = {
     currentSort: 'total',
+    currentScope: 'school',
 
     init() {
         const sortBtns = document.querySelectorAll('#lbSortBar .lb-sort-btn');
@@ -14,10 +15,34 @@ const LeaderboardModule = {
             });
         });
 
+        const scopeBtns = document.querySelectorAll('#lbScopeBar .lb-sort-btn');
+        scopeBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.currentScope = btn.getAttribute('data-scope') || 'school';
+                scopeBtns.forEach(b => b.classList.toggle('active', b === btn));
+                this.loadLeaderboard(this.currentSort);
+            });
+        });
+
         const btnRefresh = document.getElementById('btnRefreshLeaderboard');
         if (btnRefresh) {
             btnRefresh.addEventListener('click', () => this.loadLeaderboard(this.currentSort, true));
         }
+    },
+
+    syncScopeControls(user) {
+        const bar = document.getElementById('lbScopeBar');
+        const classBtn = document.getElementById('lbScopeClassBtn');
+        this.currentScope = 'school';
+        if (!bar) return;
+        const hasClass = Boolean(user && !user.is_admin && !user.is_teacher && user.class_id);
+        bar.style.display = hasClass ? 'inline-flex' : 'none';
+        if (classBtn && hasClass) {
+            classBtn.textContent = user.class_name ? `本班 (${user.class_name})` : '本班榜单';
+        }
+        bar.querySelectorAll('.lb-sort-btn').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-scope') === 'school');
+        });
     },
 
     escape(str) {
@@ -91,9 +116,13 @@ const LeaderboardModule = {
         }
 
         try {
-            const res = await API.leaderboard.get(sortBy);
+            const res = await API.leaderboard.get(sortBy, this.currentScope);
             const entries = res.entries || [];
-            if (totalBadge) totalBadge.textContent = `${res.total_students || entries.length} 位同学`;
+            if (totalBadge) {
+                totalBadge.textContent = (res.scope === 'class' && res.class_name)
+                    ? `${res.class_name} · ${res.total_students || entries.length} 位同学`
+                    : `${res.total_students || entries.length} 位同学`;
+            }
 
             // Render personal summary banner
             if (myBanner) {

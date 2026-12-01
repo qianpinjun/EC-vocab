@@ -190,7 +190,7 @@ const OnboardingModule = {
     },
 
     maybeStartForUser(user, isBrandNewRegistration = false) {
-        if (!user || user.is_admin || !user.username) return;
+        if (!user || user.is_admin || user.is_teacher || user.role === 'teacher' || !user.username) return;
         this.activeUserKey = user.username;
         if (isBrandNewRegistration) {
             if (!this.hasSeen(user.username)) {

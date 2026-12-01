@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EC Vocabulary Studio - 情境词汇研习系统</title>
-    <link rel="stylesheet" href="./css/style.css?v=20261129a">
+    <link rel="stylesheet" href="./css/style.css?v=20261201a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
@@ -29,6 +29,7 @@
                     <button class="segment-btn" data-mode="vocab" data-tab="quiz">词汇训练</button>
                     <button class="segment-btn" data-mode="grammar">语法 Packet 4</button>
                     <button class="segment-btn" data-mode="ranking">全校排行</button>
+                    <button class="segment-btn" id="navBtnTeacher" data-mode="teacher" style="display: none;">教师工作台</button>
                     <button class="segment-btn" id="navBtnAdmin" data-mode="admin" style="display: none;">管理后台</button>
                 </nav>
 
@@ -126,6 +127,21 @@
                     </div>
                 </div>
 
+                <!-- Class Homework Announcements Board (Shown automatically when student is assigned to a class) -->
+                <div class="content-card hw-portal-box" id="portalAnnouncementsBox" style="display: none;">
+                    <div class="hw-portal-head">
+                        <div class="hw-portal-head-left">
+                            <span class="editorial-kicker">CLASS HOMEWORK · 班级作业公告</span>
+                            <div class="hw-portal-class-row">
+                                <span class="admin-class-pill" id="portalClassBadge">我的班级</span>
+                                <span class="hw-portal-teacher" id="portalTeacherLabel"></span>
+                            </div>
+                        </div>
+                        <i class="fa-solid fa-bullhorn hw-portal-icon"></i>
+                    </div>
+                    <div class="hw-portal-list" id="portalAnnouncementsList"></div>
+                </div>
+
                 <!-- 3-Column Editorial Module Index -->
                 <div class="portal-grid portal-grid-3">
                     <div class="portal-card" id="portalBtnVocab">
@@ -153,6 +169,15 @@
                         <div class="portal-meta-row">
                             <span>实时在线同步</span>
                             <span class="portal-cta">查看榜单 &rarr;</span>
+                        </div>
+                    </div>
+                    <div class="portal-card portal-card-teacher" id="portalBtnTeacher" style="display: none;">
+                        <div class="portal-num">04 / TEACHER WORKBENCH</div>
+                        <h3>班级教师工作台</h3>
+                        <p>查看并管理本班学生状态、检阅本班实时刷题排行榜，以及向本班全体同学发布作业公告。</p>
+                        <div class="portal-meta-row">
+                            <span>本班专属管控</span>
+                            <span class="portal-cta">进入工作台 &rarr;</span>
                         </div>
                     </div>
                     <div class="portal-card portal-card-admin" id="portalBtnAdmin" style="display: none;">
@@ -660,6 +685,10 @@ dialogue 对话，对白"></textarea>
                         <p class="subtitle">公开透明记录每位同学已刷词汇题数、已掌握词量与已刷语法题数 · 当前共有 <strong id="lbTotalStudents">0 位同学</strong> 参与排名</p>
                     </div>
                     <div class="header-right">
+                        <div class="lb-sort-bar" id="lbScopeBar" style="display: none;">
+                            <button type="button" class="lb-sort-btn active" data-scope="school">全校榜单</button>
+                            <button type="button" class="lb-sort-btn" data-scope="class" id="lbScopeClassBtn">本班榜单</button>
+                        </div>
                         <div class="lb-sort-bar" id="lbSortBar">
                             <button type="button" class="lb-sort-btn active" data-sort="total">综合总榜</button>
                             <button type="button" class="lb-sort-btn" data-sort="vocab">词汇刷题榜</button>
@@ -712,6 +741,7 @@ dialogue 对话，对白"></textarea>
                     <div class="header-right">
                         <div class="lb-sort-bar" id="adminSubTabs">
                             <button type="button" class="lb-sort-btn active" data-admin-tab="accounts">账号与状态</button>
+                            <button type="button" class="lb-sort-btn" data-admin-tab="classes">班级与教师分组</button>
                             <button type="button" class="lb-sort-btn" data-admin-tab="logins">登录日志与设备</button>
                             <button type="button" class="lb-sort-btn" data-admin-tab="banks">词库管控与新建</button>
                         </div>
@@ -762,6 +792,78 @@ dialogue 对话，对白"></textarea>
                                     </tr>
                                 </thead>
                                 <tbody id="adminAccountsBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Admin Tab 1a: Classes, Teachers & Student Grouping -->
+                <div id="adminPanelClasses" style="display: none;">
+                    <div class="admin-classes-layout">
+                        <div class="admin-classes-forms">
+                            <div class="content-card">
+                                <div class="card-head"><h3>新建班级</h3></div>
+                                <form id="formAdminCreateClass" class="form-compact">
+                                    <div class="field-group">
+                                        <label>班级名称</label>
+                                        <input type="text" id="adminNewClassName" class="form-input" placeholder="例如：G8 EC Class 6" required>
+                                    </div>
+                                    <div class="field-group">
+                                        <label>指派任课教师（选填）</label>
+                                        <select id="adminNewClassTeacher" class="form-input"></select>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary btn-block">创建班级</button>
+                                </form>
+                            </div>
+
+                            <div class="content-card">
+                                <div class="card-head"><h3>新增教师账号</h3></div>
+                                <form id="formAdminCreateTeacher" class="form-compact">
+                                    <div class="field-group">
+                                        <label>教师用户名</label>
+                                        <input type="text" id="adminNewTeacherUsername" class="form-input" placeholder="例如：teacher6" required>
+                                    </div>
+                                    <div class="field-group">
+                                        <label>初始密码（至少 4 位）</label>
+                                        <input type="password" id="adminNewTeacherPassword" class="form-input" placeholder="设置教师登录密码" required>
+                                    </div>
+                                    <div class="field-group">
+                                        <label>直接绑定到班级（选填）</label>
+                                        <select id="adminNewTeacherClass" class="form-input"></select>
+                                    </div>
+                                    <button type="submit" class="btn btn-secondary btn-block">创建教师账号</button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <div class="content-card">
+                            <div class="card-head">
+                                <h3>现有班级与任课教师配置</h3>
+                                <span style="font-size:0.82rem; color:var(--text-muted);">下拉可直接切换各班任课教师</span>
+                            </div>
+                            <div id="adminClassesGrid" class="admin-classes-grid"></div>
+                        </div>
+                    </div>
+
+                    <div class="content-card lb-table-card" style="margin-top: 1.25rem;">
+                        <div class="admin-table-bar">
+                            <div class="admin-log-title-wrap">
+                                <strong>学生班级分组指派（由管理员统一分配）</strong>
+                                <span class="admin-log-count" id="adminStudentGroupCount">0 位学生</span>
+                            </div>
+                            <input type="text" id="adminStudentGroupSearch" class="form-input" placeholder="按学生姓名或班级筛选..." style="max-width: 260px; padding: 0.4rem 0.7rem;">
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table lb-table">
+                                <thead>
+                                    <tr>
+                                        <th>学生姓名</th>
+                                        <th>当前所属班级</th>
+                                        <th>账号状态</th>
+                                        <th style="text-align:right; width: 250px;">分配班级（自动保存）</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="adminStudentGroupBody"></tbody>
                             </table>
                         </div>
                     </div>
@@ -882,6 +984,151 @@ dialogue 对话，对白"></textarea>
                                 </thead>
                                 <tbody id="adminBankWordsBody"></tbody>
                             </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Teacher Console Workspace (Visible ONLY to Teachers, Strictly Scoped to Assigned Classes) -->
+            <div id="teacherWorkspace" style="display: none;">
+                <div class="panel-header lb-header">
+                    <div class="header-left">
+                        <span class="editorial-kicker">TEACHER WORKBENCH · 班级教学与作业控制台</span>
+                        <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                            <h2>教师工作台</h2>
+                            <span class="admin-class-pill" id="teacherActiveClassBadge">我的班级</span>
+                        </div>
+                        <p class="subtitle">仅管理管理员分配至您名下的班级与学生，查看本班排行榜并发布班级作业公告。</p>
+                    </div>
+                    <div class="header-right">
+                        <div id="teacherClassSelectWrap" style="display:none; align-items:center; gap:0.45rem;">
+                            <span style="font-size:0.82rem; color:var(--text-muted);">切换班级</span>
+                            <select id="teacherClassSelect" class="form-input admin-inline-select"></select>
+                        </div>
+                        <div class="lb-sort-bar" id="teacherSubTabs">
+                            <button type="button" class="lb-sort-btn active" data-teacher-tab="students">本班学生管控</button>
+                            <button type="button" class="lb-sort-btn" data-teacher-tab="leaderboard">本班排行榜</button>
+                            <button type="button" class="lb-sort-btn" data-teacher-tab="announcements">班级作业公告</button>
+                        </div>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnTeacherRefresh">刷新</button>
+                    </div>
+                </div>
+
+                <!-- Class KPI Strip -->
+                <div class="study-ledger-bar">
+                    <div class="ledger-cell">
+                        <span class="ledger-label">本班学生数</span>
+                        <strong class="ledger-value" id="teacherStatStudents">0</strong>
+                    </div>
+                    <div class="ledger-cell">
+                        <span class="ledger-label">本班词汇刷题总数</span>
+                        <strong class="ledger-value" id="teacherStatVocab">0</strong>
+                    </div>
+                    <div class="ledger-cell">
+                        <span class="ledger-label">本班语法刷题总数</span>
+                        <strong class="ledger-value" id="teacherStatGrammar">0</strong>
+                    </div>
+                    <div class="ledger-cell">
+                        <span class="ledger-label">已发布作业公告</span>
+                        <strong class="ledger-value accent" id="teacherStatAnns">0</strong>
+                    </div>
+                </div>
+
+                <div class="content-card" id="teacherNoClassBanner" style="display: none; text-align:center; padding:2.5rem;">
+                    <h3>暂未分配负责班级</h3>
+                    <p style="color:var(--text-muted); margin-top:0.5rem;">请联系管理员在「管理后台 → 班级与教师分组」中将您指派至对应班级。</p>
+                </div>
+
+                <div id="teacherContentWrap">
+                    <!-- Teacher Tab 1: Class Students Control -->
+                    <div id="teacherPanelStudents">
+                        <div class="content-card lb-table-card">
+                            <div class="admin-table-bar">
+                                <strong>本班学生列表与学习管控</strong>
+                                <input type="text" id="teacherStudentSearch" class="form-input" placeholder="按本班学生姓名搜索..." style="max-width: 240px; padding: 0.4rem 0.7rem;">
+                            </div>
+                            <div class="table-responsive">
+                                <table class="data-table lb-table">
+                                    <thead>
+                                        <tr>
+                                            <th>学生姓名</th>
+                                            <th>状态</th>
+                                            <th class="lb-num-head">已刷词汇</th>
+                                            <th class="lb-num-head">已掌握词</th>
+                                            <th class="lb-num-head">已刷语法</th>
+                                            <th class="lb-num-head">正确率</th>
+                                            <th style="text-align:right;">最近活跃</th>
+                                            <th>本班管控</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="teacherStudentsBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Teacher Tab 2: Class Leaderboard -->
+                    <div id="teacherPanelLeaderboard" style="display: none;">
+                        <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; border:none;">
+                            <strong id="teacherLbCount">本班排行榜</strong>
+                            <div class="lb-sort-bar" id="teacherLbSortBar">
+                                <button type="button" class="lb-sort-btn active" data-sort="total">综合总榜</button>
+                                <button type="button" class="lb-sort-btn" data-sort="vocab">词汇刷题榜</button>
+                                <button type="button" class="lb-sort-btn" data-sort="grammar">语法刷题榜</button>
+                            </div>
+                        </div>
+                        <div class="lb-podium-grid" id="teacherLbPodium"></div>
+                        <div class="content-card lb-table-card">
+                            <div class="table-responsive">
+                                <table class="data-table lb-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="lb-col-rank-head" style="width: 76px;">排名</th>
+                                            <th>本班同学</th>
+                                            <th class="lb-num-head">已刷词汇题</th>
+                                            <th class="lb-num-head">已掌握词</th>
+                                            <th class="lb-num-head">已刷语法题</th>
+                                            <th class="lb-num-head">综合正确率</th>
+                                            <th class="lb-num-head">综合积分</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="teacherLbBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Teacher Tab 3: Class Homework Announcements -->
+                    <div id="teacherPanelAnnouncements" style="display: none;">
+                        <div class="admin-classes-layout">
+                            <div class="content-card">
+                                <div class="card-head"><h3>发布本班作业公告</h3></div>
+                                <form id="formTeacherAnnouncement" class="form-compact">
+                                    <div class="field-group">
+                                        <label>公告标题</label>
+                                        <input type="text" id="teacherAnnTitle" class="form-input" placeholder="例如：本周 EC Packet 4 词汇与定语从句作业" required maxlength="120">
+                                    </div>
+                                    <div class="field-group">
+                                        <label>截止时间备注（选填）</label>
+                                        <input type="text" id="teacherAnnDue" class="form-input" placeholder="例如：本周五 20:00 前完成" maxlength="80">
+                                    </div>
+                                    <div class="field-group">
+                                        <label>作业内容与要求</label>
+                                        <textarea id="teacherAnnContent" class="form-textarea" rows="5" placeholder="例如：&#10;1. 完成 Packet 4 - Vocabulary Workshop 全部 20 词训练，达到 100% 通关；&#10;2. 观看 Unit 14 定语从句 KP1-KP3 微课并完成练习题。" required maxlength="2000"></textarea>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary btn-block">
+                                        <i class="fa-solid fa-paper-plane"></i> 发布公告至本班学生
+                                    </button>
+                                </form>
+                            </div>
+
+                            <div class="content-card">
+                                <div class="card-head">
+                                    <h3>已发布的班级作业公告</h3>
+                                    <span style="font-size:0.82rem; color:var(--text-muted);">本班所有学生登录后将在「学习台」顶部自动看到</span>
+                                </div>
+                                <div id="teacherAnnouncementsList" class="hw-ann-list"></div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1103,15 +1350,16 @@ dialogue 对话，对白"></textarea>
     <script src="./js/cloud_config.js?v=20261122b"></script>
     <script src="./js/question_bank.js?v=20261129a"></script>
     <script src="./js/story_ai.js?v=20261129a"></script>
-    <script src="./js/api.js?v=20261130c"></script>
+    <script src="./js/api.js?v=20261201a"></script>
     <script src="./js/vocab.js?v=20261129a"></script>
     <script src="./js/quiz.js?v=20261129a"></script>
     <script src="./js/grammar_data.js?v=20261127a"></script>
     <script src="./js/grammar.js?v=20261130c"></script>
-    <script src="./js/leaderboard.js?v=20261121d"></script>
-    <script src="./js/admin.js?v=20261128b"></script>
-    <script src="./js/onboarding.js?v=20261130c"></script>
-    <script src="./js/neon_shield.js?v=20261130a"></script>
-    <script src="./js/main.js?v=20261130c"></script>
+    <script src="./js/leaderboard.js?v=20261201a"></script>
+    <script src="./js/admin.js?v=20261201a"></script>
+    <script src="./js/teacher.js?v=20261201a"></script>
+    <script src="./js/onboarding.js?v=20261201a"></script>
+    <script src="./js/neon_shield.js?v=20261201a"></script>
+    <script src="./js/main.js?v=20261201a"></script>
 </body>
 </html>

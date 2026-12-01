@@ -4,6 +4,7 @@ const AdminModule = {
     accounts: [],
     loginLogs: [],
     loginStatusFilter: 'all',
+    classesData: { classes: [], teachers: [], students: [] },
     activeSubTab: 'accounts',
     currentScope: 'template',
     currentBanks: [],
@@ -18,15 +19,39 @@ const AdminModule = {
                 this.activeSubTab = target;
                 subTabs.forEach(b => b.classList.toggle('active', b === btn));
                 const accPanel = document.getElementById('adminPanelAccounts');
+                const clsPanel = document.getElementById('adminPanelClasses');
                 const logPanel = document.getElementById('adminPanelLogins');
                 const bankPanel = document.getElementById('adminPanelBanks');
                 if (accPanel) accPanel.style.display = target === 'accounts' ? 'block' : 'none';
+                if (clsPanel) clsPanel.style.display = target === 'classes' ? 'block' : 'none';
                 if (logPanel) logPanel.style.display = target === 'logins' ? 'block' : 'none';
                 if (bankPanel) bankPanel.style.display = target === 'banks' ? 'block' : 'none';
+                if (target === 'classes') this.loadClasses();
                 if (target === 'logins') this.loadLoginLogs();
                 if (target === 'banks') this.loadWordbanks();
             });
         });
+
+        const formCreateClass = document.getElementById('formAdminCreateClass');
+        if (formCreateClass) {
+            formCreateClass.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await this.handleCreateClass();
+            });
+        }
+
+        const formCreateTeacher = document.getElementById('formAdminCreateTeacher');
+        if (formCreateTeacher) {
+            formCreateTeacher.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                await this.handleCreateTeacher();
+            });
+        }
+
+        const stuGroupSearch = document.getElementById('adminStudentGroupSearch');
+        if (stuGroupSearch) {
+            stuGroupSearch.addEventListener('input', () => this.renderStudentGroupingTable(stuGroupSearch.value.trim().toLowerCase()));
+        }
 
         const searchEl = document.getElementById('adminAccountSearch');
         if (searchEl) {
@@ -153,9 +178,11 @@ const AdminModule = {
             this.populateScopeDropdown();
             const q = (document.getElementById('adminAccountSearch')?.value || '').trim().toLowerCase();
             this.renderAccountsTable(q);
-            if (this.activeSubTab === 'logins') {
+            if (this.activeSubTab === 'classes') {
+                await this.loadClasses();
+            } else if (this.activeSubTab === 'logins') {
                 await this.loadLoginLogs();
-            } else {
+            } else if (this.activeSubTab === 'banks') {
                 await this.loadWordbanks();
             }
             if (notify) showToast('管理后台数据已刷新', 'success');
@@ -264,7 +291,7 @@ const AdminModule = {
         const prev = this.currentScope || 'template';
         sel.innerHTML = `<option value="template">全校默认公共词库模板（所有新注册学生继承）</option>`;
         this.accounts.forEach(acc => {
-            if (acc.is_admin) return;
+            if (acc.is_admin || acc.is_teacher || acc.role === 'teacher') return;
             const opt = document.createElement('option');
             opt.value = `user:${acc.id}`;
             opt.textContent = `学生个人词库：${acc.username}（${acc.list_count} 单元 · ${acc.word_count} 词）`;
@@ -293,11 +320,20 @@ const AdminModule = {
         }
 
         tbody.innerHTML = list.map(a => {
+            const isTeacher = Boolean(a.is_teacher || a.role === 'teacher');
             const statusHtml = a.is_admin
                 ? '<span class="admin-status-pill role-admin">管理员</span>'
-                : (a.is_disabled
-                    ? '<span class="admin-status-pill status-disabled">已停用</span>'
-                    : '<span class="admin-status-pill status-active">正常</span>');
+                : (isTeacher
+                    ? (a.is_disabled
+                        ? '<span class="admin-status-pill status-disabled">教师·停用</span>'
+                        : '<span class="admin-status-pill role-teacher">教师</span>')
+                    : (a.is_disabled
+                        ? '<span class="admin-status-pill status-disabled">已停用</span>'
+                        : '<span class="admin-status-pill status-active">正常</span>'));
+
+            const classTagHtml = (!a.is_admin && !isTeacher && a.class_name)
+                ? `<span class="admin-class-pill">${this.esc(a.class_name)}</span>`
+                : '';
 
             const loginMetaParts = [a.last_login_device, a.last_login_ip].filter(Boolean);
             const loginMetaText = loginMetaParts.join(' · ');
@@ -313,10 +349,10 @@ const AdminModule = {
                 `
                 : `
                     <div class="admin-row-actions">
-                        <button type="button" class="btn-mini" data-act="logs" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}" title="查看该同学的登录时间、设备与 IP">日志</button>
-                        <button type="button" class="btn-mini" data-act="banks" data-id="${this.esc(a.id)}">词库</button>
+                        <button type="button" class="btn-mini" data-act="logs" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}" title="查看登录时间、设备与 IP">日志</button>
+                        ${isTeacher ? '' : `<button type="button" class="btn-mini" data-act="banks" data-id="${this.esc(a.id)}">词库</button>`}
                         <button type="button" class="btn-mini" data-act="pwd" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}">改密</button>
-                        <button type="button" class="btn-mini" data-act="reset" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}">清零</button>
+                        ${isTeacher ? '' : `<button type="button" class="btn-mini" data-act="reset" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}">清零</button>`}
                         <button type="button" class="btn-mini ${a.is_disabled ? 'is-ok' : 'is-warn'}" data-act="toggle" data-id="${this.esc(a.id)}">${a.is_disabled ? '启用' : '停用'}</button>
                         <button type="button" class="btn-mini is-danger" data-act="del" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}">删除</button>
                     </div>
@@ -325,7 +361,10 @@ const AdminModule = {
             return `
                 <tr class="${a.is_disabled ? 'admin-row-disabled' : ''}">
                     <td>
-                        <strong>${this.esc(a.username)}</strong>
+                        <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                            <strong>${this.esc(a.username)}</strong>
+                            ${classTagHtml}
+                        </div>
                         <div style="font-size:0.76rem; color:var(--text-muted);">${this.esc(a.email || '')}</div>
                     </td>
                     <td>${statusHtml}</td>
@@ -547,6 +586,209 @@ const AdminModule = {
             if (textEl) textEl.value = '';
             await this.loadWordsInSelectedBank();
             await this.loadWordbanks();
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    },
+
+    async loadClasses() {
+        const grid = document.getElementById('adminClassesGrid');
+        const tbody = document.getElementById('adminStudentGroupBody');
+        if (!grid && !tbody) return;
+        if (grid) grid.innerHTML = '<div style="padding:1.25rem; color:var(--text-muted);">正在载入班级与教师配置...</div>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:1.5rem; color:var(--text-muted);">正在载入学生分组列表...</td></tr>';
+
+        try {
+            const res = await API.admin.getClasses();
+            this.classesData = {
+                classes: res.classes || [],
+                teachers: res.teachers || [],
+                students: res.students || []
+            };
+            this.populateClassTeacherSelects();
+            this.renderClassesGrid();
+            const q = (document.getElementById('adminStudentGroupSearch')?.value || '').trim().toLowerCase();
+            this.renderStudentGroupingTable(q);
+        } catch (err) {
+            if (grid) grid.innerHTML = `<div style="padding:1.25rem; color:var(--state-error);">加载失败：${this.esc(err.message)}</div>`;
+            if (tbody) tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:1.5rem; color:var(--state-error);">加载失败：${this.esc(err.message)}</td></tr>`;
+        }
+    },
+
+    populateClassTeacherSelects() {
+        const newClassTeacherSel = document.getElementById('adminNewClassTeacher');
+        if (newClassTeacherSel) {
+            newClassTeacherSel.innerHTML = `<option value="">暂不指定教师</option>` +
+                this.classesData.teachers.map(t => `<option value="${this.esc(t.id)}">${this.esc(t.username)}${t.is_disabled ? ' (已停用)' : ''}</option>`).join('');
+        }
+        const newTeacherClassSel = document.getElementById('adminNewTeacherClass');
+        if (newTeacherClassSel) {
+            newTeacherClassSel.innerHTML = `<option value="">暂不绑定班级</option>` +
+                this.classesData.classes.map(c => `<option value="${this.esc(c.id)}">${this.esc(c.name)}</option>`).join('');
+        }
+    },
+
+    renderClassesGrid() {
+        const grid = document.getElementById('adminClassesGrid');
+        if (!grid) return;
+        const { classes, teachers } = this.classesData;
+        if (!classes.length) {
+            grid.innerHTML = '<div style="padding:1.25rem; color:var(--text-muted);">暂无班级，请在左侧新建班级。</div>';
+            return;
+        }
+        grid.innerHTML = classes.map(c => {
+            const opts = `<option value="">未指派教师</option>` + teachers.map(t =>
+                `<option value="${this.esc(t.id)}" ${String(c.teacher_user_id || '') === String(t.id) ? 'selected' : ''}>${this.esc(t.username)}${t.is_disabled ? ' (停用)' : ''}</option>`
+            ).join('');
+            return `
+                <div class="admin-class-card">
+                    <div class="admin-class-card-top">
+                        <div>
+                            <div class="admin-class-name">${this.esc(c.name)}</div>
+                            <div class="admin-class-meta">
+                                <span><i class="fa-solid fa-user-graduate"></i> ${c.student_count || 0} 位学生</span>
+                                <span><i class="fa-solid fa-bullhorn"></i> ${c.announcement_count || 0} 条公告</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-mini is-danger" data-del-cls="${this.esc(c.id)}" data-cls-name="${this.esc(c.name)}">删除</button>
+                    </div>
+                    <div class="admin-class-teacher-row">
+                        <label>任课教师</label>
+                        <select class="form-input admin-inline-select" data-assign-teacher-cls="${this.esc(c.id)}">${opts}</select>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        grid.querySelectorAll('select[data-assign-teacher-cls]').forEach(sel => {
+            sel.addEventListener('change', async () => {
+                const cid = sel.getAttribute('data-assign-teacher-cls');
+                const tid = sel.value || null;
+                try {
+                    const res = await API.admin.assignTeacher(cid, tid);
+                    showToast(res.message || '任课教师已更新', 'success');
+                    await this.loadClasses();
+                } catch (err) {
+                    showToast(err.message, 'error');
+                    await this.loadClasses();
+                }
+            });
+        });
+
+        grid.querySelectorAll('button[data-del-cls]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const cid = btn.getAttribute('data-del-cls');
+                const cname = btn.getAttribute('data-cls-name') || '';
+                if (!confirm(`确定删除班级「${cname}」吗？该班学生的账号与学习进度会保留，仅变为“未分班”。`)) return;
+                try {
+                    const res = await API.admin.deleteClass(cid);
+                    showToast(res.message || '班级已删除', 'success');
+                    await this.loadClasses();
+                    await this.loadAll();
+                } catch (err) {
+                    showToast(err.message, 'error');
+                }
+            });
+        });
+    },
+
+    renderStudentGroupingTable(query = '') {
+        const tbody = document.getElementById('adminStudentGroupBody');
+        if (!tbody) return;
+        const { classes, students } = this.classesData;
+        let list = students;
+        if (query) {
+            list = list.filter(s =>
+                String(s.username || '').toLowerCase().includes(query) ||
+                String(s.class_name || '').toLowerCase().includes(query)
+            );
+        }
+        const countEl = document.getElementById('adminStudentGroupCount');
+        if (countEl) {
+            const assignedCnt = students.filter(s => s.class_id).length;
+            countEl.textContent = `已分班 ${assignedCnt} / 共 ${students.length} 位学生`;
+        }
+        if (!list.length) {
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:1.75rem; color:var(--text-muted);">暂无匹配的学生账号</td></tr>';
+            return;
+        }
+        tbody.innerHTML = list.map(s => {
+            const opts = `<option value="">未分班</option>` + classes.map(c =>
+                `<option value="${this.esc(c.id)}" ${String(s.class_id || '') === String(c.id) ? 'selected' : ''}>${this.esc(c.name)}${c.teacher_username ? ' (' + this.esc(c.teacher_username) + ')' : ''}</option>`
+            ).join('');
+            return `
+                <tr class="${s.is_disabled ? 'admin-row-disabled' : ''}">
+                    <td><strong>${this.esc(s.username)}</strong></td>
+                    <td>
+                        ${s.class_name
+                            ? `<span class="admin-class-pill">${this.esc(s.class_name)}</span>`
+                            : '<span style="color:var(--text-muted); font-size:0.84rem;">未分班</span>'}
+                    </td>
+                    <td>
+                        ${s.is_disabled
+                            ? '<span class="admin-status-pill status-disabled">已停用</span>'
+                            : '<span class="admin-status-pill status-active">正常</span>'}
+                    </td>
+                    <td style="text-align:right;">
+                        <select class="form-input admin-inline-select" data-assign-stu="${this.esc(s.id)}">${opts}</select>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        tbody.querySelectorAll('select[data-assign-stu]').forEach(sel => {
+            sel.addEventListener('change', async () => {
+                const sid = sel.getAttribute('data-assign-stu');
+                const cid = sel.value ? Number(sel.value) : null;
+                try {
+                    const res = await API.admin.assignStudent(sid, cid);
+                    showToast(res.message || '学生分组已保存', 'success');
+                    await this.loadClasses();
+                } catch (err) {
+                    showToast(err.message, 'error');
+                    await this.loadClasses();
+                }
+            });
+        });
+    },
+
+    async handleCreateClass() {
+        const nameEl = document.getElementById('adminNewClassName');
+        const teacherEl = document.getElementById('adminNewClassTeacher');
+        const name = (nameEl?.value || '').trim();
+        const tid = teacherEl?.value || null;
+        if (!name) {
+            showToast('请输入新班级名称', 'warning');
+            return;
+        }
+        try {
+            const res = await API.admin.createClass(name, tid);
+            showToast(res.message || '班级创建成功', 'success');
+            if (nameEl) nameEl.value = '';
+            await this.loadClasses();
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    },
+
+    async handleCreateTeacher() {
+        const unameEl = document.getElementById('adminNewTeacherUsername');
+        const pwEl = document.getElementById('adminNewTeacherPassword');
+        const clsEl = document.getElementById('adminNewTeacherClass');
+        const uname = (unameEl?.value || '').trim();
+        const pw = (pwEl?.value || '').trim();
+        const cid = clsEl?.value ? Number(clsEl.value) : null;
+        if (!uname || !pw) {
+            showToast('请输入教师账号名和初始密码', 'warning');
+            return;
+        }
+        try {
+            const res = await API.admin.createTeacher(uname, pw, cid);
+            showToast(res.message || '教师账号创建成功', 'success');
+            if (unameEl) unameEl.value = '';
+            if (pwEl) pwEl.value = '';
+            await this.loadClasses();
+            await this.loadAll();
         } catch (err) {
             showToast(err.message, 'error');
         }

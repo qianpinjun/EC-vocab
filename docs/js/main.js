@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (window.GrammarModule) GrammarModule.init();
     if (window.LeaderboardModule) LeaderboardModule.init();
     if (window.AdminModule) AdminModule.init();
+    if (window.TeacherModule) TeacherModule.init();
     if (window.OnboardingModule) OnboardingModule.init();
     initAuth();
     if (window.NeonShield) NeonShield.boot();
@@ -107,8 +108,12 @@ function switchMode(mode, subTab = 'vocab') {
             NeonShield.showEasterEgg({ reason: 'Unauthorized Admin Console Escalation' });
             return;
         }
+        if (mode === 'teacher' && !NeonShield.isTeacherVerified()) {
+            NeonShield.showEasterEgg({ reason: 'Unauthorized Teacher Console Escalation' });
+            return;
+        }
     }
-    if (_isSessionActive && mode !== 'admin') {
+    if (_isSessionActive && mode !== 'admin' && mode !== 'teacher') {
         verifyLiveSessionNow();
     }
     const portal = document.getElementById('modePortal');
@@ -116,6 +121,7 @@ function switchMode(mode, subTab = 'vocab') {
     const grammarWs = document.getElementById('grammarWorkspace');
     const rankingWs = document.getElementById('leaderboardWorkspace');
     const adminWs = document.getElementById('adminWorkspace');
+    const teacherWs = document.getElementById('teacherWorkspace');
     const navButtons = document.querySelectorAll('#mainNav .segment-btn');
 
     if (mode !== 'grammar' && window.GrammarVideoPlayer) {
@@ -134,6 +140,7 @@ function switchMode(mode, subTab = 'vocab') {
     if (grammarWs) grammarWs.style.display = mode === 'grammar' ? 'block' : 'none';
     if (rankingWs) rankingWs.style.display = mode === 'ranking' ? 'block' : 'none';
     if (adminWs) adminWs.style.display = mode === 'admin' ? 'block' : 'none';
+    if (teacherWs) teacherWs.style.display = mode === 'teacher' ? 'block' : 'none';
 
     navButtons.forEach(b => {
         const bMode = b.getAttribute('data-mode');
@@ -145,8 +152,9 @@ function switchMode(mode, subTab = 'vocab') {
         }
     });
 
-    if (mode === 'portal' && window.LeaderboardModule) {
-        LeaderboardModule.loadMySummary();
+    if (mode === 'portal') {
+        if (window.LeaderboardModule) LeaderboardModule.loadMySummary();
+        loadStudentAnnouncements();
     } else if (mode === 'vocab') {
         const panes = document.querySelectorAll('#vocabWorkspace .view-panel');
         panes.forEach(p => p.classList.remove('active'));
@@ -161,6 +169,69 @@ function switchMode(mode, subTab = 'vocab') {
         LeaderboardModule.loadLeaderboard(LeaderboardModule.currentSort);
     } else if (mode === 'admin' && window.AdminModule) {
         AdminModule.loadAll();
+    } else if (mode === 'teacher' && window.TeacherModule) {
+        TeacherModule.loadAll();
+    }
+}
+
+function escPortalHtml(s) {
+    return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function fmtAnnTime(ts) {
+    if (!ts) return '';
+    const raw = String(ts).trim();
+    const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw;
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return raw.slice(0, 16);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+async function loadStudentAnnouncements() {
+    const box = document.getElementById('portalAnnouncementsBox');
+    if (!box) return;
+    const user = window.EC_CURRENT_USER;
+    if (!user || user.is_admin || user.is_teacher || !window.API || !API.student) {
+        box.style.display = 'none';
+        return;
+    }
+    try {
+        const res = await API.student.getAnnouncements();
+        if (!res || !res.class_id) {
+            box.style.display = 'none';
+            return;
+        }
+        const anns = Array.isArray(res.announcements) ? res.announcements : [];
+        const badgeEl = document.getElementById('portalClassBadge');
+        const teacherEl = document.getElementById('portalTeacherLabel');
+        const listEl = document.getElementById('portalAnnouncementsList');
+        if (badgeEl) badgeEl.textContent = res.class_name || '我的班级';
+        if (teacherEl) teacherEl.textContent = res.teacher_username ? `任课教师：${res.teacher_username}` : '';
+        box.style.display = 'block';
+        if (!listEl) return;
+        if (!anns.length) {
+            listEl.innerHTML = '<div class="hw-portal-empty">本班老师暂未发布新的作业公告，继续保持每日词汇与语法打卡吧！</div>';
+            return;
+        }
+        listEl.innerHTML = anns.map(a => `
+            <div class="hw-portal-item">
+                <div class="hw-portal-item-top">
+                    <strong class="hw-portal-title">${escPortalHtml(a.title)}</strong>
+                    <div class="hw-portal-tags">
+                        ${a.due_note ? `<span class="hw-due-pill"><i class="fa-regular fa-calendar-check"></i> 截止：${escPortalHtml(a.due_note)}</span>` : ''}
+                        <span class="hw-time-text">${escPortalHtml(fmtAnnTime(a.created_at))}</span>
+                    </div>
+                </div>
+                <div class="hw-portal-content">${escPortalHtml(a.content).replace(/\n/g, '<br>')}</div>
+            </div>
+        `).join('');
+    } catch (e) {
+        box.style.display = 'none';
     }
 }
 
@@ -169,6 +240,7 @@ function initPortal() {
     const btnGrammar = document.getElementById('portalBtnGrammar');
     const btnRanking = document.getElementById('portalBtnRanking');
     const btnAdmin = document.getElementById('portalBtnAdmin');
+    const btnTeacher = document.getElementById('portalBtnTeacher');
     if (btnVocab) {
         btnVocab.addEventListener('click', () => switchMode('vocab', 'vocab'));
     }
@@ -181,11 +253,15 @@ function initPortal() {
     if (btnAdmin) {
         btnAdmin.addEventListener('click', () => switchMode('admin'));
     }
+    if (btnTeacher) {
+        btnTeacher.addEventListener('click', () => switchMode('teacher'));
+    }
 }
 
 window.switchMode = switchMode;
 
 function setAuthenticatedUI(user) {
+    window.EC_CURRENT_USER = user || null;
     if (window.NeonShield) NeonShield.syncAuth(user);
     const authGate = document.getElementById('authGate');
     const mainNav = document.getElementById('mainNav');
@@ -194,20 +270,36 @@ function setAuthenticatedUI(user) {
     const usernameText = document.getElementById('currentUsernameText');
     const navBtnAdmin = document.getElementById('navBtnAdmin');
     const portalBtnAdmin = document.getElementById('portalBtnAdmin');
+    const navBtnTeacher = document.getElementById('navBtnTeacher');
+    const portalBtnTeacher = document.getElementById('portalBtnTeacher');
+    const annBox = document.getElementById('portalAnnouncementsBox');
 
     if (user) {
         const isAdmin = Boolean(user.is_admin);
+        const isTeacher = Boolean(!isAdmin && (user.is_teacher || user.role === 'teacher'));
         if (authGate) authGate.style.display = 'none';
         if (mainNav) mainNav.style.display = 'flex';
         if (userHeaderBox) userHeaderBox.style.display = 'flex';
         if (mainWorkspace) mainWorkspace.style.display = 'block';
-        if (usernameText) usernameText.textContent = isAdmin ? `${user.username} · 管理员` : user.username;
+        if (usernameText) {
+            if (isAdmin) usernameText.textContent = `${user.username} · 管理员`;
+            else if (isTeacher) usernameText.textContent = `${user.username} · 教师`;
+            else if (user.class_name) usernameText.textContent = `${user.username} · ${user.class_name}`;
+            else usernameText.textContent = user.username;
+        }
         if (navBtnAdmin) navBtnAdmin.style.display = isAdmin ? 'inline-flex' : 'none';
         if (portalBtnAdmin) portalBtnAdmin.style.display = isAdmin ? 'flex' : 'none';
+        if (navBtnTeacher) navBtnTeacher.style.display = isTeacher ? 'inline-flex' : 'none';
+        if (portalBtnTeacher) portalBtnTeacher.style.display = isTeacher ? 'flex' : 'none';
         const btnGuide = document.getElementById('btnOpenGuide');
-        if (btnGuide) btnGuide.style.display = isAdmin ? 'none' : 'inline-flex';
+        if (btnGuide) btnGuide.style.display = (isAdmin || isTeacher) ? 'none' : 'inline-flex';
+        if (window.LeaderboardModule && typeof LeaderboardModule.syncScopeControls === 'function') {
+            LeaderboardModule.syncScopeControls(user);
+        }
         startSessionWatchdog(user);
-        switchMode(isAdmin ? 'admin' : 'portal');
+        if (isAdmin) switchMode('admin');
+        else if (isTeacher) switchMode('teacher');
+        else switchMode('portal');
     } else {
         stopSessionWatchdog();
         if (window.OnboardingModule) OnboardingModule.finish(false);
@@ -218,6 +310,9 @@ function setAuthenticatedUI(user) {
         if (usernameText) usernameText.textContent = '';
         if (navBtnAdmin) navBtnAdmin.style.display = 'none';
         if (portalBtnAdmin) portalBtnAdmin.style.display = 'none';
+        if (navBtnTeacher) navBtnTeacher.style.display = 'none';
+        if (portalBtnTeacher) portalBtnTeacher.style.display = 'none';
+        if (annBox) annBox.style.display = 'none';
     }
 }
 

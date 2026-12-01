@@ -12,7 +12,7 @@ except ImportError:
     CORS = None
 from config import SECRET_KEY, PORT, HOST, DEBUG, DATA_DIR, ADMIN_USERNAME, ADMIN_PASSWORD_FROM_ENV
 from database import init_db
-from models import UserModel, VocabListModel, WordModel, StatsModel, AdminModel
+from models import UserModel, VocabListModel, WordModel, StatsModel, AdminModel, ClassModel
 from question_engine import generate_quiz_round, DEFAULT_DISTRACTORS
 from story_engine import generate_absurd_story
 from security import (
@@ -172,6 +172,24 @@ def admin_required(f):
     return decorated
 
 
+def teacher_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        user_id = session.get('user_id')
+        if not user_id:
+            return jsonify({'success': False, 'error': '请先登录教师账号'}), 401
+        user = UserModel.get_by_id(user_id)
+        if not user or not user.get('is_teacher'):
+            return _neon_json_response(
+                {'success': False, 'error': '权限不足：仅教师账号可访问教师工作台'},
+                403,
+                reason='Unauthorized Teacher Console Escalation',
+                inspect_text=request.path,
+            )
+        return f(*args, **kwargs)
+    return decorated
+
+
 # ----------------- Auth Endpoints -----------------
 @app.route('/api/auth/status', methods=['GET'])
 def api_auth_status():
@@ -294,11 +312,16 @@ def api_auth_login():
     session['user_id'] = user['id']
     session['username'] = user['username']
     session['is_admin'] = bool(user.get('is_admin'))
+    session['role'] = user.get('role', 'student')
+    welcome_msg = (
+        f"欢迎回来，{user['username']}（管理员）！" if user.get('is_admin')
+        else (f"欢迎回来，{user['username']}（教师）！" if user.get('is_teacher') else f"欢迎回来，{user['username']}！")
+    )
     return jsonify({
         'success': True,
         'logged_in': True,
         'user': minimize_user_payload(user),
-        'message': f"欢迎回来，{user['username']}（管理员）！" if user.get('is_admin') else f"欢迎回来，{user['username']}！"
+        'message': welcome_msg
     })
 
 
@@ -616,7 +639,21 @@ def api_stats_me():
 @login_required
 def api_leaderboard():
     sort_by = request.args.get('sort', 'total')
-    data = StatsModel.get_leaderboard(sort_by=sort_by, current_user_id=session['user_id'], limit=100)
+    scope = request.args.get('scope', 'school')
+    user = UserModel.get_by_id(session['user_id'])
+    class_id = None
+    class_name = ''
+    if scope == 'class' and user and user.get('class_id'):
+        class_id = user['class_id']
+        class_name = user.get('class_name', '')
+    data = StatsModel.get_leaderboard(sort_by=sort_by, current_user_id=session['user_id'], limit=100, class_id=class_id)
+    return jsonify({'success': True, 'scope': 'class' if class_id else 'school', 'class_name': class_name, **data})
+
+
+@app.route('/api/student/announcements', methods=['GET'])
+@login_required
+def api_student_announcements():
+    data = ClassModel.get_student_announcements(session['user_id'])
     return jsonify({'success': True, **data})
 
 
@@ -836,6 +873,152 @@ def api_admin_broadcast_bank(list_id):
     try:
         pushed = AdminModel.broadcast_existing_bank(scope, list_id)
         return jsonify({'success': True, 'pushed_students': pushed, 'message': f'已将该词库单元推送同步至全校 {pushed} 位学生账号！'})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+# ----------------- Admin Class & Teacher Grouping Endpoints -----------------
+@app.route('/api/admin/classes', methods=['GET'])
+@admin_required
+def api_admin_get_classes():
+    return jsonify({'success': True, **ClassModel.get_admin_classes_overview()})
+
+
+@app.route('/api/admin/classes', methods=['POST'])
+@admin_required
+def api_admin_create_class():
+    data = request.get_json(silent=True) or {}
+    try:
+        cid = ClassModel.create_class(data.get('name', ''), data.get('teacher_id'))
+        return jsonify({'success': True, 'class_id': cid, 'message': '班级创建成功'})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/admin/classes/assign_teacher', methods=['POST'])
+@admin_required
+def api_admin_assign_teacher():
+    data = request.get_json(silent=True) or {}
+    try:
+        ClassModel.assign_teacher(data.get('class_id'), data.get('teacher_id'))
+        return jsonify({'success': True, 'message': '任课教师已更新'})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/admin/classes/<int:class_id>', methods=['DELETE'])
+@admin_required
+def api_admin_delete_class(class_id):
+    try:
+        ClassModel.delete_class(class_id)
+        return jsonify({'success': True, 'message': '班级已删除（学生账号已保留）'})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/admin/classes/assign_student', methods=['POST'])
+@admin_required
+def api_admin_assign_student():
+    data = request.get_json(silent=True) or {}
+    try:
+        ClassModel.assign_student(data.get('student_id'), data.get('class_id'))
+        return jsonify({'success': True, 'message': '学生班级分组已保存'})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/admin/teachers', methods=['POST'])
+@admin_required
+def api_admin_create_teacher():
+    data = request.get_json(silent=True) or {}
+    try:
+        t = ClassModel.create_teacher(data.get('username', ''), data.get('password', ''), data.get('class_id'))
+        return jsonify({'success': True, 'teacher': t, 'message': f"教师账号「{t['username']}」创建成功"})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+# ----------------- Teacher Console Endpoints (Scoped Strictly to Teacher's Classes) -----------------
+@app.route('/api/teacher/overview', methods=['GET'])
+@teacher_required
+def api_teacher_overview():
+    class_id = request.args.get('class_id')
+    try:
+        res = ClassModel.get_teacher_overview(session['user_id'], class_id)
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class Teacher Access Denied', inspect_text=request.path)
+
+
+@app.route('/api/teacher/leaderboard', methods=['GET'])
+@teacher_required
+def api_teacher_leaderboard():
+    class_id = request.args.get('class_id')
+    sort_by = request.args.get('sort', 'total')
+    try:
+        res = ClassModel.get_teacher_leaderboard(session['user_id'], class_id, sort_by)
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class Leaderboard Access Denied', inspect_text=request.path)
+
+
+@app.route('/api/teacher/student_action', methods=['POST'])
+@teacher_required
+def api_teacher_student_action():
+    data = request.get_json(silent=True) or {}
+    try:
+        res = ClassModel.teacher_student_action(
+            session['user_id'],
+            data.get('target_id'),
+            data.get('action', ''),
+            data.get('new_password', ''),
+        )
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class Student Control Denied', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/teacher/announcements', methods=['GET'])
+@teacher_required
+def api_teacher_get_announcements():
+    class_id = request.args.get('class_id')
+    try:
+        res = ClassModel.get_teacher_announcements(session['user_id'], class_id)
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+
+
+@app.route('/api/teacher/announcements', methods=['POST'])
+@teacher_required
+def api_teacher_create_announcement():
+    data = request.get_json(silent=True) or {}
+    try:
+        aid = ClassModel.create_announcement(
+            session['user_id'],
+            data.get('class_id'),
+            session.get('username', 'teacher'),
+            data.get('title', ''),
+            data.get('content', ''),
+            data.get('due_note', ''),
+        )
+        return jsonify({'success': True, 'announcement_id': aid, 'message': '班级作业公告已发布'})
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/teacher/announcements/<int:ann_id>', methods=['DELETE'])
+@teacher_required
+def api_teacher_delete_announcement(ann_id):
+    try:
+        ClassModel.delete_announcement(session['user_id'], ann_id)
+        return jsonify({'success': True, 'message': '公告已删除'})
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 400
 

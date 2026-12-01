@@ -143,7 +143,7 @@
     let _booted = false;
     let _armed = false;
     let _internalMutating = false;
-    let _auth = { loggedIn: false, isAdmin: false, username: '' };
+    let _auth = { loggedIn: false, isAdmin: false, isTeacher: false, username: '' };
     let _observer = null;
     let _watchdogTimer = null;
     let _lastTriggerAt = 0;
@@ -231,8 +231,8 @@
                     }
                 }
 
-                // 2. Main workspace, nav & admin elements MUST NOT be in DOM while logged out
-                ['mainWorkspace', 'mainNav', 'userHeaderBox', 'adminWorkspace', 'navBtnAdmin', 'portalBtnAdmin'].forEach(k => {
+                // 2. Main workspace, nav, admin & teacher elements MUST NOT be in DOM while logged out
+                ['mainWorkspace', 'mainNav', 'userHeaderBox', 'adminWorkspace', 'navBtnAdmin', 'portalBtnAdmin', 'teacherWorkspace', 'navBtnTeacher', 'portalBtnTeacher'].forEach(k => {
                     const el = _nodes[k];
                     if (el && document.body.contains(el)) {
                         violated = true;
@@ -247,22 +247,41 @@
                         stray.remove();
                     }
                 });
-            } else if (!_auth.isAdmin) {
-                // Logged-in student: admin elements MUST remain detached from DOM!
-                ['adminWorkspace', 'navBtnAdmin', 'portalBtnAdmin'].forEach(k => {
-                    const el = _nodes[k];
-                    if (el && document.body.contains(el)) {
-                        violated = true;
-                        violationReason = violationReason || `Unauthorized Admin DOM Tampering (${k})`;
-                        detachNode(k);
-                    }
-                    const stray = document.getElementById(k);
-                    if (stray && stray !== el) {
-                        violated = true;
-                        violationReason = violationReason || `Injected Fake Admin Console (${k})`;
-                        stray.remove();
-                    }
-                });
+            } else {
+                if (!_auth.isAdmin) {
+                    // Non-admin user: admin elements MUST remain detached from DOM!
+                    ['adminWorkspace', 'navBtnAdmin', 'portalBtnAdmin'].forEach(k => {
+                        const el = _nodes[k];
+                        if (el && document.body.contains(el)) {
+                            violated = true;
+                            violationReason = violationReason || `Unauthorized Admin DOM Tampering (${k})`;
+                            detachNode(k);
+                        }
+                        const stray = document.getElementById(k);
+                        if (stray && stray !== el) {
+                            violated = true;
+                            violationReason = violationReason || `Injected Fake Admin Console (${k})`;
+                            stray.remove();
+                        }
+                    });
+                }
+                if (!_auth.isTeacher) {
+                    // Non-teacher user: teacher console elements MUST remain detached from DOM!
+                    ['teacherWorkspace', 'navBtnTeacher', 'portalBtnTeacher'].forEach(k => {
+                        const el = _nodes[k];
+                        if (el && document.body.contains(el)) {
+                            violated = true;
+                            violationReason = violationReason || `Unauthorized Teacher DOM Tampering (${k})`;
+                            detachNode(k);
+                        }
+                        const stray = document.getElementById(k);
+                        if (stray && stray !== el) {
+                            violated = true;
+                            violationReason = violationReason || `Injected Fake Teacher Console (${k})`;
+                            stray.remove();
+                        }
+                    });
+                }
             }
             flushObserver();
         } finally {
@@ -282,9 +301,11 @@
         try {
             const loggedIn = Boolean(user && user.username);
             const isAdmin = Boolean(loggedIn && user.is_admin);
+            const isTeacher = Boolean(loggedIn && !isAdmin && (user.is_teacher || user.role === 'teacher'));
             _auth = {
                 loggedIn,
                 isAdmin,
+                isTeacher,
                 username: loggedIn ? String(user.username) : ''
             };
 
@@ -303,6 +324,9 @@
                 detachNode('adminWorkspace');
                 detachNode('navBtnAdmin');
                 detachNode('portalBtnAdmin');
+                detachNode('teacherWorkspace');
+                detachNode('navBtnTeacher');
+                detachNode('portalBtnTeacher');
             } else {
                 detachNode('authGate');
                 attachNode('mainNav');
@@ -316,6 +340,15 @@
                     detachNode('navBtnAdmin');
                     detachNode('portalBtnAdmin');
                     detachNode('adminWorkspace');
+                }
+                if (isTeacher) {
+                    attachNode('navBtnTeacher');
+                    attachNode('portalBtnTeacher');
+                    attachNode('teacherWorkspace');
+                } else {
+                    detachNode('navBtnTeacher');
+                    detachNode('portalBtnTeacher');
+                    detachNode('teacherWorkspace');
                 }
             }
             flushObserver();
@@ -501,6 +534,9 @@
         captureNode('adminWorkspace', 'adminWorkspace');
         captureNode('navBtnAdmin', 'navBtnAdmin');
         captureNode('portalBtnAdmin', 'portalBtnAdmin');
+        captureNode('teacherWorkspace', 'teacherWorkspace');
+        captureNode('navBtnTeacher', 'navBtnTeacher');
+        captureNode('portalBtnTeacher', 'portalBtnTeacher');
 
         // Silently vault protected workspaces immediately during boot BEFORE initial auth check returns
         _internalMutating = true;
@@ -511,6 +547,9 @@
             detachNode('adminWorkspace');
             detachNode('navBtnAdmin');
             detachNode('portalBtnAdmin');
+            detachNode('teacherWorkspace');
+            detachNode('navBtnTeacher');
+            detachNode('portalBtnTeacher');
         } finally {
             _internalMutating = false;
         }
@@ -597,6 +636,7 @@
         handleServerPayload,
         showEasterEgg,
         isAdminVerified: () => Boolean(_auth.loggedIn && _auth.isAdmin),
+        isTeacherVerified: () => Boolean(_auth.loggedIn && _auth.isTeacher),
         isLoggedInVerified: () => Boolean(_auth.loggedIn)
     });
 

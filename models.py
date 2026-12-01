@@ -28,12 +28,25 @@ class UserModel:
     @staticmethod
     def get_by_id(user_id):
         with db_cursor(commit=False) as cur:
-            cur.execute("SELECT id, email, username, COALESCE(is_admin, 0) AS is_admin, COALESCE(is_disabled, 0) AS is_disabled, created_at FROM users WHERE id = ?", (user_id,))
+            cur.execute("""
+                SELECT u.id, u.email, u.username,
+                       COALESCE(u.is_admin, 0) AS is_admin,
+                       COALESCE(u.is_disabled, 0) AS is_disabled,
+                       COALESCE(NULLIF(u.role, ''), CASE WHEN COALESCE(u.is_admin, 0) = 1 THEN 'admin' ELSE 'student' END) AS role,
+                       u.class_id,
+                       COALESCE(c.name, '') AS class_name,
+                       u.created_at
+                FROM users u
+                LEFT JOIN classes c ON c.id = u.class_id
+                WHERE u.id = ?
+            """, (user_id,))
             row = cur.fetchone()
             if not row or row['is_disabled']:
                 return None
             d = dict(row)
-            d['is_admin'] = bool(d['is_admin'])
+            d['is_admin'] = bool(d['is_admin']) or d['role'] == 'admin'
+            d['role'] = 'admin' if d['is_admin'] else d['role']
+            d['is_teacher'] = (d['role'] == 'teacher')
             d['is_disabled'] = bool(d['is_disabled'])
             return d
 
@@ -112,11 +125,15 @@ class UserModel:
 
         with db_cursor(commit=False) as cur:
             cur.execute(
-                """SELECT id, email, username, password_hash,
-                          COALESCE(is_admin, 0) AS is_admin,
-                          COALESCE(is_disabled, 0) AS is_disabled
-                   FROM users
-                   WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)""",
+                """SELECT u.id, u.email, u.username, u.password_hash,
+                          COALESCE(u.is_admin, 0) AS is_admin,
+                          COALESCE(u.is_disabled, 0) AS is_disabled,
+                          COALESCE(NULLIF(u.role, ''), CASE WHEN COALESCE(u.is_admin, 0) = 1 THEN 'admin' ELSE 'student' END) AS role,
+                          u.class_id,
+                          COALESCE(c.name, '') AS class_name
+                   FROM users u
+                   LEFT JOIN classes c ON c.id = u.class_id
+                   WHERE LOWER(u.username) = LOWER(?) OR LOWER(u.email) = LOWER(?)""",
                 (identifier, identifier)
             )
             row = cur.fetchone()
@@ -133,11 +150,17 @@ class UserModel:
             if row['is_disabled']:
                 raise PermissionError("该账号已被管理员停用，请联系老师恢复")
 
+            is_adm = bool(row['is_admin']) or row['role'] == 'admin'
+            role = 'admin' if is_adm else row['role']
             return {
                 'id': row['id'],
                 'username': row['username'],
                 'email': row['email'],
-                'is_admin': bool(row['is_admin'])
+                'role': role,
+                'is_admin': is_adm,
+                'is_teacher': role == 'teacher',
+                'class_id': row['class_id'],
+                'class_name': row['class_name'] or '',
             }
 
 
@@ -335,13 +358,20 @@ class StatsModel:
                 """, (user_id, q_id, t_id, ok_int))
 
     @staticmethod
-    def _build_ranked_rows(sort_by='total'):
+    def _build_ranked_rows(sort_by='total', class_id=None):
         with db_cursor(commit=False) as cur:
-            cur.execute("""
+            params = []
+            class_clause = ""
+            if class_id is not None:
+                class_clause = " AND u.class_id = ?"
+                params.append(int(class_id))
+            cur.execute(f"""
                 SELECT
                     u.id AS user_id,
                     u.username,
                     u.created_at,
+                    u.class_id,
+                    COALESCE(c.name, '') AS class_name,
                     COALESCE(s.vocab_reviewed, 0) AS vocab_reviewed,
                     COALESCE(s.vocab_correct, 0) AS vocab_correct,
                     COALESCE(s.grammar_completed, 0) AS grammar_completed,
@@ -359,26 +389,31 @@ class StatsModel:
                     ), 0) AS grammar_unique
                 FROM users u
                 LEFT JOIN user_stats s ON s.user_id = u.id
+                LEFT JOIN classes c ON c.id = u.class_id
                 WHERE u.password_hash IS NOT NULL AND u.password_hash != ''
                   AND COALESCE(u.is_admin, 0) = 0
+                  AND COALESCE(NULLIF(u.role, ''), 'student') = 'student'
                   AND COALESCE(u.is_disabled, 0) = 0
-            """)
+                  {class_clause}
+            """, params)
             rows = [dict(r) for r in cur.fetchall()]
 
         entries = []
         for r in rows:
             vr = int(r['vocab_reviewed'] or 0)
-            vc = int(r['vocab_correct'] or 0)
+            vc = min(vr, int(r['vocab_correct'] or 0))
             gc = int(r['grammar_completed'] or 0)
-            gok = int(r['grammar_correct'] or 0)
+            gok = min(gc, int(r['grammar_correct'] or 0))
             total_attempts = vr + gc
             total_correct = vc + gok
-            acc = round((total_correct / total_attempts) * 100) if total_attempts > 0 else 0
+            acc = min(100, round((total_correct / total_attempts) * 100)) if total_attempts > 0 else 0
             # Balanced school effort + mastery score
             score = vr * 2 + vc + gc * 3 + gok * 2 + int(r['vocab_mastered'] or 0) * 4
             entries.append({
                 'user_id': r['user_id'],
                 'username': r['username'],
+                'class_id': r['class_id'],
+                'class_name': r['class_name'] or '',
                 'vocab_reviewed': vr,
                 'vocab_correct': vc,
                 'vocab_mastered': int(r['vocab_mastered'] or 0),
@@ -402,9 +437,9 @@ class StatsModel:
         return entries
 
     @staticmethod
-    def get_leaderboard(sort_by='total', current_user_id=None, limit=100):
+    def get_leaderboard(sort_by='total', current_user_id=None, limit=100, class_id=None):
         sort_key = sort_by if sort_by in ('total', 'vocab', 'grammar') else 'total'
-        entries = StatsModel._build_ranked_rows(sort_key)
+        entries = StatsModel._build_ranked_rows(sort_key, class_id=class_id)
         my_entry = None
         for item in entries:
             item['is_me'] = (current_user_id is not None and item['user_id'] == current_user_id)
@@ -412,6 +447,7 @@ class StatsModel:
                 my_entry = item
         return {
             'sort': sort_key,
+            'class_id': class_id,
             'total_students': len(entries),
             'my_rank': my_entry,
             'entries': entries[:limit],
@@ -484,6 +520,9 @@ class AdminModel:
                     u.email,
                     COALESCE(u.is_admin, 0) AS is_admin,
                     COALESCE(u.is_disabled, 0) AS is_disabled,
+                    COALESCE(NULLIF(u.role, ''), CASE WHEN COALESCE(u.is_admin, 0) = 1 THEN 'admin' ELSE 'student' END) AS role,
+                    u.class_id,
+                    COALESCE(c.name, '') AS class_name,
                     u.created_at,
                     COALESCE(s.vocab_reviewed, 0) AS vocab_reviewed,
                     COALESCE(s.vocab_correct, 0) AS vocab_correct,
@@ -498,8 +537,9 @@ class AdminModel:
                     (SELECT ll.created_at FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.success = 1 ORDER BY ll.id DESC LIMIT 1) AS last_login_at
                 FROM users u
                 LEFT JOIN user_stats s ON s.user_id = u.id
+                LEFT JOIN classes c ON c.id = u.class_id
                 WHERE u.password_hash IS NOT NULL AND u.password_hash != ''
-                ORDER BY COALESCE(u.is_admin, 0) DESC, u.created_at DESC
+                ORDER BY COALESCE(u.is_admin, 0) DESC, CASE WHEN u.role = 'teacher' THEN 1 ELSE 0 END DESC, u.created_at DESC
             """)
             rows = [dict(r) for r in cur.fetchall()]
 
@@ -509,14 +549,16 @@ class AdminModel:
         student_count = 0
         for r in rows:
             vr = int(r['vocab_reviewed'] or 0)
-            vc = int(r['vocab_correct'] or 0)
+            vc = min(vr, int(r['vocab_correct'] or 0))
             gc = int(r['grammar_completed'] or 0)
-            gok = int(r['grammar_correct'] or 0)
+            gok = min(gc, int(r['grammar_correct'] or 0))
             tot = vr + gc
-            acc = round(((vc + gok) / tot) * 100) if tot > 0 else 0
+            acc = min(100, round(((vc + gok) / tot) * 100)) if tot > 0 else 0
             score = vr * 2 + vc + gc * 3 + gok * 2 + int(r['vocab_mastered'] or 0) * 4
-            is_adm = bool(r['is_admin'])
-            if not is_adm:
+            is_adm = bool(r['is_admin']) or r['role'] == 'admin'
+            role = 'admin' if is_adm else (r['role'] or 'student')
+            is_teacher = (role == 'teacher')
+            if role == 'student':
                 student_count += 1
                 total_vocab += vr
                 total_grammar += gc
@@ -524,8 +566,12 @@ class AdminModel:
                 'id': r['id'],
                 'username': r['username'],
                 'email': mask_email(r['email']),
+                'role': role,
                 'is_admin': is_adm,
+                'is_teacher': is_teacher,
                 'is_disabled': bool(r['is_disabled']),
+                'class_id': r['class_id'],
+                'class_name': r['class_name'] or '',
                 'created_at': r['created_at'] or '',
                 'last_active_at': r['last_active_at'] or '',
                 'vocab_reviewed': vr,
@@ -709,6 +755,7 @@ class AdminModel:
                 SELECT id FROM users
                 WHERE password_hash IS NOT NULL AND password_hash != ''
                   AND COALESCE(is_admin, 0) = 0
+                  AND COALESCE(NULLIF(role, ''), 'student') = 'student'
             """)
             student_ids = [r['id'] for r in cur.fetchall()]
             for uid in student_ids:
@@ -896,3 +943,353 @@ class AdminModel:
             words = WordModel.get_words_by_list(uid, list_id)
             return AdminModel.broadcast_list_to_all_students(target['name'], target.get('description', ''), words)
         raise ValueError("无效的词库管理范围")
+
+
+class ClassModel:
+    @staticmethod
+    def get_admin_classes_overview():
+        with db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT c.id, c.name, c.teacher_user_id, c.created_at,
+                       COALESCE(t.username, '') AS teacher_username,
+                       COALESCE((SELECT COUNT(*) FROM users u WHERE u.class_id = c.id AND COALESCE(u.role, 'student') = 'student' AND COALESCE(u.is_admin, 0) = 0 AND u.password_hash != ''), 0) AS student_count,
+                       COALESCE((SELECT COUNT(*) FROM class_announcements a WHERE a.class_id = c.id), 0) AS announcement_count
+                FROM classes c
+                LEFT JOIN users t ON t.id = c.teacher_user_id
+                ORDER BY c.id ASC
+            """)
+            classes = [dict(r) for r in cur.fetchall()]
+
+            cur.execute("""
+                SELECT id, username, COALESCE(is_disabled, 0) AS is_disabled
+                FROM users
+                WHERE role = 'teacher' AND COALESCE(is_admin, 0) = 0
+                ORDER BY id ASC
+            """)
+            teachers = [
+                {'id': r['id'], 'username': r['username'], 'is_disabled': bool(r['is_disabled'])}
+                for r in cur.fetchall()
+            ]
+
+            cur.execute("""
+                SELECT u.id, u.username, u.class_id, COALESCE(c.name, '') AS class_name,
+                       COALESCE(u.is_disabled, 0) AS is_disabled
+                FROM users u
+                LEFT JOIN classes c ON c.id = u.class_id
+                WHERE u.password_hash IS NOT NULL AND u.password_hash != ''
+                  AND COALESCE(u.is_admin, 0) = 0
+                  AND COALESCE(NULLIF(u.role, ''), 'student') = 'student'
+                ORDER BY u.username COLLATE NOCASE ASC
+            """)
+            students = [
+                {
+                    'id': r['id'],
+                    'username': r['username'],
+                    'class_id': r['class_id'],
+                    'class_name': r['class_name'] or '',
+                    'is_disabled': bool(r['is_disabled']),
+                }
+                for r in cur.fetchall()
+            ]
+        return {'classes': classes, 'teachers': teachers, 'students': students}
+
+    @staticmethod
+    def create_class(name, teacher_user_id=None):
+        name = (name or '').strip()
+        if not name or len(name) > 60:
+            raise ValueError("班级名称不能为空且不超过 60 字")
+        tid = int(teacher_user_id) if teacher_user_id not in (None, '', 0, '0') else None
+        with db_cursor() as cur:
+            cur.execute("SELECT id FROM classes WHERE LOWER(name) = LOWER(?)", (name,))
+            if cur.fetchone():
+                raise ValueError("该班级名称已存在")
+            if tid is not None:
+                cur.execute("SELECT id FROM users WHERE id = ? AND role = 'teacher'", (tid,))
+                if not cur.fetchone():
+                    raise ValueError("所选教师账号不存在")
+            cur.execute("INSERT INTO classes (name, teacher_user_id) VALUES (?, ?)", (name, tid))
+            return cur.lastrowid
+
+    @staticmethod
+    def assign_teacher(class_id, teacher_user_id=None):
+        cid = int(class_id)
+        tid = int(teacher_user_id) if teacher_user_id not in (None, '', 0, '0') else None
+        with db_cursor() as cur:
+            cur.execute("SELECT id FROM classes WHERE id = ?", (cid,))
+            if not cur.fetchone():
+                raise ValueError("班级不存在")
+            if tid is not None:
+                cur.execute("SELECT id FROM users WHERE id = ? AND role = 'teacher'", (tid,))
+                if not cur.fetchone():
+                    raise ValueError("目标教师账号不存在")
+            cur.execute("UPDATE classes SET teacher_user_id = ? WHERE id = ?", (tid, cid))
+
+    @staticmethod
+    def delete_class(class_id):
+        cid = int(class_id)
+        with db_cursor() as cur:
+            cur.execute("SELECT id FROM classes WHERE id = ?", (cid,))
+            if not cur.fetchone():
+                raise ValueError("班级不存在")
+            cur.execute("UPDATE users SET class_id = NULL WHERE class_id = ?", (cid,))
+            cur.execute("DELETE FROM classes WHERE id = ?", (cid,))
+
+    @staticmethod
+    def assign_student(student_user_id, class_id=None):
+        uid = int(student_user_id)
+        cid = int(class_id) if class_id not in (None, '', 0, '0') else None
+        with db_cursor() as cur:
+            cur.execute("SELECT id, COALESCE(is_admin, 0) AS is_admin, COALESCE(role, 'student') AS role FROM users WHERE id = ?", (uid,))
+            row = cur.fetchone()
+            if not row or row['is_admin'] or row['role'] != 'student':
+                raise ValueError("只能为学生账号分配班级")
+            if cid is not None:
+                cur.execute("SELECT id FROM classes WHERE id = ?", (cid,))
+                if not cur.fetchone():
+                    raise ValueError("目标班级不存在")
+            cur.execute("UPDATE users SET class_id = ? WHERE id = ?", (cid, uid))
+
+    @staticmethod
+    def create_teacher(username, password, class_id=None):
+        uname = (username or '').strip()
+        pw = (password or '').strip()
+        if len(uname) < 2 or len(uname) > 40:
+            raise ValueError("教师账号长度需在 2-40 字符之间")
+        if uname.lower() == (ADMIN_USERNAME or 'admin').strip().lower():
+            raise ValueError("不能使用管理员保留账号名")
+        if len(pw) < 4:
+            raise ValueError("密码至少需要 4 个字符")
+        pw_hash = generate_password_hash(pw)
+        email = f"{uname.lower()}@school.teacher"
+        cid = int(class_id) if class_id not in (None, '', 0, '0') else None
+        with db_cursor() as cur:
+            cur.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)", (uname, email))
+            if cur.fetchone():
+                raise ValueError("该用户名已存在")
+            cur.execute(
+                "INSERT INTO users (email, username, password_hash, is_admin, is_disabled, role) VALUES (?, ?, ?, 0, 0, 'teacher')",
+                (email, uname, pw_hash)
+            )
+            tid = cur.lastrowid
+            if cid is not None:
+                cur.execute("UPDATE classes SET teacher_user_id = ? WHERE id = ?", (tid, cid))
+            return {'id': tid, 'username': uname}
+
+    @staticmethod
+    def get_teacher_classes(teacher_user_id):
+        with db_cursor(commit=False) as cur:
+            cur.execute(
+                "SELECT id, name, teacher_user_id, created_at FROM classes WHERE teacher_user_id = ? ORDER BY id ASC",
+                (int(teacher_user_id),)
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    @staticmethod
+    def _resolve_teacher_class_id(teacher_user_id, requested_class_id=None):
+        classes = ClassModel.get_teacher_classes(teacher_user_id)
+        if not classes:
+            return classes, None
+        owned_ids = [c['id'] for c in classes]
+        if requested_class_id not in (None, '', 0, '0'):
+            req_id = int(requested_class_id)
+            if req_id not in owned_ids:
+                raise PermissionError("无权访问非本人负责的班级")
+            return classes, req_id
+        return classes, owned_ids[0]
+
+    @staticmethod
+    def get_teacher_overview(teacher_user_id, requested_class_id=None):
+        classes, active_cid = ClassModel._resolve_teacher_class_id(teacher_user_id, requested_class_id)
+        if active_cid is None:
+            return {
+                'classes': [],
+                'active_class_id': None,
+                'active_class_name': '',
+                'summary': {'student_count': 0, 'total_vocab_reviewed': 0, 'total_grammar_completed': 0, 'announcement_count': 0},
+                'students': [],
+            }
+
+        active_class = next(c for c in classes if c['id'] == active_cid)
+        with db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT
+                    u.id,
+                    u.username,
+                    u.email,
+                    COALESCE(u.is_disabled, 0) AS is_disabled,
+                    COALESCE(s.vocab_reviewed, 0) AS vocab_reviewed,
+                    COALESCE(s.vocab_correct, 0) AS vocab_correct,
+                    COALESCE(s.grammar_completed, 0) AS grammar_completed,
+                    COALESCE(s.grammar_correct, 0) AS grammar_correct,
+                    COALESCE(s.last_active_at, u.created_at) AS last_active_at,
+                    COALESCE((SELECT COUNT(DISTINCT LOWER(w.word)) FROM words w WHERE w.user_id = u.id AND w.mastered = 1), 0) AS vocab_mastered
+                FROM users u
+                LEFT JOIN user_stats s ON s.user_id = u.id
+                WHERE u.class_id = ?
+                  AND u.password_hash IS NOT NULL AND u.password_hash != ''
+                  AND COALESCE(u.is_admin, 0) = 0
+                  AND COALESCE(NULLIF(u.role, ''), 'student') = 'student'
+                ORDER BY u.username COLLATE NOCASE ASC
+            """, (active_cid,))
+            rows = [dict(r) for r in cur.fetchall()]
+            cur.execute("SELECT COUNT(*) FROM class_announcements WHERE class_id = ?", (active_cid,))
+            ann_cnt = int(cur.fetchone()[0] or 0)
+
+        students = []
+        tot_v = 0
+        tot_g = 0
+        for r in rows:
+            vr = int(r['vocab_reviewed'] or 0)
+            vc = min(vr, int(r['vocab_correct'] or 0))
+            gc = int(r['grammar_completed'] or 0)
+            gok = min(gc, int(r['grammar_correct'] or 0))
+            tot = vr + gc
+            acc = min(100, round(((vc + gok) / tot) * 100)) if tot > 0 else 0
+            score = vr * 2 + vc + gc * 3 + gok * 2 + int(r['vocab_mastered'] or 0) * 4
+            tot_v += vr
+            tot_g += gc
+            students.append({
+                'id': r['id'],
+                'username': r['username'],
+                'email': mask_email(r['email']),
+                'is_disabled': bool(r['is_disabled']),
+                'vocab_reviewed': vr,
+                'vocab_correct': vc,
+                'vocab_mastered': int(r['vocab_mastered'] or 0),
+                'grammar_completed': gc,
+                'grammar_correct': gok,
+                'accuracy_pct': acc,
+                'total_score': score,
+                'last_active_at': r['last_active_at'] or '',
+            })
+        students.sort(key=lambda x: (-x['total_score'], x['username'].lower()))
+        return {
+            'classes': classes,
+            'active_class_id': active_cid,
+            'active_class_name': active_class['name'],
+            'summary': {
+                'student_count': len(students),
+                'total_vocab_reviewed': tot_v,
+                'total_grammar_completed': tot_g,
+                'announcement_count': ann_cnt,
+            },
+            'students': students,
+        }
+
+    @staticmethod
+    def get_teacher_leaderboard(teacher_user_id, requested_class_id=None, sort_by='total'):
+        classes, active_cid = ClassModel._resolve_teacher_class_id(teacher_user_id, requested_class_id)
+        if active_cid is None:
+            return {'classes': [], 'active_class_id': None, 'active_class_name': '', 'sort': sort_by, 'total_students': 0, 'entries': []}
+        active_class = next(c for c in classes if c['id'] == active_cid)
+        lb = StatsModel.get_leaderboard(sort_by=sort_by, current_user_id=None, limit=200, class_id=active_cid)
+        return {
+            'classes': classes,
+            'active_class_id': active_cid,
+            'active_class_name': active_class['name'],
+            **lb,
+        }
+
+    @staticmethod
+    def teacher_student_action(teacher_user_id, target_user_id, action, new_password=''):
+        owned_ids = [c['id'] for c in ClassModel.get_teacher_classes(teacher_user_id)]
+        if not owned_ids:
+            raise PermissionError("您当前尚未被管理员分配任何班级")
+        uid = int(target_user_id)
+        with db_cursor(commit=False) as cur:
+            cur.execute(
+                "SELECT id, class_id, COALESCE(is_admin, 0) AS is_admin, COALESCE(role, 'student') AS role FROM users WHERE id = ?",
+                (uid,)
+            )
+            row = cur.fetchone()
+        if not row or row['is_admin'] or row['role'] != 'student':
+            raise PermissionError("无权操作非本班学生账号")
+        if row['class_id'] not in owned_ids:
+            raise PermissionError("权限不足：该学生不属于您负责的班级")
+
+        if action == 'reset_password':
+            AdminModel.reset_password(uid, new_password)
+            return {'message': '本班学生密码已重置'}
+        if action == 'toggle_status':
+            disabled = AdminModel.toggle_disabled(uid)
+            return {'is_disabled': disabled, 'message': '已停用该学生账号' if disabled else '已恢复该学生账号'}
+        if action == 'reset_stats':
+            AdminModel.reset_user_stats(uid)
+            return {'message': '该学生的刷题统计已清零'}
+        raise ValueError("不支持的操作类型")
+
+    @staticmethod
+    def get_class_announcements(class_id):
+        with db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT id, class_id, author_username, title, content, due_note, created_at
+                FROM class_announcements
+                WHERE class_id = ?
+                ORDER BY id DESC
+                LIMIT 50
+            """, (int(class_id),))
+            return [dict(r) for r in cur.fetchall()]
+
+    @staticmethod
+    def get_teacher_announcements(teacher_user_id, requested_class_id=None):
+        classes, active_cid = ClassModel._resolve_teacher_class_id(teacher_user_id, requested_class_id)
+        if active_cid is None:
+            return {'classes': [], 'active_class_id': None, 'active_class_name': '', 'announcements': []}
+        active_class = next(c for c in classes if c['id'] == active_cid)
+        return {
+            'classes': classes,
+            'active_class_id': active_cid,
+            'active_class_name': active_class['name'],
+            'announcements': ClassModel.get_class_announcements(active_cid),
+        }
+
+    @staticmethod
+    def create_announcement(teacher_user_id, class_id, author_username, title, content, due_note=''):
+        classes, active_cid = ClassModel._resolve_teacher_class_id(teacher_user_id, class_id)
+        if active_cid is None:
+            raise PermissionError("您当前尚未被管理员分配任何班级")
+        t = (title or '').strip()
+        c = (content or '').strip()
+        d = (due_note or '').strip()[:80]
+        if not t or len(t) > 120:
+            raise ValueError("公告标题不能为空且不超过 120 字")
+        if not c or len(c) > 2000:
+            raise ValueError("公告内容不能为空且不超过 2000 字")
+        with db_cursor() as cur:
+            cur.execute(
+                "INSERT INTO class_announcements (class_id, author_username, title, content, due_note) VALUES (?, ?, ?, ?, ?)",
+                (active_cid, author_username, t, c, d)
+            )
+            return cur.lastrowid
+
+    @staticmethod
+    def delete_announcement(teacher_user_id, announcement_id):
+        owned_ids = [c['id'] for c in ClassModel.get_teacher_classes(teacher_user_id)]
+        with db_cursor() as cur:
+            cur.execute("SELECT id, class_id FROM class_announcements WHERE id = ?", (int(announcement_id),))
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("公告不存在")
+            if row['class_id'] not in owned_ids:
+                raise PermissionError("无权删除其他班级的公告")
+            cur.execute("DELETE FROM class_announcements WHERE id = ?", (int(announcement_id),))
+
+    @staticmethod
+    def get_student_announcements(user_id):
+        with db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT u.class_id, COALESCE(c.name, '') AS class_name, COALESCE(t.username, '') AS teacher_username
+                FROM users u
+                LEFT JOIN classes c ON c.id = u.class_id
+                LEFT JOIN users t ON t.id = c.teacher_user_id
+                WHERE u.id = ?
+            """, (int(user_id),))
+            row = cur.fetchone()
+        if not row or not row['class_id']:
+            return {'class_id': None, 'class_name': '', 'teacher_username': '', 'announcements': []}
+        return {
+            'class_id': row['class_id'],
+            'class_name': row['class_name'] or '',
+            'teacher_username': row['teacher_username'] or '',
+            'announcements': ClassModel.get_class_announcements(row['class_id']),
+        }

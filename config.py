@@ -19,3 +19,4 @@ DEBUG = os.environ.get('DEBUG', 'False').lower() == 'true'
 ADMIN_USERNAME = os.environ.get('ADMIN_USERNAME', 'admin').strip() or 'admin'
 ADMIN_PASSWORD_FROM_ENV = bool((os.environ.get('ADMIN_PASSWORD') or '').strip())
 ADMIN_PASSWORD = load_or_create_private_secret(DATA_DIR, '.admin_password', 'ADMIN_PASSWORD', length_bytes=14)
+TEACHER_DEFAULT_PASSWORD = load_or_create_private_secret(DATA_DIR, '.teacher_password', 'TEACHER_DEFAULT_PASSWORD', length_bytes=14)

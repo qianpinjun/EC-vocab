@@ -1,7 +1,7 @@
 import sqlite3
 from contextlib import contextmanager
 from werkzeug.security import generate_password_hash
-from config import DATABASE_PATH, ADMIN_USERNAME, ADMIN_PASSWORD
+from config import DATABASE_PATH, ADMIN_USERNAME, ADMIN_PASSWORD, TEACHER_DEFAULT_PASSWORD
 
 
 def get_db():
@@ -51,11 +51,39 @@ def init_db():
         for col_sql in (
             "ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0",
             "ALTER TABLE users ADD COLUMN is_disabled INTEGER DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'student'",
+            "ALTER TABLE users ADD COLUMN class_id INTEGER",
         ):
             try:
                 cur.execute(col_sql)
             except sqlite3.OperationalError:
                 pass
+
+        # Classes table (Admin assigns teachers & students to classes)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS classes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT UNIQUE NOT NULL,
+                teacher_user_id INTEGER,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (teacher_user_id) REFERENCES users (id) ON DELETE SET NULL
+            )
+        """)
+
+        # Class homework announcements ("公告") posted by assigned teachers
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS class_announcements (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER NOT NULL,
+                author_username TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                due_note TEXT DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (class_id) REFERENCES classes (id) ON DELETE CASCADE
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_announcements_class ON class_announcements (class_id, created_at DESC)")
 
         # Vocab Lists table
         cur.execute("""
@@ -201,14 +229,39 @@ def init_db():
         admin_row = cur.fetchone()
         if not admin_row:
             cur.execute(
-                "INSERT INTO users (email, username, password_hash, is_admin, is_disabled) VALUES (?, ?, ?, 1, 0)",
+                "INSERT INTO users (email, username, password_hash, is_admin, is_disabled, role) VALUES (?, ?, ?, 1, 0, 'admin')",
                 (admin_email, admin_uname, admin_pw_hash)
             )
         else:
             cur.execute(
-                "UPDATE users SET password_hash = ?, is_admin = 1, is_disabled = 0 WHERE id = ?",
+                "UPDATE users SET password_hash = ?, is_admin = 1, is_disabled = 0, role = 'admin' WHERE id = ?",
                 (admin_pw_hash, admin_row['id'])
             )
+
+        # Normalize existing NULL roles
+        cur.execute("UPDATE users SET role = CASE WHEN COALESCE(is_admin, 0) = 1 THEN 'admin' ELSE COALESCE(NULLIF(role, ''), 'student') END")
+
+        # Ensure 5 default EC teacher accounts (teacher1..teacher5) & 5 default classes exist
+        teacher_pw_hash = generate_password_hash(TEACHER_DEFAULT_PASSWORD)
+        for idx in range(1, 6):
+            t_uname = f"teacher{idx}"
+            t_email = f"{t_uname}@school.teacher"
+            cur.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?)", (t_uname,))
+            t_row = cur.fetchone()
+            if not t_row:
+                cur.execute(
+                    "INSERT INTO users (email, username, password_hash, is_admin, is_disabled, role) VALUES (?, ?, ?, 0, 0, 'teacher')",
+                    (t_email, t_uname, teacher_pw_hash)
+                )
+                t_uid = cur.lastrowid
+            else:
+                t_uid = t_row['id']
+                cur.execute("UPDATE users SET role = 'teacher', is_admin = 0 WHERE id = ?", (t_uid,))
+
+            c_name = f"G8 EC Class {idx}"
+            cur.execute("SELECT id FROM classes WHERE LOWER(name) = LOWER(?)", (c_name,))
+            if not cur.fetchone():
+                cur.execute("INSERT INTO classes (name, teacher_user_id) VALUES (?, ?)", (c_name, t_uid))
 
         # Backfill user_stats rows for any existing registered users
         cur.execute("""

@@ -258,15 +258,34 @@ function setSessionUsername(username) {
     } catch (e) {}
 }
 
+function decodeEdgeClaims() {
+    try {
+        const tok = getEdgeToken();
+        if (!tok) return null;
+        const parts = tok.split('.');
+        if (parts.length !== 3) return null;
+        const pad = '='.repeat((4 - (parts[1].length % 4)) % 4);
+        return JSON.parse(atob((parts[1] + pad).replace(/-/g, '+').replace(/_/g, '/')));
+    } catch (e) {
+        return null;
+    }
+}
+
 function requireUser() {
     const uname = getSessionUsername();
     if (!uname) throw new Error('请先登录账号');
     const key = uname.toLowerCase();
-    // Admin session does not live inside student localStorage accounts; never wipe admin's session!
-    if (key === ADMIN_USERNAME) {
+    const claims = decodeEdgeClaims();
+    // Admin and Teacher sessions do not live inside student localStorage accounts; never wipe their session!
+    if (key === ADMIN_USERNAME || (claims && (claims.is_admin || claims.is_teacher || claims.role === 'teacher'))) {
         const tpl = loadAdminTemplate();
         ensureMissingSeedLists(tpl);
-        return { username: uname, is_admin: true, data: tpl };
+        return {
+            username: uname,
+            is_admin: key === ADMIN_USERNAME || Boolean(claims && claims.is_admin),
+            is_teacher: Boolean(claims && (claims.is_teacher || claims.role === 'teacher')),
+            data: tpl
+        };
     }
     const accounts = loadLocalAccounts();
     const acc = accounts[key];
@@ -792,7 +811,7 @@ const API = {
                 const uname = res.user.username;
                 const key = uname.toLowerCase();
                 setSessionUsername(uname);
-                if (!res.user.is_admin) {
+                if (!res.user.is_admin && !res.user.is_teacher) {
                     const accounts = loadLocalAccounts();
                     accounts[key] = {
                         username: uname,
@@ -800,7 +819,18 @@ const API = {
                     };
                     saveLocalAccounts(accounts);
                 }
-                return { success: true, logged_in: true, user: { username: uname, is_admin: Boolean(res.user.is_admin) } };
+                return {
+                    success: true,
+                    logged_in: true,
+                    user: {
+                        username: uname,
+                        role: res.user.role || (res.user.is_admin ? 'admin' : (res.user.is_teacher ? 'teacher' : 'student')),
+                        is_admin: Boolean(res.user.is_admin),
+                        is_teacher: Boolean(res.user.is_teacher),
+                        class_id: res.user.class_id ?? null,
+                        class_name: res.user.class_name || ''
+                    }
+                };
             }
 
             const uname = getSessionUsername();
@@ -862,7 +892,7 @@ const API = {
                 if (res.token) setEdgeToken(res.token);
                 const disp = res.user?.username || uname;
                 setSessionUsername(disp);
-                if (!res.user?.is_admin) {
+                if (!res.user?.is_admin && !res.user?.is_teacher) {
                     const accounts = loadLocalAccounts();
                     accounts[disp.toLowerCase()] = {
                         username: disp,
@@ -873,7 +903,14 @@ const API = {
                 return {
                     success: true,
                     logged_in: true,
-                    user: { username: disp, is_admin: Boolean(res.user?.is_admin) },
+                    user: {
+                        username: disp,
+                        role: res.user?.role || (res.user?.is_admin ? 'admin' : (res.user?.is_teacher ? 'teacher' : 'student')),
+                        is_admin: Boolean(res.user?.is_admin),
+                        is_teacher: Boolean(res.user?.is_teacher),
+                        class_id: res.user?.class_id ?? null,
+                        class_name: res.user?.class_name || ''
+                    },
                     message: res.message || `欢迎回来，${disp}！`
                 };
             }
@@ -1262,10 +1299,10 @@ const API = {
         }
     },
     leaderboard: {
-        async get(sortBy = 'total') {
+        async get(sortBy = 'total', scope = 'school') {
             const sortKey = ['total', 'vocab', 'grammar'].includes(sortBy) ? sortBy : 'total';
             if (getEdgeUrl() && getEdgeToken()) {
-                return await edgeFetch(`/leaderboard?sort=${encodeURIComponent(sortKey)}`, { method: 'GET' });
+                return await edgeFetch(`/leaderboard?sort=${encodeURIComponent(sortKey)}&scope=${encodeURIComponent(scope)}`, { method: 'GET' });
             }
             const me = (getSessionUsername() || '').toLowerCase();
             let rawUsers = [];
@@ -1364,10 +1401,56 @@ const API = {
             return {
                 success: true,
                 sort: sortKey,
+                scope: 'school',
+                class_name: '',
                 total_students: entries.length,
                 my_rank: myRank,
                 entries: entries.slice(0, 100)
             };
+        }
+    },
+    student: {
+        async getAnnouncements() {
+            if (getEdgeUrl() && getEdgeToken()) {
+                return await edgeFetch('/student/announcements', { method: 'GET' });
+            }
+            return { success: true, class_id: null, class_name: '', teacher_username: '', announcements: [] };
+        }
+    },
+    teacher: {
+        async overview(classId = null) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            const q = classId ? `?class_id=${encodeURIComponent(classId)}` : '';
+            return await edgeFetch(`/teacher/overview${q}`, { method: 'GET' });
+        },
+        async leaderboard(classId = null, sortBy = 'total') {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            const params = new URLSearchParams({ sort: sortBy });
+            if (classId) params.set('class_id', String(classId));
+            return await edgeFetch(`/teacher/leaderboard?${params.toString()}`, { method: 'GET' });
+        },
+        async studentAction(targetId, action, newPassword = '') {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch('/teacher/student_action', {
+                method: 'POST',
+                body: JSON.stringify({ target_id: targetId, action, new_password: newPassword })
+            });
+        },
+        async getAnnouncements(classId = null) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            const q = classId ? `?class_id=${encodeURIComponent(classId)}` : '';
+            return await edgeFetch(`/teacher/announcements${q}`, { method: 'GET' });
+        },
+        async createAnnouncement(classId, title, content, dueNote = '') {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch('/teacher/announcements', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, title, content, due_note: dueNote })
+            });
+        },
+        async deleteAnnouncement(annId) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch(`/teacher/announcements/${encodeURIComponent(annId)}`, { method: 'DELETE' });
         }
     },
     admin: {
@@ -1875,6 +1958,43 @@ const API = {
             const words = (d.words || []).filter(w => Number(w.list_id) === lid);
             const pushed = await this._broadcastToStudents(target.name, target.description || '', words);
             return { success: true, pushed_students: pushed, message: `已将该词库单元推送同步至全校 ${pushed} 位学生账号！` };
+        },
+        async getClasses() {
+            requireAdminSession();
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('班级与教师分组需连接服务端 API');
+            return await edgeFetch('/admin/classes', { method: 'GET' });
+        },
+        async createClass(name, teacherId = null) {
+            requireAdminSession();
+            return await edgeFetch('/admin/classes', {
+                method: 'POST',
+                body: JSON.stringify({ name, teacher_id: teacherId || null })
+            });
+        },
+        async assignTeacher(classId, teacherId = null) {
+            requireAdminSession();
+            return await edgeFetch('/admin/classes/assign_teacher', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, teacher_id: teacherId || null })
+            });
+        },
+        async deleteClass(classId) {
+            requireAdminSession();
+            return await edgeFetch(`/admin/classes/${encodeURIComponent(classId)}`, { method: 'DELETE' });
+        },
+        async assignStudent(studentId, classId = null) {
+            requireAdminSession();
+            return await edgeFetch('/admin/classes/assign_student', {
+                method: 'POST',
+                body: JSON.stringify({ student_id: studentId, class_id: classId || null })
+            });
+        },
+        async createTeacher(username, password, classId = null) {
+            requireAdminSession();
+            return await edgeFetch('/admin/teachers', {
+                method: 'POST',
+                body: JSON.stringify({ username, password, class_id: classId || null })
+            });
         }
     }
 };

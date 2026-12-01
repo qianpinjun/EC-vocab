@@ -25,6 +25,7 @@ os.environ['DATA_DIR'] = _TMP_DIR.name
 os.environ['DATABASE_PATH'] = os.path.join(_TMP_DIR.name, 'sec_test.db')
 os.environ['ADMIN_USERNAME'] = 'admin'
 os.environ['ADMIN_PASSWORD'] = 'TestOnly!StrongAdmin#9876'
+os.environ['TEACHER_DEFAULT_PASSWORD'] = 'TestOnly!TeacherPass#4321'
 os.environ['SECRET_KEY'] = 'test-only-cryptographic-secret-key-0123456789abcdef'
 
 import app as ec_app_module
@@ -491,6 +492,141 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         self.assertEqual(r_batch.get_json()['added_count'], 3)
         ws = [w['word'] for w in self.client_a.get(f'/api/lists/{lid}/words').get_json()['words']]
         self.assertEqual(ws, ['well-being', 'non-sequitur', 'yellow-page'])
+
+    # ------------------------------------------------------------------
+    # Pillar 5: Teacher Accounts, Admin-Only Student Grouping, Strict Class RBAC & HW Announcements
+    # ------------------------------------------------------------------
+    def test_12_teacher_classes_rbac_and_announcements(self):
+        # 1. Seeded teacher1 & teacher2 can log in, carry role='teacher' & is_teacher=True
+        c_t1 = self.app.test_client()
+        c_t2 = self.app.test_client()
+        r_t1 = self._login(c_t1, 'teacher1', os.environ['TEACHER_DEFAULT_PASSWORD'])
+        self.assertEqual(r_t1.status_code, 200)
+        u_t1 = r_t1.get_json()['user']
+        self.assertEqual(u_t1['role'], 'teacher')
+        self.assertTrue(u_t1['is_teacher'])
+        self.assertFalse(u_t1['is_admin'])
+
+        r_t2 = self._login(c_t2, 'teacher2', os.environ['TEACHER_DEFAULT_PASSWORD'])
+        self.assertEqual(r_t2.status_code, 200)
+
+        # 2. Teacher CANNOT escalate to admin endpoints (403 + Neon Shield!)
+        r_t1_adm = c_t1.get('/api/admin/overview')
+        self.assertEqual(r_t1_adm.status_code, 403)
+        self.assertTrue(r_t1_adm.get_json().get('neon_easter_egg'))
+        self.assertEqual(c_t1.get('/api/admin/classes').status_code, 403)
+
+        # 3. Register two students; student CANNOT call teacher endpoints (403 + Neon Shield!)
+        r_s1 = self._register(self.client_a, 'cls1_alice', 'StuPass1!', 'alice@school.edu')
+        r_s2 = self._register(self.client_b, 'cls2_bob', 'StuPass1!', 'bob@school.edu')
+        self.assertEqual(r_s1.status_code, 200)
+        self.assertEqual(r_s2.status_code, 200)
+        s1_id = r_s1.get_json()['user']['id']
+        s2_id = r_s2.get_json()['user']['id']
+
+        r_stu_t = self.client_a.get('/api/teacher/overview')
+        self.assertEqual(r_stu_t.status_code, 403)
+        self.assertTrue(r_stu_t.get_json().get('neon_easter_egg'))
+
+        # Teachers are excluded from school leaderboard!
+        lb_all = self.client_a.get('/api/leaderboard?sort=total').get_json()
+        lb_names = [e['username'] for e in lb_all['entries']]
+        self.assertNotIn('teacher1', lb_names)
+        self.assertNotIn('teacher2', lb_names)
+        self.assertIn('cls1_alice', lb_names)
+        self.assertIn('cls2_bob', lb_names)
+
+        # 4. Admin assigns Alice -> G8 EC Class 1 (teacher1) and Bob -> G8 EC Class 2 (teacher2)
+        self._login(self.client_admin, 'admin', os.environ['ADMIN_PASSWORD'])
+        cls_ov = self.client_admin.get('/api/admin/classes').get_json()
+        self.assertTrue(cls_ov['success'])
+        self.assertGreaterEqual(len(cls_ov['classes']), 5)
+        self.assertGreaterEqual(len(cls_ov['teachers']), 5)
+        c1_id = next(c['id'] for c in cls_ov['classes'] if c['name'] == 'G8 EC Class 1')
+        c2_id = next(c['id'] for c in cls_ov['classes'] if c['name'] == 'G8 EC Class 2')
+
+        self.assertEqual(
+            self.client_admin.post('/api/admin/classes/assign_student', json={'student_id': s1_id, 'class_id': c1_id}).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client_admin.post('/api/admin/classes/assign_student', json={'student_id': s2_id, 'class_id': c2_id}).status_code,
+            200,
+        )
+
+        # 5. Teacher1 sees ONLY Alice in overview & class leaderboard; CANNOT access Class 2 or control Bob!
+        t1_ov = c_t1.get('/api/teacher/overview').get_json()
+        self.assertEqual(t1_ov['active_class_id'], c1_id)
+        self.assertEqual([s['username'] for s in t1_ov['students']], ['cls1_alice'])
+
+        t1_lb = c_t1.get('/api/teacher/leaderboard?sort=total').get_json()
+        self.assertEqual([e['username'] for e in t1_lb['entries']], ['cls1_alice'])
+
+        # Cross-class IDOR attempts by teacher1 -> 403 + Neon Shield!
+        r_idor_ov = c_t1.get(f'/api/teacher/overview?class_id={c2_id}')
+        self.assertEqual(r_idor_ov.status_code, 403)
+        self.assertTrue(r_idor_ov.get_json().get('neon_easter_egg'))
+
+        r_idor_lb = c_t1.get(f'/api/teacher/leaderboard?class_id={c2_id}')
+        self.assertEqual(r_idor_lb.status_code, 403)
+
+        r_idor_act = c_t1.post('/api/teacher/student_action', json={'target_id': s2_id, 'action': 'reset_stats'})
+        self.assertEqual(r_idor_act.status_code, 403)
+        self.assertTrue(r_idor_act.get_json().get('neon_easter_egg'))
+
+        # Teacher1 CAN control Alice (reset password, toggle status, reset stats)
+        self.assertEqual(
+            c_t1.post('/api/teacher/student_action', json={'target_id': s1_id, 'action': 'reset_password', 'new_password': 'NewAlice99!'}).status_code,
+            200,
+        )
+        self.assertEqual(
+            c_t1.post('/api/teacher/student_action', json={'target_id': s1_id, 'action': 'reset_stats'}).status_code,
+            200,
+        )
+        # Toggle disable & re-enable Alice
+        r_dis = c_t1.post('/api/teacher/student_action', json={'target_id': s1_id, 'action': 'toggle_status'})
+        self.assertEqual(r_dis.status_code, 200)
+        self.assertTrue(r_dis.get_json()['is_disabled'])
+        r_en = c_t1.post('/api/teacher/student_action', json={'target_id': s1_id, 'action': 'toggle_status'})
+        self.assertEqual(r_en.status_code, 200)
+        self.assertFalse(r_en.get_json()['is_disabled'])
+
+        # 6. Teacher1 posts a Homework Announcement ("公告") -> ONLY Alice sees it; Bob does NOT!
+        r_ann = c_t1.post('/api/teacher/announcements', json={
+            'class_id': c1_id,
+            'title': 'Packet 4 词汇周末作业',
+            'due_note': '周日 20:00 前',
+            'content': '完成 Packet 4 全部 20 词测验，达到 100% 正确率。',
+        })
+        self.assertEqual(r_ann.status_code, 200)
+        ann_id = r_ann.get_json()['announcement_id']
+
+        # Teacher2 CANNOT post to Class 1 or delete Teacher1's announcement!
+        self.assertEqual(
+            c_t2.post('/api/teacher/announcements', json={'class_id': c1_id, 'title': 'Hack', 'content': 'Nope'}).status_code,
+            403,
+        )
+        self.assertEqual(c_t2.delete(f'/api/teacher/announcements/{ann_id}').status_code, 403)
+
+        # Student Alice sees the Class 1 announcement & class-scoped leaderboard!
+        alice_ann = self.client_a.get('/api/student/announcements').get_json()
+        self.assertEqual(alice_ann['class_name'], 'G8 EC Class 1')
+        self.assertEqual(alice_ann['teacher_username'], 'teacher1')
+        self.assertEqual(len(alice_ann['announcements']), 1)
+        self.assertEqual(alice_ann['announcements'][0]['title'], 'Packet 4 词汇周末作业')
+
+        alice_cls_lb = self.client_a.get('/api/leaderboard?sort=total&scope=class').get_json()
+        self.assertEqual(alice_cls_lb['scope'], 'class')
+        self.assertEqual([e['username'] for e in alice_cls_lb['entries']], ['cls1_alice'])
+
+        # Student Bob (Class 2) does NOT see Class 1's homework announcement!
+        bob_ann = self.client_b.get('/api/student/announcements').get_json()
+        self.assertEqual(bob_ann['class_name'], 'G8 EC Class 2')
+        self.assertEqual(bob_ann['announcements'], [])
+
+        # Teacher1 deletes their own announcement cleanly
+        self.assertEqual(c_t1.delete(f'/api/teacher/announcements/{ann_id}').status_code, 200)
+        self.assertEqual(self.client_a.get('/api/student/announcements').get_json()['announcements'], [])
 
 
 if __name__ == '__main__':

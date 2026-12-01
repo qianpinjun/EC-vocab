@@ -252,8 +252,43 @@ const API = {
         }
     },
     leaderboard: {
-        async get(sortBy = 'total') {
-            return await fetchJson(`/leaderboard?sort=${encodeURIComponent(sortBy)}`);
+        async get(sortBy = 'total', scope = 'school') {
+            return await fetchJson(`/leaderboard?sort=${encodeURIComponent(sortBy)}&scope=${encodeURIComponent(scope)}`);
+        }
+    },
+    student: {
+        async getAnnouncements() {
+            return await fetchJson('/student/announcements');
+        }
+    },
+    teacher: {
+        async overview(classId = null) {
+            const q = classId ? `?class_id=${encodeURIComponent(classId)}` : '';
+            return await fetchJson(`/teacher/overview${q}`);
+        },
+        async leaderboard(classId = null, sortBy = 'total') {
+            const params = new URLSearchParams({ sort: sortBy });
+            if (classId) params.set('class_id', String(classId));
+            return await fetchJson(`/teacher/leaderboard?${params.toString()}`);
+        },
+        async studentAction(targetId, action, newPassword = '') {
+            return await fetchJson('/teacher/student_action', {
+                method: 'POST',
+                body: JSON.stringify({ target_id: targetId, action, new_password: newPassword })
+            });
+        },
+        async getAnnouncements(classId = null) {
+            const q = classId ? `?class_id=${encodeURIComponent(classId)}` : '';
+            return await fetchJson(`/teacher/announcements${q}`);
+        },
+        async createAnnouncement(classId, title, content, dueNote = '') {
+            return await fetchJson('/teacher/announcements', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, title, content, due_note: dueNote })
+            });
+        },
+        async deleteAnnouncement(annId) {
+            return await fetchJson(`/teacher/announcements/${encodeURIComponent(annId)}`, { method: 'DELETE' });
         }
     },
     admin: {
@@ -319,6 +354,36 @@ const API = {
             return await fetchJson(`/admin/wordbanks/${listId}/broadcast`, {
                 method: 'POST',
                 body: JSON.stringify({ scope })
+            });
+        },
+        async getClasses() {
+            return await fetchJson('/admin/classes');
+        },
+        async createClass(name, teacherId = null) {
+            return await fetchJson('/admin/classes', {
+                method: 'POST',
+                body: JSON.stringify({ name, teacher_id: teacherId || null })
+            });
+        },
+        async assignTeacher(classId, teacherId = null) {
+            return await fetchJson('/admin/classes/assign_teacher', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, teacher_id: teacherId || null })
+            });
+        },
+        async deleteClass(classId) {
+            return await fetchJson(`/admin/classes/${encodeURIComponent(classId)}`, { method: 'DELETE' });
+        },
+        async assignStudent(studentId, classId = null) {
+            return await fetchJson('/admin/classes/assign_student', {
+                method: 'POST',
+                body: JSON.stringify({ student_id: studentId, class_id: classId || null })
+            });
+        },
+        async createTeacher(username, password, classId = null) {
+            return await fetchJson('/admin/teachers', {
+                method: 'POST',
+                body: JSON.stringify({ username, password, class_id: classId || null })
             });
         }
     }

@@ -120,7 +120,7 @@ async function signToken(payload: Record<string, unknown>, ttlSeconds = 60 * 60 
   return `${signingInput}.${base64UrlEncode(sig)}`;
 }
 
-async function verifyToken(token: string): Promise<{ sub: string; display_name: string; is_admin: boolean } | null> {
+async function verifyToken(token: string): Promise<{ sub: string; display_name: string; is_admin: boolean; is_teacher: boolean; role: string } | null> {
   if (!token || !SESSION_SECRET) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -132,10 +132,14 @@ async function verifyToken(token: string): Promise<{ sub: string; display_name: 
   try {
     const claims = JSON.parse(new TextDecoder().decode(base64UrlDecode(payloadB64)));
     if (!claims.exp || claims.exp < Math.floor(Date.now() / 1000)) return null;
+    const isAdmin = Boolean(claims.is_admin);
+    const role = isAdmin ? 'admin' : (claims.role === 'teacher' || claims.is_teacher ? 'teacher' : 'student');
     return {
       sub: String(claims.sub || '').toLowerCase(),
       display_name: String(claims.display_name || claims.sub || ''),
-      is_admin: Boolean(claims.is_admin),
+      is_admin: isAdmin,
+      is_teacher: role === 'teacher',
+      role,
     };
   } catch {
     return null;
@@ -234,6 +238,8 @@ function sanitizeFreshSeedData(seedData: unknown): Record<string, unknown> {
       grammar_unique_ids: [],
       seed_scrubbed_v1: true,
     },
+    role: 'student',
+    class_id: null,
     disabled: false,
   };
 }
@@ -328,6 +334,9 @@ function validateAndSanitizeSyncStore(
       grammar_unique_ids: validUniq,
       last_active_at: new Date().toISOString(),
     },
+    // Strictly preserve server-controlled role, class_id & disabled flags (prevent privilege escalation / class hopping!)
+    role: prev.role === 'teacher' ? 'teacher' : 'student',
+    class_id: (prev.class_id !== undefined && prev.class_id !== null && prev.class_id !== '') ? Number(prev.class_id) : null,
     disabled: false,
   };
   if (prev.last_login) sanitized.last_login = prev.last_login;
@@ -447,21 +456,68 @@ function jsonResp(req: Request, body: Record<string, unknown>, status = 200): Re
   });
 }
 
+async function fetchClassesMap(): Promise<Map<number, { id: number; name: string; teacher_username: string; created_at: string }>> {
+  const map = new Map<number, { id: number; name: string; teacher_username: string; created_at: string }>();
+  try {
+    const { data: rows } = await supabase
+      .from('ec_classes')
+      .select('id, name, teacher_username, created_at')
+      .order('id', { ascending: true });
+    for (const r of (rows || [])) {
+      const id = Number(r.id);
+      map.set(id, {
+        id,
+        name: String(r.name || ''),
+        teacher_username: String(r.teacher_username || '').trim().toLowerCase(),
+        created_at: String(r.created_at || ''),
+      });
+    }
+  } catch {
+    // Graceful fallback before 003_classes_and_teachers.sql is applied
+  }
+  return map;
+}
+
 async function getAuthSession(req: Request) {
   const auth = req.headers.get('authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
   const claims = await verifyToken(auth.slice(7).trim());
   if (!claims) return null;
-  if (!claims.is_admin) {
-    // Live revocation check against real DB
-    const { data: row } = await supabase
-      .from('ec_users')
-      .select('username, display_name, data')
-      .eq('username', claims.sub)
-      .maybeSingle();
-    if (!row || (row.data && row.data.disabled)) return null;
+  if (claims.is_admin) {
+    return {
+      ...claims,
+      role: 'admin',
+      is_teacher: false,
+      class_id: null as number | null,
+      class_name: '',
+      user_data: null as Record<string, any> | null,
+    };
   }
-  return claims;
+  // Live revocation & authoritative role/class check against real DB
+  const { data: row } = await supabase
+    .from('ec_users')
+    .select('username, display_name, data')
+    .eq('username', claims.sub)
+    .maybeSingle();
+  if (!row || (row.data && row.data.disabled)) return null;
+  const d = (row.data && typeof row.data === 'object') ? row.data : {};
+  const role = d.role === 'teacher' ? 'teacher' : 'student';
+  const classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+  let className = '';
+  if (classId) {
+    const { data: cls } = await supabase.from('ec_classes').select('name').eq('id', classId).maybeSingle();
+    className = String(cls?.name || '');
+  }
+  return {
+    sub: claims.sub,
+    display_name: String(row.display_name || claims.display_name || claims.sub),
+    is_admin: false,
+    is_teacher: role === 'teacher',
+    role,
+    class_id: classId,
+    class_name: className,
+    user_data: d,
+  };
 }
 
 function getClientIp(req: Request): string {
@@ -589,7 +645,7 @@ Deno.serve(async (req: Request) => {
   // Strip /functions/v1/<slug> or /<slug> regardless of deployed function name (ec-api, bright-worker, etc.)
   const path = url.pathname
     .replace(/^\/functions\/v1\/[^/]+/, '')
-    .replace(/^\/(?!auth\/|sync\/|leaderboard\b|admin\/)[^/]+/, '') || '/';
+    .replace(/^\/(?!auth\/|sync\/|leaderboard\b|admin\/|teacher\/|student\/)[^/]+/, '') || '/';
   const ip = getClientIp(req);
 
   try {
@@ -632,14 +688,14 @@ Deno.serve(async (req: Request) => {
           await recordLoginLog(ADMIN_USERNAME, 'failed', req, false);
           return jsonResp(req, { success: false, error: '管理员密码错误' }, 401);
         }
-        const token = await signToken({ sub: ADMIN_USERNAME, display_name: ADMIN_USERNAME, is_admin: true });
+        const token = await signToken({ sub: ADMIN_USERNAME, display_name: ADMIN_USERNAME, is_admin: true, is_teacher: false, role: 'admin' });
         await recordLoginLog(ADMIN_USERNAME, 'login', req, true);
         await writeAudit(ADMIN_USERNAME, 'admin_login', 'self', req);
         return jsonResp(req, {
           success: true,
           logged_in: true,
           token,
-          user: { username: ADMIN_USERNAME, is_admin: true },
+          user: { username: ADMIN_USERNAME, role: 'admin', is_admin: true, is_teacher: false, class_id: null, class_name: '' },
           message: `欢迎回来，${ADMIN_USERNAME}（管理员）！`,
         });
       }
@@ -677,14 +733,25 @@ Deno.serve(async (req: Request) => {
       }
       await supabase.from('ec_users').update(updatePatch).eq('username', key);
 
-      const token = await signToken({ sub: key, display_name: displayName, is_admin: false });
+      const userRole = updatedUserData.role === 'teacher' ? 'teacher' : 'student';
+      const isTeacher = userRole === 'teacher';
+      const classId = (updatedUserData.class_id !== undefined && updatedUserData.class_id !== null && updatedUserData.class_id !== '')
+        ? Number(updatedUserData.class_id)
+        : null;
+      let className = '';
+      if (classId) {
+        const { data: cls } = await supabase.from('ec_classes').select('name').eq('id', classId).maybeSingle();
+        className = String(cls?.name || '');
+      }
+
+      const token = await signToken({ sub: key, display_name: displayName, is_admin: false, is_teacher: isTeacher, role: userRole });
       return jsonResp(req, {
         success: true,
         logged_in: true,
         token,
-        user: { username: displayName, is_admin: false },
-        data: updatedUserData,
-        message: `欢迎回来，${displayName}！`,
+        user: { username: displayName, role: userRole, is_admin: false, is_teacher: isTeacher, class_id: classId, class_name: className },
+        data: isTeacher ? null : updatedUserData,
+        message: isTeacher ? `欢迎回来，${displayName}（教师）！` : `欢迎回来，${displayName}！`,
       });
     }
 
@@ -731,12 +798,12 @@ Deno.serve(async (req: Request) => {
       });
       if (error) return jsonResp(req, { success: false, error: '注册失败，请重试' }, 400);
 
-      const token = await signToken({ sub: key, display_name: uname, is_admin: false });
+      const token = await signToken({ sub: key, display_name: uname, is_admin: false, is_teacher: false, role: 'student' });
       return jsonResp(req, {
         success: true,
         logged_in: true,
         token,
-        user: { username: uname, is_admin: false },
+        user: { username: uname, role: 'student', is_admin: false, is_teacher: false, class_id: null, class_name: '' },
         message: '注册成功，已自动为您导入基础词库！',
       });
     }
@@ -745,15 +812,18 @@ Deno.serve(async (req: Request) => {
     if (req.method === 'GET' && path === '/auth/status') {
       const sess = await getAuthSession(req);
       if (!sess) return jsonResp(req, { success: true, logged_in: false, user: null });
-      let userData = null;
-      if (!sess.is_admin) {
-        const { data: row } = await supabase.from('ec_users').select('data').eq('username', sess.sub).maybeSingle();
-        userData = row?.data ?? null;
-      }
+      const userData = (!sess.is_admin && !sess.is_teacher) ? (sess.user_data ?? null) : null;
       return jsonResp(req, {
         success: true,
         logged_in: true,
-        user: { username: sess.display_name, is_admin: sess.is_admin },
+        user: {
+          username: sess.display_name,
+          role: sess.role,
+          is_admin: sess.is_admin,
+          is_teacher: sess.is_teacher,
+          class_id: sess.class_id,
+          class_name: sess.class_name,
+        },
         data: userData,
       });
     }
@@ -762,7 +832,7 @@ Deno.serve(async (req: Request) => {
     if (req.method === 'POST' && path === '/sync/store') {
       const sess = await getAuthSession(req);
       if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
-      if (sess.is_admin) return jsonResp(req, { success: true });
+      if (sess.is_admin || sess.is_teacher) return jsonResp(req, { success: true });
 
       const rawText = await req.text().catch(() => '');
       if (rawText.length > MAX_SYNC_PAYLOAD_BYTES) {
@@ -805,6 +875,8 @@ Deno.serve(async (req: Request) => {
       const sortKey = ['total', 'vocab', 'grammar'].includes(url.searchParams.get('sort') || '')
         ? (url.searchParams.get('sort') as string)
         : 'total';
+      const scopeReq = url.searchParams.get('scope') || 'school';
+      const filterClassId = (scopeReq === 'class' && sess.class_id) ? Number(sess.class_id) : null;
 
       const { data: rows } = await supabase
         .from('ec_users')
@@ -812,7 +884,14 @@ Deno.serve(async (req: Request) => {
         .limit(300);
 
       const entries = (rows || [])
-        .filter((r) => String(r.username || '').toLowerCase() !== ADMIN_USERNAME && !(r.data && r.data.disabled))
+        .filter((r) => {
+          const k = String(r.username || '').toLowerCase();
+          if (k === ADMIN_USERNAME) return false;
+          const d = (r.data && typeof r.data === 'object') ? r.data : {};
+          if (d.disabled || d.role === 'teacher') return false;
+          if (filterClassId !== null && Number(d.class_id || 0) !== filterClassId) return false;
+          return true;
+        })
         .map((r) => {
           const d = (r.data && typeof r.data === 'object') ? r.data : {};
           const words = Array.isArray(d.words) ? d.words : [];
@@ -860,9 +939,41 @@ Deno.serve(async (req: Request) => {
       return jsonResp(req, {
         success: true,
         sort: sortKey,
+        scope: filterClassId ? 'class' : 'school',
+        class_name: filterClassId ? sess.class_name : '',
         total_students: entries.length,
         my_rank: myRank,
         entries: entries.slice(0, 100),
+      });
+    }
+
+    // ---- GET /student/announcements (Read-only class homework announcements for logged-in student) ----
+    if (req.method === 'GET' && path === '/student/announcements') {
+      const sess = await getAuthSession(req);
+      if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
+      if (!sess.class_id) {
+        return jsonResp(req, { success: true, class_id: null, class_name: '', teacher_username: '', announcements: [] });
+      }
+      const { data: cls } = await supabase
+        .from('ec_classes')
+        .select('id, name, teacher_username')
+        .eq('id', sess.class_id)
+        .maybeSingle();
+      if (!cls) {
+        return jsonResp(req, { success: true, class_id: null, class_name: '', teacher_username: '', announcements: [] });
+      }
+      const { data: anns } = await supabase
+        .from('ec_announcements')
+        .select('id, class_id, author_username, title, content, due_note, created_at')
+        .eq('class_id', sess.class_id)
+        .order('id', { ascending: false })
+        .limit(50);
+      return jsonResp(req, {
+        success: true,
+        class_id: Number(cls.id),
+        class_name: String(cls.name || ''),
+        teacher_username: String(cls.teacher_username || ''),
+        announcements: anns || [],
       });
     }
 
@@ -876,10 +987,10 @@ Deno.serve(async (req: Request) => {
       }
 
       if (req.method === 'GET' && path === '/admin/overview') {
-        const { data: rows } = await supabase
-          .from('ec_users')
-          .select('username, display_name, email, data, updated_at')
-          .limit(300);
+        const [{ data: rows }, classMap] = await Promise.all([
+          supabase.from('ec_users').select('username, display_name, email, data, updated_at').limit(300),
+          fetchClassesMap(),
+        ]);
 
         let totalVocab = 0;
         let totalGrammar = 0;
@@ -888,6 +999,10 @@ Deno.serve(async (req: Request) => {
           const k = String(u.username || '').toLowerCase();
           const isAdm = k === ADMIN_USERNAME;
           const d = (u.data && typeof u.data === 'object') ? u.data : {};
+          const role = isAdm ? 'admin' : (d.role === 'teacher' ? 'teacher' : 'student');
+          const isTeacher = role === 'teacher';
+          const classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+          const className = classId && classMap.has(classId) ? classMap.get(classId)!.name : '';
           const lists = Array.isArray(d.lists) ? d.lists : [];
           const words = Array.isArray(d.words) ? d.words : [];
           const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
@@ -901,7 +1016,7 @@ Deno.serve(async (req: Request) => {
           const tot = vr + gc;
           const acc = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
           const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
-          if (!isAdm) {
+          if (!isAdm && !isTeacher) {
             studentCount++;
             totalVocab += vr;
             totalGrammar += gc;
@@ -911,7 +1026,11 @@ Deno.serve(async (req: Request) => {
             id: k,
             username: u.display_name || u.username || k,
             email: maskEmail(u.email || ''), // Privacy & Data Minimization!
+            role,
             is_admin: isAdm,
+            is_teacher: isTeacher,
+            class_id: classId,
+            class_name: className,
             is_disabled: Boolean(d.disabled),
             last_active_at: st.last_active_at || u.updated_at || '',
             last_login_at: String(lastLogin.at || ''),
@@ -928,7 +1047,7 @@ Deno.serve(async (req: Request) => {
             word_count: words.length,
           };
         });
-        accounts.sort((a, b) => Number(b.is_admin) - Number(a.is_admin) || b.total_score - a.total_score);
+        accounts.sort((a, b) => Number(b.is_admin) - Number(a.is_admin) || Number(b.is_teacher) - Number(a.is_teacher) || b.total_score - a.total_score);
         return jsonResp(req, {
           success: true,
           summary: {
@@ -1026,6 +1145,7 @@ Deno.serve(async (req: Request) => {
           return jsonResp(req, { success: true, message: '刷题统计已清零' });
         }
         if (action === 'delete_user') {
+          await supabase.from('ec_classes').update({ teacher_username: '' }).ilike('teacher_username', k);
           await supabase.from('ec_users').delete().eq('username', k);
           await writeAudit(sess.sub, 'delete_user', k, req);
           return jsonResp(req, { success: true, message: '账号已永久删除' });
@@ -1159,6 +1279,7 @@ Deno.serve(async (req: Request) => {
         for (const u of (rows || [])) {
           const k = String(u.username || '').toLowerCase();
           if (!k || k === ADMIN_USERNAME) continue;
+          if (u.data && u.data.role === 'teacher') continue;
           const d = (u.data && typeof u.data === 'object') ? JSON.parse(JSON.stringify(u.data)) : { lists: [], words: [], stats: {} };
           if (!Array.isArray(d.lists)) d.lists = [];
           if (!Array.isArray(d.words)) d.words = [];
@@ -1236,6 +1357,488 @@ Deno.serve(async (req: Request) => {
         if (upErr) return jsonResp(req, { success: false, error: '私有存储上传失败' }, 500);
         await writeAudit(sess.sub, 'private_upload', storagePath, req);
         return jsonResp(req, { success: true, storage_path: storagePath });
+      }
+
+      // ---- GET /admin/classes (Admin Class & Teacher Grouping Overview) ----
+      if (req.method === 'GET' && path === '/admin/classes') {
+        const [{ data: classRows }, { data: userRows }, { data: annRows }] = await Promise.all([
+          supabase.from('ec_classes').select('id, name, teacher_username, created_at').order('id', { ascending: true }),
+          supabase.from('ec_users').select('username, display_name, data').limit(400),
+          supabase.from('ec_announcements').select('id, class_id'),
+        ]);
+
+        const classNameMap = new Map<number, string>();
+        for (const c of (classRows || [])) classNameMap.set(Number(c.id), String(c.name || ''));
+
+        const studentCounts = new Map<number, number>();
+        const annCounts = new Map<number, number>();
+        for (const a of (annRows || [])) {
+          const cid = Number(a.class_id);
+          annCounts.set(cid, (annCounts.get(cid) || 0) + 1);
+        }
+
+        const teachers: Array<{ id: string; username: string; is_disabled: boolean }> = [];
+        const students: Array<{ id: string; username: string; class_id: number | null; class_name: string; is_disabled: boolean }> = [];
+        const teacherDisplayMap = new Map<string, string>();
+
+        for (const u of (userRows || [])) {
+          const k = String(u.username || '').toLowerCase();
+          if (!k || k === ADMIN_USERNAME) continue;
+          const d = (u.data && typeof u.data === 'object') ? u.data : {};
+          const display = String(u.display_name || u.username || k);
+          if (d.role === 'teacher') {
+            teachers.push({ id: k, username: display, is_disabled: Boolean(d.disabled) });
+            teacherDisplayMap.set(k, display);
+          } else {
+            const cid = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+            if (cid && classNameMap.has(cid)) {
+              studentCounts.set(cid, (studentCounts.get(cid) || 0) + 1);
+            }
+            students.push({
+              id: k,
+              username: display,
+              class_id: cid && classNameMap.has(cid) ? cid : null,
+              class_name: cid && classNameMap.has(cid) ? (classNameMap.get(cid) || '') : '',
+              is_disabled: Boolean(d.disabled),
+            });
+          }
+        }
+        teachers.sort((a, b) => a.username.localeCompare(b.username));
+        students.sort((a, b) => a.username.localeCompare(b.username));
+
+        const classes = (classRows || []).map((c) => {
+          const cid = Number(c.id);
+          const tk = String(c.teacher_username || '').trim().toLowerCase();
+          return {
+            id: cid,
+            name: String(c.name || ''),
+            teacher_user_id: tk || null,
+            teacher_username: tk ? (teacherDisplayMap.get(tk) || tk) : '',
+            student_count: studentCounts.get(cid) || 0,
+            announcement_count: annCounts.get(cid) || 0,
+            created_at: String(c.created_at || ''),
+          };
+        });
+
+        return jsonResp(req, { success: true, classes, teachers, students });
+      }
+
+      // ---- POST /admin/classes (Create Class) ----
+      if (req.method === 'POST' && path === '/admin/classes') {
+        const body = await req.json().catch(() => ({}));
+        const name = String(body.name || '').trim();
+        const teacherKey = String(body.teacher_id || '').trim().toLowerCase();
+        if (!name || name.length > 60) {
+          return jsonResp(req, { success: false, error: '班级名称不能为空且不超过 60 字' }, 400);
+        }
+        const { data: dup } = await supabase.from('ec_classes').select('id').ilike('name', name).maybeSingle();
+        if (dup) return jsonResp(req, { success: false, error: '该班级名称已存在' }, 400);
+
+        if (teacherKey) {
+          const { data: trow } = await supabase.from('ec_users').select('username, data').eq('username', teacherKey).maybeSingle();
+          if (!trow || trow.data?.role !== 'teacher') {
+            return jsonResp(req, { success: false, error: '所选教师账号不存在' }, 400);
+          }
+        }
+        const { data: inserted, error } = await supabase
+          .from('ec_classes')
+          .insert({ name, teacher_username: teacherKey })
+          .select('id')
+          .single();
+        if (error) return jsonResp(req, { success: false, error: '班级创建失败' }, 400);
+        await writeAudit(sess.sub, 'create_class', `${name}:${teacherKey || 'none'}`, req);
+        return jsonResp(req, { success: true, class_id: Number(inserted.id), message: '班级创建成功' });
+      }
+
+      // ---- POST /admin/classes/assign_teacher ----
+      if (req.method === 'POST' && path === '/admin/classes/assign_teacher') {
+        const body = await req.json().catch(() => ({}));
+        const cid = Number(body.class_id);
+        const teacherKey = String(body.teacher_id || '').trim().toLowerCase();
+        if (!Number.isFinite(cid) || cid <= 0) return jsonResp(req, { success: false, error: '无效的班级 ID' }, 400);
+        const { data: cls } = await supabase.from('ec_classes').select('id').eq('id', cid).maybeSingle();
+        if (!cls) return jsonResp(req, { success: false, error: '班级不存在' }, 404);
+        if (teacherKey) {
+          const { data: trow } = await supabase.from('ec_users').select('username, data').eq('username', teacherKey).maybeSingle();
+          if (!trow || trow.data?.role !== 'teacher') {
+            return jsonResp(req, { success: false, error: '目标教师账号不存在' }, 400);
+          }
+        }
+        await supabase.from('ec_classes').update({ teacher_username: teacherKey }).eq('id', cid);
+        await writeAudit(sess.sub, 'assign_teacher', `class:${cid}->${teacherKey || 'none'}`, req);
+        return jsonResp(req, { success: true, message: '任课教师已更新' });
+      }
+
+      // ---- DELETE /admin/classes/<id> ----
+      const delClassMatch = req.method === 'DELETE' ? path.match(/^\/admin\/classes\/(\d+)$/) : null;
+      if (delClassMatch) {
+        const cid = Number(delClassMatch[1]);
+        const { data: cls } = await supabase.from('ec_classes').select('id, name').eq('id', cid).maybeSingle();
+        if (!cls) return jsonResp(req, { success: false, error: '班级不存在' }, 404);
+
+        const { data: usersRows } = await supabase.from('ec_users').select('username, data').limit(400);
+        for (const u of (usersRows || [])) {
+          if (u.data && Number(u.data.class_id || 0) === cid) {
+            const nextData = { ...u.data, class_id: null };
+            await supabase.from('ec_users').update({ data: nextData, updated_at: new Date().toISOString() }).eq('username', u.username);
+          }
+        }
+        await supabase.from('ec_classes').delete().eq('id', cid);
+        await writeAudit(sess.sub, 'delete_class', `${cid}:${cls.name}`, req);
+        return jsonResp(req, { success: true, message: '班级已删除（学生账号已保留）' });
+      }
+
+      // ---- POST /admin/classes/assign_student ----
+      if (req.method === 'POST' && path === '/admin/classes/assign_student') {
+        const body = await req.json().catch(() => ({}));
+        const studentKey = String(body.student_id || '').trim().toLowerCase();
+        const rawCid = body.class_id;
+        const cid = (rawCid !== null && rawCid !== undefined && rawCid !== '' && Number(rawCid) > 0) ? Number(rawCid) : null;
+        if (!studentKey || studentKey === ADMIN_USERNAME) {
+          return jsonResp(req, { success: false, error: '只能为学生账号分配班级' }, 400);
+        }
+        const { data: row } = await supabase.from('ec_users').select('username, data').eq('username', studentKey).maybeSingle();
+        if (!row || row.data?.role === 'teacher') {
+          return jsonResp(req, { success: false, error: '只能为学生账号分配班级' }, 400);
+        }
+        if (cid !== null) {
+          const { data: cls } = await supabase.from('ec_classes').select('id').eq('id', cid).maybeSingle();
+          if (!cls) return jsonResp(req, { success: false, error: '目标班级不存在' }, 404);
+        }
+        const nextData = (row.data && typeof row.data === 'object') ? { ...row.data, class_id: cid } : { role: 'student', class_id: cid, lists: [], words: [], stats: {} };
+        await supabase.from('ec_users').update({ data: nextData, updated_at: new Date().toISOString() }).eq('username', studentKey);
+        await writeAudit(sess.sub, 'assign_student', `${studentKey}->class:${cid ?? 'none'}`, req);
+        return jsonResp(req, { success: true, message: '学生班级分组已保存' });
+      }
+
+      // ---- POST /admin/teachers (Create Teacher Account) ----
+      if (req.method === 'POST' && path === '/admin/teachers') {
+        const body = await req.json().catch(() => ({}));
+        const uname = String(body.username || '').trim();
+        const key = uname.toLowerCase();
+        const pw = String(body.password || '').trim();
+        const rawCid = body.class_id;
+        const cid = (rawCid !== null && rawCid !== undefined && rawCid !== '' && Number(rawCid) > 0) ? Number(rawCid) : null;
+
+        if (uname.length < 2 || uname.length > 40) {
+          return jsonResp(req, { success: false, error: '教师账号长度需在 2-40 字符之间' }, 400);
+        }
+        if (key === ADMIN_USERNAME) {
+          return jsonResp(req, { success: false, error: '不能使用管理员保留账号名' }, 400);
+        }
+        if (pw.length < 4) {
+          return jsonResp(req, { success: false, error: '密码至少需要 4 个字符' }, 400);
+        }
+        const { data: existing } = await supabase.from('ec_users').select('username').eq('username', key).maybeSingle();
+        if (existing) {
+          return jsonResp(req, { success: false, error: '该用户名已存在' }, 400);
+        }
+        const pwHash = await hashPasswordPbkdf2(pw);
+        const { error } = await supabase.from('ec_users').insert({
+          username: key,
+          display_name: uname,
+          email: `${key}@school.teacher`,
+          password_hash: pwHash,
+          data: { role: 'teacher', disabled: false, lists: [], words: [], stats: {} },
+          updated_at: new Date().toISOString(),
+        });
+        if (error) return jsonResp(req, { success: false, error: '教师账号创建失败' }, 400);
+        if (cid !== null) {
+          await supabase.from('ec_classes').update({ teacher_username: key }).eq('id', cid);
+        }
+        await writeAudit(sess.sub, 'create_teacher', `${key}:class:${cid ?? 'none'}`, req);
+        return jsonResp(req, { success: true, teacher: { id: key, username: uname }, message: `教师账号「${uname}」创建成功` });
+      }
+    }
+
+    // ---- TEACHER ROUTES (Strictly server-verified teacher JWT & owned classes only!) ----
+    if (path.startsWith('/teacher/')) {
+      const sess = await getAuthSession(req);
+      if (!sess) return jsonResp(req, { success: false, error: '请先登录教师账号' }, 401);
+      if (!sess.is_teacher) {
+        await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+        return neonJsonResp(req, { success: false, error: '权限不足：仅教师账号可访问此功能' }, 403, 'Unauthorized Teacher Escalation', path);
+      }
+
+      const { data: ownedClassesRaw } = await supabase
+        .from('ec_classes')
+        .select('id, name, teacher_username, created_at')
+        .ilike('teacher_username', sess.sub)
+        .order('id', { ascending: true });
+
+      const ownedClasses = (ownedClassesRaw || []).map((c) => ({
+        id: Number(c.id),
+        name: String(c.name || ''),
+        teacher_user_id: String(c.teacher_username || '').toLowerCase(),
+        created_at: String(c.created_at || ''),
+      }));
+      const ownedIds = ownedClasses.map((c) => c.id);
+
+      const resolveClassId = (rawReq: unknown): { ok: boolean; activeId: number | null; activeName: string } => {
+        if (ownedClasses.length === 0) return { ok: true, activeId: null, activeName: '' };
+        if (rawReq !== null && rawReq !== undefined && String(rawReq).trim() !== '' && Number(rawReq) > 0) {
+          const reqId = Number(rawReq);
+          if (!ownedIds.includes(reqId)) return { ok: false, activeId: null, activeName: '' };
+          const found = ownedClasses.find((c) => c.id === reqId)!;
+          return { ok: true, activeId: found.id, activeName: found.name };
+        }
+        return { ok: true, activeId: ownedClasses[0].id, activeName: ownedClasses[0].name };
+      };
+
+      // ---- GET /teacher/overview ----
+      if (req.method === 'GET' && path === '/teacher/overview') {
+        const res = resolveClassId(url.searchParams.get('class_id'));
+        if (!res.ok) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '无权访问非本人负责的班级' }, 403, 'Cross-Class Teacher Access Denied', path);
+        }
+        if (res.activeId === null) {
+          return jsonResp(req, {
+            success: true,
+            classes: [],
+            active_class_id: null,
+            active_class_name: '',
+            summary: { student_count: 0, total_vocab_reviewed: 0, total_grammar_completed: 0, announcement_count: 0 },
+            students: [],
+          });
+        }
+
+        const [{ data: userRows }, { count: annCnt }] = await Promise.all([
+          supabase.from('ec_users').select('username, display_name, email, data, updated_at').limit(400),
+          supabase.from('ec_announcements').select('id', { count: 'exact', head: true }).eq('class_id', res.activeId),
+        ]);
+
+        let totV = 0;
+        let totG = 0;
+        const students: Array<Record<string, any>> = [];
+        for (const u of (userRows || [])) {
+          const k = String(u.username || '').toLowerCase();
+          if (!k || k === ADMIN_USERNAME) continue;
+          const d = (u.data && typeof u.data === 'object') ? u.data : {};
+          if (d.role === 'teacher') continue;
+          if (Number(d.class_id || 0) !== res.activeId) continue;
+
+          const words = Array.isArray(d.words) ? d.words : [];
+          const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
+          const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
+          const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
+          const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
+          const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+          const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
+          const gc = Number(st.grammar_completed || 0);
+          const gok = Math.min(gc, Number(st.grammar_correct || 0));
+          const tot = vr + gc;
+          const acc = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
+          const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
+          totV += vr;
+          totG += gc;
+          students.push({
+            id: k,
+            username: String(u.display_name || u.username || k),
+            email: maskEmail(u.email || ''),
+            is_disabled: Boolean(d.disabled),
+            vocab_reviewed: vr,
+            vocab_correct: vc,
+            vocab_mastered: mastered,
+            grammar_completed: gc,
+            grammar_correct: gok,
+            accuracy_pct: acc,
+            total_score: score,
+            last_active_at: st.last_active_at || u.updated_at || '',
+          });
+        }
+        students.sort((a, b) => (b.total_score - a.total_score) || a.username.localeCompare(b.username));
+        return jsonResp(req, {
+          success: true,
+          classes: ownedClasses,
+          active_class_id: res.activeId,
+          active_class_name: res.activeName,
+          summary: {
+            student_count: students.length,
+            total_vocab_reviewed: totV,
+            total_grammar_completed: totG,
+            announcement_count: annCnt ?? 0,
+          },
+          students,
+        });
+      }
+
+      // ---- GET /teacher/leaderboard ----
+      if (req.method === 'GET' && path === '/teacher/leaderboard') {
+        const res = resolveClassId(url.searchParams.get('class_id'));
+        if (!res.ok) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '无权访问非本人负责的班级' }, 403, 'Cross-Class Leaderboard Access Denied', path);
+        }
+        const sortKey = ['total', 'vocab', 'grammar'].includes(url.searchParams.get('sort') || '')
+          ? (url.searchParams.get('sort') as string)
+          : 'total';
+        if (res.activeId === null) {
+          return jsonResp(req, { success: true, classes: [], active_class_id: null, active_class_name: '', sort: sortKey, total_students: 0, entries: [] });
+        }
+        const { data: rows } = await supabase.from('ec_users').select('username, display_name, data, updated_at').limit(400);
+        const entries = (rows || [])
+          .filter((r) => {
+            const k = String(r.username || '').toLowerCase();
+            if (!k || k === ADMIN_USERNAME) return false;
+            const d = (r.data && typeof r.data === 'object') ? r.data : {};
+            if (d.disabled || d.role === 'teacher') return false;
+            return Number(d.class_id || 0) === res.activeId;
+          })
+          .map((r) => {
+            const d = (r.data && typeof r.data === 'object') ? r.data : {};
+            const words = Array.isArray(d.words) ? d.words : [];
+            const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
+            const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
+            const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
+            const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
+            const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+            const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
+            const gc = Number(st.grammar_completed || 0);
+            const gok = Math.min(gc, Number(st.grammar_correct || 0));
+            const gUniq = Array.isArray(st.grammar_unique_ids) ? st.grammar_unique_ids.length : 0;
+            const tot = vr + gc;
+            const accPct = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
+            const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
+            return {
+              username: String(r.display_name || r.username),
+              is_me: false,
+              vocab_reviewed: vr,
+              vocab_correct: vc,
+              vocab_mastered: mastered,
+              grammar_completed: gc,
+              grammar_correct: gok,
+              grammar_unique: gUniq,
+              accuracy_pct: accPct,
+              total_score: score,
+              last_active_at: st.last_active_at || r.updated_at || '',
+            };
+          });
+        if (sortKey === 'vocab') {
+          entries.sort((a, b) => (b.vocab_reviewed - a.vocab_reviewed) || (b.vocab_mastered - a.vocab_mastered));
+        } else if (sortKey === 'grammar') {
+          entries.sort((a, b) => (b.grammar_completed - a.grammar_completed) || (b.grammar_unique - a.grammar_unique));
+        } else {
+          entries.sort((a, b) => (b.total_score - a.total_score) || ((b.vocab_reviewed + b.grammar_completed) - (a.vocab_reviewed + a.grammar_completed)));
+        }
+        entries.forEach((e: any, idx: number) => { e.rank = idx + 1; });
+        return jsonResp(req, {
+          success: true,
+          classes: ownedClasses,
+          active_class_id: res.activeId,
+          active_class_name: res.activeName,
+          sort: sortKey,
+          total_students: entries.length,
+          entries,
+        });
+      }
+
+      // ---- POST /teacher/student_action (Strictly scoped to students in teacher's owned classes) ----
+      if (req.method === 'POST' && path === '/teacher/student_action') {
+        const body = await req.json().catch(() => ({}));
+        const targetKey = String(body.target_id || body.target_username || '').trim().toLowerCase();
+        const action = String(body.action || '');
+        const newPassword = String(body.new_password || '').trim();
+
+        if (!ownedIds.length || !targetKey || targetKey === ADMIN_USERNAME) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '无权操作非本班学生账号' }, 403, 'Cross-Class Student Control Denied', path);
+        }
+        const { data: row } = await supabase.from('ec_users').select('username, data').eq('username', targetKey).maybeSingle();
+        if (!row || row.data?.role === 'teacher' || !ownedIds.includes(Number(row.data?.class_id || 0))) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：该学生不属于您负责的班级' }, 403, 'Cross-Class Student Control Denied', path);
+        }
+
+        if (action === 'reset_password') {
+          if (newPassword.length < 4) return jsonResp(req, { success: false, error: '新密码至少需要 4 个字符' }, 400);
+          const pwHash = await hashPasswordPbkdf2(newPassword);
+          await supabase.from('ec_users').update({ password_hash: pwHash }).eq('username', targetKey);
+          await writeAudit(sess.sub, 'teacher_reset_password', targetKey, req);
+          return jsonResp(req, { success: true, message: '本班学生密码已重置' });
+        }
+        if (action === 'toggle_status') {
+          const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
+          d.disabled = !d.disabled;
+          await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', targetKey);
+          await writeAudit(sess.sub, d.disabled ? 'teacher_disable_student' : 'teacher_enable_student', targetKey, req);
+          return jsonResp(req, { success: true, is_disabled: d.disabled, message: d.disabled ? '已停用该学生账号' : '已恢复该学生账号' });
+        }
+        if (action === 'reset_stats') {
+          const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
+          d.stats = { vocab_reviewed: 0, vocab_correct: 0, grammar_completed: 0, grammar_correct: 0, grammar_unique_ids: [] };
+          if (Array.isArray(d.words)) {
+            d.words = d.words.map((w: any) => ({ ...w, correct_count: 0, wrong_count: 0, mastered: 0 }));
+          }
+          await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', targetKey);
+          await writeAudit(sess.sub, 'teacher_reset_stats', targetKey, req);
+          return jsonResp(req, { success: true, message: '该学生的刷题统计已清零' });
+        }
+        return jsonResp(req, { success: false, error: '不支持的操作类型' }, 400);
+      }
+
+      // ---- GET /teacher/announcements ----
+      if (req.method === 'GET' && path === '/teacher/announcements') {
+        const res = resolveClassId(url.searchParams.get('class_id'));
+        if (!res.ok) return jsonResp(req, { success: false, error: '无权访问非本人负责的班级' }, 403);
+        if (res.activeId === null) {
+          return jsonResp(req, { success: true, classes: [], active_class_id: null, active_class_name: '', announcements: [] });
+        }
+        const { data: anns } = await supabase
+          .from('ec_announcements')
+          .select('id, class_id, author_username, title, content, due_note, created_at')
+          .eq('class_id', res.activeId)
+          .order('id', { ascending: false })
+          .limit(50);
+        return jsonResp(req, {
+          success: true,
+          classes: ownedClasses,
+          active_class_id: res.activeId,
+          active_class_name: res.activeName,
+          announcements: anns || [],
+        });
+      }
+
+      // ---- POST /teacher/announcements ----
+      if (req.method === 'POST' && path === '/teacher/announcements') {
+        const body = await req.json().catch(() => ({}));
+        const res = resolveClassId(body.class_id);
+        if (!res.ok || res.activeId === null) {
+          return jsonResp(req, { success: false, error: '无权向该班级发布公告' }, 403);
+        }
+        const title = String(body.title || '').trim();
+        const content = String(body.content || '').trim();
+        const dueNote = String(body.due_note || '').trim().slice(0, 80);
+        if (!title || title.length > 120) return jsonResp(req, { success: false, error: '公告标题不能为空且不超过 120 字' }, 400);
+        if (!content || content.length > 2000) return jsonResp(req, { success: false, error: '公告内容不能为空且不超过 2000 字' }, 400);
+        const { data: ins, error } = await supabase
+          .from('ec_announcements')
+          .insert({
+            class_id: res.activeId,
+            author_username: sess.display_name || sess.sub,
+            title,
+            content,
+            due_note: dueNote,
+          })
+          .select('id')
+          .single();
+        if (error) return jsonResp(req, { success: false, error: '公告发布失败' }, 400);
+        await writeAudit(sess.sub, 'create_announcement', `class:${res.activeId}:${title.slice(0, 40)}`, req);
+        return jsonResp(req, { success: true, announcement_id: Number(ins.id), message: '班级作业公告已发布' });
+      }
+
+      // ---- DELETE /teacher/announcements/<id> ----
+      const delAnnMatch = req.method === 'DELETE' ? path.match(/^\/teacher\/announcements\/(\d+)$/) : null;
+      if (delAnnMatch) {
+        const aid = Number(delAnnMatch[1]);
+        const { data: ann } = await supabase.from('ec_announcements').select('id, class_id').eq('id', aid).maybeSingle();
+        if (!ann) return jsonResp(req, { success: false, error: '公告不存在' }, 404);
+        if (!ownedIds.includes(Number(ann.class_id))) {
+          return jsonResp(req, { success: false, error: '无权删除其他班级的公告' }, 403);
+        }
+        await supabase.from('ec_announcements').delete().eq('id', aid);
+        await writeAudit(sess.sub, 'delete_announcement', `ann:${aid}`, req);
+        return jsonResp(req, { success: true, message: '公告已删除' });
       }
     }
 

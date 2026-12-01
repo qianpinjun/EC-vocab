@@ -333,10 +333,18 @@ def minimize_user_payload(user_dict: dict) -> dict:
     """Strict allow-list for user session payloads (never leaks password_hash or raw email)."""
     if not user_dict:
         return None
+    is_adm = bool(user_dict.get('is_admin'))
+    role = str(user_dict.get('role') or ('admin' if is_adm else 'student')).lower()
+    if is_adm:
+        role = 'admin'
     return {
         'id': user_dict.get('id'),
         'username': user_dict.get('username', ''),
-        'is_admin': bool(user_dict.get('is_admin')),
+        'role': role,
+        'is_admin': is_adm,
+        'is_teacher': role == 'teacher',
+        'class_id': user_dict.get('class_id'),
+        'class_name': user_dict.get('class_name') or '',
     }
 
 
