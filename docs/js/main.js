@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 let _sessionWatchTimer = null;
 let _sessionCheckInFlight = false;
 let _isSessionActive = false;
+let _lastSessionVerifiedAt = 0;
 
 function stopSessionWatchdog() {
     if (_sessionWatchTimer) {
@@ -25,6 +26,7 @@ function stopSessionWatchdog() {
         _sessionWatchTimer = null;
     }
     _isSessionActive = false;
+    _lastSessionVerifiedAt = 0;
 }
 
 function forceSessionLogout(reason = '该账号已被管理员停用或登录状态已失效，已强制退出登录') {
@@ -59,11 +61,14 @@ window.forceSessionLogout = forceSessionLogout;
 
 async function verifyLiveSessionNow() {
     if (!_isSessionActive || _sessionCheckInFlight) return;
+    if (Date.now() - _lastSessionVerifiedAt < 4000) return;
     _sessionCheckInFlight = true;
     try {
-        const res = await API.auth.status();
+        const res = await API.auth.status({ light: true });
         if (!res || !res.logged_in || !res.user) {
             forceSessionLogout('该账号已被管理员停用或登录状态已失效，已强制退出登录');
+        } else {
+            _lastSessionVerifiedAt = Date.now();
         }
     } catch (e) {
         // Network hiccup: don't spuriously kick out; 401/403 is already handled inside API client
@@ -76,13 +81,14 @@ function startSessionWatchdog(user) {
     stopSessionWatchdog();
     if (!user) return;
     _isSessionActive = true;
-    // Periodically verify active student sessions (every 8s while tab is visible) so admin disable takes effect immediately
+    _lastSessionVerifiedAt = Date.now();
+    // Periodically verify active non-admin sessions (every 12s while tab is visible) with lightweight ping
     if (!user.is_admin) {
         _sessionWatchTimer = setInterval(() => {
             if (document.visibilityState === 'visible') {
                 verifyLiveSessionNow();
             }
-        }, 8000);
+        }, 12000);
     }
 }
 
@@ -201,7 +207,13 @@ async function loadStudentAnnouncements() {
         return;
     }
     try {
-        const res = await API.student.getAnnouncements();
+        let res = null;
+        if (window.__EC_BOOT_PAYLOAD__ && window.__EC_BOOT_PAYLOAD__.boot_announcements) {
+            res = window.__EC_BOOT_PAYLOAD__.boot_announcements;
+            window.__EC_BOOT_PAYLOAD__.boot_announcements = null;
+        } else {
+            res = await API.student.getAnnouncements();
+        }
         if (!res || !res.class_id) {
             box.style.display = 'none';
             return;
@@ -210,6 +222,7 @@ async function loadStudentAnnouncements() {
         const badgeEl = document.getElementById('portalClassBadge');
         const teacherEl = document.getElementById('portalTeacherLabel');
         const listEl = document.getElementById('portalAnnouncementsList');
+        if (window.saveSwrBoot) window.saveSwrBoot('boot_announcements', res);
         if (badgeEl) badgeEl.textContent = res.class_name || '我的班级';
         if (teacherEl) teacherEl.textContent = res.teacher_username ? `任课教师：${res.teacher_username}` : '';
         box.style.display = 'block';
@@ -260,8 +273,77 @@ function initPortal() {
 
 window.switchMode = switchMode;
 
+const SWR_USER_KEY = 'ec_swr_user_v1';
+const SWR_BOOT_KEY = 'ec_swr_boot_v1';
+
+function saveSwrSession(user) {
+    try {
+        if (user && user.username) {
+            sessionStorage.setItem(SWR_USER_KEY, JSON.stringify(user));
+            sessionStorage.setItem('ec_session_hint_v1', '1');
+        } else {
+            clearSwrCache();
+        }
+    } catch (e) {}
+}
+
+function saveSwrBoot(slot, data) {
+    try {
+        if (!slot || !data) return;
+        const prev = JSON.parse(sessionStorage.getItem(SWR_BOOT_KEY) || '{}');
+        prev[slot] = data;
+        sessionStorage.setItem(SWR_BOOT_KEY, JSON.stringify(prev));
+    } catch (e) {}
+}
+
+function clearSwrCache() {
+    try {
+        sessionStorage.removeItem(SWR_USER_KEY);
+        sessionStorage.removeItem(SWR_BOOT_KEY);
+        sessionStorage.removeItem('ec_session_hint_v1');
+    } catch (e) {}
+}
+
+function readSwrSession() {
+    try {
+        const rawUser = sessionStorage.getItem(SWR_USER_KEY);
+        if (!rawUser) return null;
+        const user = JSON.parse(rawUser);
+        if (!user || !user.username) return null;
+        // On GitHub Pages / Cloudflare Edge mode, require a live non-expired JWT before instant SWR paint
+        const cfg = window.EC_CLOUD_CONFIG || {};
+        if (cfg.EDGE_FUNCTION_URL) {
+            const tok = sessionStorage.getItem('ec_edge_jwt_v1') || localStorage.getItem('ec_edge_jwt_v1') || '';
+            if (!tok) return null;
+            const parts = tok.split('.');
+            if (parts.length !== 3) return null;
+            const pad = '='.repeat((4 - (parts[1].length % 4)) % 4);
+            const claims = JSON.parse(atob((parts[1] + pad).replace(/-/g, '+').replace(/_/g, '/')));
+            if (!claims || (claims.exp && claims.exp < Math.floor(Date.now() / 1000))) return null;
+            if (String(claims.sub || '').toLowerCase() !== String(user.username || '').toLowerCase() &&
+                String(claims.display_name || '').toLowerCase() !== String(user.username || '').toLowerCase()) {
+                return null;
+            }
+        }
+        let boot = null;
+        try {
+            boot = JSON.parse(sessionStorage.getItem(SWR_BOOT_KEY) || 'null');
+        } catch (e) {}
+        return { user, boot };
+    } catch (e) {
+        return null;
+    }
+}
+
+window.saveSwrBoot = saveSwrBoot;
+
 function setAuthenticatedUI(user) {
     window.EC_CURRENT_USER = user || null;
+    // Clear pre-paint boot splash BEFORE NeonShield arms so logged-out state reveals #authGate cleanly
+    document.documentElement.classList.remove('ec-auth-checking');
+    const bootSplash = document.getElementById('ecBootSplash');
+    if (bootSplash) bootSplash.style.display = 'none';
+    saveSwrSession(user);
     if (window.NeonShield) NeonShield.syncAuth(user);
     const authGate = document.getElementById('authGate');
     const mainNav = document.getElementById('mainNav');
@@ -317,15 +399,60 @@ function setAuthenticatedUI(user) {
 }
 
 async function checkAuthAndBoot() {
+    // 1. Instant Stale-While-Revalidate restore for same-tab refreshes (0ms login flash, 0ms spinner!)
+    const swr = readSwrSession();
+    if (swr && swr.user) {
+        if (swr.boot) {
+            window.__EC_BOOT_PAYLOAD__ = {
+                boot_teacher: swr.boot.boot_teacher || null,
+                boot_admin: swr.boot.boot_admin || null,
+                boot_announcements: swr.boot.boot_announcements || null
+            };
+        }
+        setAuthenticatedUI(swr.user);
+        const isStu = !swr.user.is_admin && !swr.user.is_teacher && swr.user.role !== 'teacher';
+        if (isStu) {
+            VocabModule.loadLists().catch(() => {});
+        }
+
+        // Background Zero-Trust server revalidation (already started at t=0ms in <head>!)
+        try {
+            const res = await API.auth.status({ boot: true });
+            if (!res || !res.logged_in || !res.user) {
+                clearSwrCache();
+                forceSessionLogout('登录状态已失效，请重新登录');
+                return;
+            }
+            _lastSessionVerifiedAt = Date.now();
+            window.EC_CURRENT_USER = res.user;
+            saveSwrSession(res.user);
+            // Silently refresh live data in place if fresh boot payload arrived
+            if (res.user.is_teacher && window.TeacherModule && window.__EC_BOOT_PAYLOAD__?.boot_teacher) {
+                TeacherModule.loadAll(false);
+            } else if (res.user.is_admin && window.AdminModule && window.__EC_BOOT_PAYLOAD__?.boot_admin) {
+                AdminModule.loadAll(false);
+            } else if (!res.user.is_admin && !res.user.is_teacher && window.__EC_BOOT_PAYLOAD__?.boot_announcements) {
+                loadStudentAnnouncements();
+            }
+        } catch (e) {
+            // Keep UI responsive on transient offline hiccup; next API call or watchdog enforces live status
+        }
+        return;
+    }
+
+    // 2. Fresh session boot (no same-tab SWR cache yet): wait for t=0ms prefetched /auth/status?boot=1
     try {
-        const res = await API.auth.status();
-        if (res.logged_in && res.user) {
+        const res = await API.auth.status({ boot: true });
+        if (res && res.logged_in && res.user) {
             setAuthenticatedUI(res.user);
-            await VocabModule.loadLists();
-            if (window.OnboardingModule) OnboardingModule.maybeStartForUser(res.user, false);
+            if (!res.user.is_admin && !res.user.is_teacher && res.user.role !== 'teacher') {
+                VocabModule.loadLists().catch(() => {});
+                if (window.OnboardingModule) OnboardingModule.maybeStartForUser(res.user, false);
+            }
             return;
         }
     } catch (e) {}
+    clearSwrCache();
     setAuthenticatedUI(null);
 }
 
@@ -363,9 +490,11 @@ function initAuth() {
                 const res = await API.auth.login(username, password);
                 formLogin.reset();
                 setAuthenticatedUI(res.user);
-                await VocabModule.loadLists();
                 showToast(res.message || '登录成功', 'success');
-                if (window.OnboardingModule) OnboardingModule.maybeStartForUser(res.user, false);
+                if (!res.user.is_admin && !res.user.is_teacher && res.user.role !== 'teacher') {
+                    VocabModule.loadLists().catch(() => {});
+                    if (window.OnboardingModule) OnboardingModule.maybeStartForUser(res.user, false);
+                }
             } catch (err) {
                 showToast(err.message, 'error');
             }
@@ -413,6 +542,11 @@ function initAuth() {
             if (startCard) startCard.style.display = 'block';
             if (arena) arena.style.display = 'none';
             if (resultCard) resultCard.style.display = 'none';
+            window.__EC_BOOT_PAYLOAD__ = null;
+            if (window.TeacherModule) {
+                TeacherModule.activeClassId = null;
+                TeacherModule.students = [];
+            }
             setAuthenticatedUI(null);
             showToast('已退出登录', 'info');
         });

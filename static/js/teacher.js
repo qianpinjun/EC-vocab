@@ -113,12 +113,24 @@ const TeacherModule = {
 
     async loadAll(notify = false) {
         if (!window.API || !API.teacher) return;
+        const tbody = document.getElementById('teacherStudentsBody');
         try {
-            const res = await API.teacher.overview(this.activeClassId);
+            let res = null;
+            const bootTeacher = window.__EC_BOOT_PAYLOAD__ && window.__EC_BOOT_PAYLOAD__.boot_teacher;
+            if (!notify && bootTeacher && (!this.activeClassId || Number(this.activeClassId) === Number(bootTeacher.active_class_id))) {
+                res = bootTeacher;
+                window.__EC_BOOT_PAYLOAD__.boot_teacher = null;
+            } else {
+                if (tbody && !this.students.length) {
+                    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:2rem; color:var(--text-muted);">正在载入本班学生数据...</td></tr>';
+                }
+                res = await API.teacher.overview(this.activeClassId);
+            }
             this.classes = res.classes || [];
             this.activeClassId = res.active_class_id ?? null;
             this.activeClassName = res.active_class_name || '';
             this.students = res.students || [];
+            if (window.saveSwrBoot) window.saveSwrBoot('boot_teacher', res);
 
             const sum = res.summary || {};
             const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };

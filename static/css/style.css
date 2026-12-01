@@ -4328,3 +4328,61 @@ h1, h2, h3, .brand-text h1, .panel-header h2, .portal-card h3 {
         grid-template-columns: 1fr;
     }
 }
+
+
+/* ============================================================================
+   Zero-Flash Session Restore Splash (Pre-Paint Auth Check)
+   ============================================================================ */
+
+html.ec-auth-checking #authGate {
+    display: none !important;
+}
+
+html.ec-auth-checking #ecBootSplash {
+    display: flex !important;
+}
+
+.ec-boot-splash {
+    min-height: 62vh;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+}
+
+.ec-boot-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 2rem 2.5rem;
+    background: var(--bg-surface, #ffffff);
+    border: 1px solid var(--border-color, #e6e2d8);
+    border-radius: var(--radius-lg, 14px);
+    box-shadow: 0 8px 24px rgba(17, 24, 39, 0.04);
+    text-align: center;
+}
+
+.ec-boot-spinner {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 3px solid rgba(31, 75, 60, 0.16);
+    border-top-color: var(--accent-primary, #1f4b3c);
+    animation: ecBootSpin 0.7s linear infinite;
+}
+
+.ec-boot-title {
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--text-primary, #1b1f23);
+    letter-spacing: -0.01em;
+}
+
+.ec-boot-sub {
+    font-size: 0.82rem;
+    color: var(--text-muted, #6b7280);
+}
+
+@keyframes ecBootSpin {
+    to { transform: rotate(360deg); }
+}

@@ -796,28 +796,50 @@ function requireAdminSession() {
 
 const API = {
     auth: {
-        async status() {
+        async status(opts = {}) {
             if (getEdgeUrl()) {
                 if (!getEdgeToken()) {
                     setSessionUsername(null);
                     return { success: true, logged_in: false, user: null };
                 }
-                const res = await edgeFetch('/auth/status', { method: 'GET' });
+                let res = null;
+                if (!opts.light && window.__EC_PREFETCH_AUTH__) {
+                    const pf = window.__EC_PREFETCH_AUTH__;
+                    window.__EC_PREFETCH_AUTH__ = null;
+                    try {
+                        const pre = await pf;
+                        if (pre && pre.ok && pre.data) {
+                            res = pre.data;
+                        }
+                    } catch (e) {}
+                }
+                if (!res) {
+                    const q = opts.light ? '?light=1' : (opts.boot ? '?boot=1' : '');
+                    res = await edgeFetch(`/auth/status${q}`, { method: 'GET' });
+                }
                 if (!res.logged_in || !res.user) {
                     setEdgeToken(null);
                     setSessionUsername(null);
+                    window.__EC_BOOT_PAYLOAD__ = null;
                     return { success: true, logged_in: false, user: null };
                 }
                 const uname = res.user.username;
                 const key = uname.toLowerCase();
                 setSessionUsername(uname);
-                if (!res.user.is_admin && !res.user.is_teacher) {
+                if (!opts.light && !res.user.is_admin && !res.user.is_teacher && res.data) {
                     const accounts = loadLocalAccounts();
                     accounts[key] = {
                         username: uname,
                         data: res.data || cloneSeedData()
                     };
                     saveLocalAccounts(accounts);
+                }
+                if (res.boot_teacher || res.boot_admin || res.boot_announcements) {
+                    window.__EC_BOOT_PAYLOAD__ = {
+                        boot_teacher: res.boot_teacher || null,
+                        boot_admin: res.boot_admin || null,
+                        boot_announcements: res.boot_announcements || null
+                    };
                 }
                 return {
                     success: true,

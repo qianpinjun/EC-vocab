@@ -478,7 +478,7 @@ async function fetchClassesMap(): Promise<Map<number, { id: number; name: string
   return map;
 }
 
-async function getAuthSession(req: Request) {
+async function getAuthSession(req: Request, includeFullData = false) {
   const auth = req.headers.get('authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
   const claims = await verifyToken(auth.slice(7).trim());
@@ -494,15 +494,34 @@ async function getAuthSession(req: Request) {
     };
   }
   // Live revocation & authoritative role/class check against real DB
+  // Use lightweight JSON field projection unless full user_data is explicitly needed (avoids dragging 120KB words blob!)
+  const selectCols = includeFullData
+    ? 'username, display_name, data'
+    : 'username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled';
   const { data: row } = await supabase
     .from('ec_users')
-    .select('username, display_name, data')
+    .select(selectCols)
     .eq('username', claims.sub)
     .maybeSingle();
-  if (!row || (row.data && row.data.disabled)) return null;
-  const d = (row.data && typeof row.data === 'object') ? row.data : {};
-  const role = d.role === 'teacher' ? 'teacher' : 'student';
-  const classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+  if (!row) return null;
+
+  let role = 'student';
+  let classId: number | null = null;
+  let userData: Record<string, any> | null = null;
+  if (includeFullData) {
+    const d = ((row as any).data && typeof (row as any).data === 'object') ? (row as any).data : {};
+    if (d.disabled) return null;
+    role = d.role === 'teacher' ? 'teacher' : 'student';
+    classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+    userData = role === 'teacher' ? null : d;
+  } else {
+    const rawDis = (row as any).disabled;
+    if (rawDis === true || rawDis === 'true') return null;
+    role = (row as any).role === 'teacher' ? 'teacher' : 'student';
+    const rawCid = (row as any).class_id;
+    classId = (rawCid !== undefined && rawCid !== null && rawCid !== '') ? Number(rawCid) : null;
+  }
+
   let className = '';
   if (classId) {
     const { data: cls } = await supabase.from('ec_classes').select('name').eq('id', classId).maybeSingle();
@@ -510,13 +529,220 @@ async function getAuthSession(req: Request) {
   }
   return {
     sub: claims.sub,
-    display_name: String(row.display_name || claims.display_name || claims.sub),
+    display_name: String((row as any).display_name || claims.display_name || claims.sub),
     is_admin: false,
     is_teacher: role === 'teacher',
     role,
     class_id: classId,
     class_name: className,
-    user_data: d,
+    user_data: userData,
+  };
+}
+
+async function buildAdminOverviewPayload() {
+  const [{ data: rows }, classMap] = await Promise.all([
+    supabase.from('ec_users').select('username, display_name, email, data, updated_at').limit(300),
+    fetchClassesMap(),
+  ]);
+
+  let totalVocab = 0;
+  let totalGrammar = 0;
+  let studentCount = 0;
+  const accounts = (rows || []).map((u) => {
+    const k = String(u.username || '').toLowerCase();
+    const isAdm = k === ADMIN_USERNAME;
+    const d = (u.data && typeof u.data === 'object') ? u.data : {};
+    const role = isAdm ? 'admin' : (d.role === 'teacher' ? 'teacher' : 'student');
+    const isTeacher = role === 'teacher';
+    const classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+    const className = classId && classMap.has(classId) ? classMap.get(classId)!.name : '';
+    const lists = Array.isArray(d.lists) ? d.lists : [];
+    const words = Array.isArray(d.words) ? d.words : [];
+    const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
+    const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
+    const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
+    const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+    const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
+    const gc = Number(st.grammar_completed || 0);
+    const gok = Math.min(gc, Number(st.grammar_correct || 0));
+    const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
+    const tot = vr + gc;
+    const acc = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
+    const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
+    if (!isAdm && !isTeacher) {
+      studentCount++;
+      totalVocab += vr;
+      totalGrammar += gc;
+    }
+    const lastLogin = (d.last_login && typeof d.last_login === 'object') ? d.last_login : {};
+    return {
+      id: k,
+      username: u.display_name || u.username || k,
+      email: maskEmail(u.email || ''),
+      role,
+      is_admin: isAdm,
+      is_teacher: isTeacher,
+      class_id: classId,
+      class_name: className,
+      is_disabled: Boolean(d.disabled),
+      last_active_at: st.last_active_at || u.updated_at || '',
+      last_login_at: String(lastLogin.at || ''),
+      last_login_ip: String(lastLogin.ip || ''),
+      last_login_device: String(lastLogin.device || ''),
+      vocab_reviewed: vr,
+      vocab_correct: vc,
+      vocab_mastered: mastered,
+      grammar_completed: gc,
+      grammar_correct: gok,
+      accuracy_pct: acc,
+      total_score: score,
+      list_count: lists.length,
+      word_count: words.length,
+    };
+  });
+  accounts.sort((a, b) => Number(b.is_admin) - Number(a.is_admin) || Number(b.is_teacher) - Number(a.is_teacher) || b.total_score - a.total_score);
+  return {
+    success: true,
+    summary: {
+      student_count: studentCount,
+      total_vocab_reviewed: totalVocab,
+      total_grammar_completed: totalGrammar,
+    },
+    accounts,
+  };
+}
+
+async function buildTeacherOverviewPayload(teacherSub: string, requestedClassId: unknown = null) {
+  const { data: ownedClassesRaw } = await supabase
+    .from('ec_classes')
+    .select('id, name, teacher_username, created_at')
+    .ilike('teacher_username', teacherSub)
+    .order('id', { ascending: true });
+
+  const ownedClasses = (ownedClassesRaw || []).map((c) => ({
+    id: Number(c.id),
+    name: String(c.name || ''),
+    teacher_user_id: String(c.teacher_username || '').toLowerCase(),
+    created_at: String(c.created_at || ''),
+  }));
+  const ownedIds = ownedClasses.map((c) => c.id);
+
+  let activeId: number | null = null;
+  let activeName = '';
+  if (ownedClasses.length > 0) {
+    if (requestedClassId !== null && requestedClassId !== undefined && String(requestedClassId).trim() !== '' && Number(requestedClassId) > 0) {
+      const reqId = Number(requestedClassId);
+      if (!ownedIds.includes(reqId)) {
+        return { forbidden: true as const };
+      }
+      const found = ownedClasses.find((c) => c.id === reqId)!;
+      activeId = found.id;
+      activeName = found.name;
+    } else {
+      activeId = ownedClasses[0].id;
+      activeName = ownedClasses[0].name;
+    }
+  }
+
+  if (activeId === null) {
+    return {
+      forbidden: false as const,
+      payload: {
+        success: true,
+        classes: [],
+        active_class_id: null,
+        active_class_name: '',
+        summary: { student_count: 0, total_vocab_reviewed: 0, total_grammar_completed: 0, announcement_count: 0 },
+        students: [],
+      },
+    };
+  }
+
+  // Filter directly inside Postgres to ONLY this class's students (huge speedup over full table scan!)
+  const [{ data: userRows }, { count: annCnt }] = await Promise.all([
+    supabase
+      .from('ec_users')
+      .select('username, display_name, email, data, updated_at')
+      .eq('data->>class_id', String(activeId))
+      .limit(200),
+    supabase.from('ec_announcements').select('id', { count: 'exact', head: true }).eq('class_id', activeId),
+  ]);
+
+  let totV = 0;
+  let totG = 0;
+  const students: Array<Record<string, any>> = [];
+  for (const u of (userRows || [])) {
+    const k = String(u.username || '').toLowerCase();
+    if (!k || k === ADMIN_USERNAME) continue;
+    const d = (u.data && typeof u.data === 'object') ? u.data : {};
+    if (d.role === 'teacher') continue;
+    if (Number(d.class_id || 0) !== activeId) continue;
+
+    const words = Array.isArray(d.words) ? d.words : [];
+    const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
+    const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
+    const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
+    const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
+    const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+    const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
+    const gc = Number(st.grammar_completed || 0);
+    const gok = Math.min(gc, Number(st.grammar_correct || 0));
+    const tot = vr + gc;
+    const acc = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
+    const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
+    totV += vr;
+    totG += gc;
+    students.push({
+      id: k,
+      username: String(u.display_name || u.username || k),
+      email: maskEmail(u.email || ''),
+      is_disabled: Boolean(d.disabled),
+      vocab_reviewed: vr,
+      vocab_correct: vc,
+      vocab_mastered: mastered,
+      grammar_completed: gc,
+      grammar_correct: gok,
+      accuracy_pct: acc,
+      total_score: score,
+      last_active_at: st.last_active_at || u.updated_at || '',
+    });
+  }
+  students.sort((a, b) => (b.total_score - a.total_score) || a.username.localeCompare(b.username));
+  return {
+    forbidden: false as const,
+    payload: {
+      success: true,
+      classes: ownedClasses,
+      active_class_id: activeId,
+      active_class_name: activeName,
+      summary: {
+        student_count: students.length,
+        total_vocab_reviewed: totV,
+        total_grammar_completed: totG,
+        announcement_count: annCnt ?? 0,
+      },
+      students,
+    },
+  };
+}
+
+async function buildStudentAnnouncementsPayload(classId: number | null) {
+  if (!classId) {
+    return { success: true, class_id: null, class_name: '', teacher_username: '', announcements: [] };
+  }
+  const [{ data: cls }, { data: anns }] = await Promise.all([
+    supabase.from('ec_classes').select('id, name, teacher_username').eq('id', classId).maybeSingle(),
+    supabase.from('ec_announcements').select('id, class_id, author_username, title, content, due_note, created_at').eq('class_id', classId).order('id', { ascending: false }).limit(50),
+  ]);
+  if (!cls) {
+    return { success: true, class_id: null, class_name: '', teacher_username: '', announcements: [] };
+  }
+  return {
+    success: true,
+    class_id: Number(cls.id),
+    class_name: String(cls.name || ''),
+    teacher_username: String(cls.teacher_username || ''),
+    announcements: anns || [],
   };
 }
 
@@ -808,12 +1034,15 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // ---- GET /auth/status ----
+    // ---- GET /auth/status (?light=1 for watchdog ping, ?boot=1 for 1-RTT full dashboard boot) ----
     if (req.method === 'GET' && path === '/auth/status') {
-      const sess = await getAuthSession(req);
+      const isLight = url.searchParams.get('light') === '1';
+      const isBoot = url.searchParams.get('boot') === '1';
+      const sess = await getAuthSession(req, !isLight);
       if (!sess) return jsonResp(req, { success: true, logged_in: false, user: null });
-      const userData = (!sess.is_admin && !sess.is_teacher) ? (sess.user_data ?? null) : null;
-      return jsonResp(req, {
+      const userData = (!isLight && !sess.is_admin && !sess.is_teacher) ? (sess.user_data ?? null) : null;
+
+      const resp: Record<string, unknown> = {
         success: true,
         logged_in: true,
         user: {
@@ -824,8 +1053,20 @@ Deno.serve(async (req: Request) => {
           class_id: sess.class_id,
           class_name: sess.class_name,
         },
-        data: userData,
-      });
+      };
+      if (!isLight) resp.data = userData;
+
+      if (isBoot) {
+        if (sess.is_teacher) {
+          const tRes = await buildTeacherOverviewPayload(sess.sub, null);
+          if (!tRes.forbidden) resp.boot_teacher = tRes.payload;
+        } else if (sess.is_admin) {
+          resp.boot_admin = await buildAdminOverviewPayload();
+        } else if (sess.class_id) {
+          resp.boot_announcements = await buildStudentAnnouncementsPayload(sess.class_id);
+        }
+      }
+      return jsonResp(req, resp);
     }
 
     // ---- POST /sync/store (Authenticated self-only sync — strict IDOR + Anti-Cheat defense) ----
@@ -951,30 +1192,7 @@ Deno.serve(async (req: Request) => {
     if (req.method === 'GET' && path === '/student/announcements') {
       const sess = await getAuthSession(req);
       if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
-      if (!sess.class_id) {
-        return jsonResp(req, { success: true, class_id: null, class_name: '', teacher_username: '', announcements: [] });
-      }
-      const { data: cls } = await supabase
-        .from('ec_classes')
-        .select('id, name, teacher_username')
-        .eq('id', sess.class_id)
-        .maybeSingle();
-      if (!cls) {
-        return jsonResp(req, { success: true, class_id: null, class_name: '', teacher_username: '', announcements: [] });
-      }
-      const { data: anns } = await supabase
-        .from('ec_announcements')
-        .select('id, class_id, author_username, title, content, due_note, created_at')
-        .eq('class_id', sess.class_id)
-        .order('id', { ascending: false })
-        .limit(50);
-      return jsonResp(req, {
-        success: true,
-        class_id: Number(cls.id),
-        class_name: String(cls.name || ''),
-        teacher_username: String(cls.teacher_username || ''),
-        announcements: anns || [],
-      });
+      return jsonResp(req, await buildStudentAnnouncementsPayload(sess.class_id));
     }
 
     // ---- ADMIN ROUTES (Strictly server-verified admin JWT) ----
@@ -987,76 +1205,7 @@ Deno.serve(async (req: Request) => {
       }
 
       if (req.method === 'GET' && path === '/admin/overview') {
-        const [{ data: rows }, classMap] = await Promise.all([
-          supabase.from('ec_users').select('username, display_name, email, data, updated_at').limit(300),
-          fetchClassesMap(),
-        ]);
-
-        let totalVocab = 0;
-        let totalGrammar = 0;
-        let studentCount = 0;
-        const accounts = (rows || []).map((u) => {
-          const k = String(u.username || '').toLowerCase();
-          const isAdm = k === ADMIN_USERNAME;
-          const d = (u.data && typeof u.data === 'object') ? u.data : {};
-          const role = isAdm ? 'admin' : (d.role === 'teacher' ? 'teacher' : 'student');
-          const isTeacher = role === 'teacher';
-          const classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
-          const className = classId && classMap.has(classId) ? classMap.get(classId)!.name : '';
-          const lists = Array.isArray(d.lists) ? d.lists : [];
-          const words = Array.isArray(d.words) ? d.words : [];
-          const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
-          const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
-          const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
-          const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
-          const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
-          const gc = Number(st.grammar_completed || 0);
-          const gok = Math.min(gc, Number(st.grammar_correct || 0));
-          const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
-          const tot = vr + gc;
-          const acc = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
-          const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
-          if (!isAdm && !isTeacher) {
-            studentCount++;
-            totalVocab += vr;
-            totalGrammar += gc;
-          }
-          const lastLogin = (d.last_login && typeof d.last_login === 'object') ? d.last_login : {};
-          return {
-            id: k,
-            username: u.display_name || u.username || k,
-            email: maskEmail(u.email || ''), // Privacy & Data Minimization!
-            role,
-            is_admin: isAdm,
-            is_teacher: isTeacher,
-            class_id: classId,
-            class_name: className,
-            is_disabled: Boolean(d.disabled),
-            last_active_at: st.last_active_at || u.updated_at || '',
-            last_login_at: String(lastLogin.at || ''),
-            last_login_ip: String(lastLogin.ip || ''),
-            last_login_device: String(lastLogin.device || ''),
-            vocab_reviewed: vr,
-            vocab_correct: vc,
-            vocab_mastered: mastered,
-            grammar_completed: gc,
-            grammar_correct: gok,
-            accuracy_pct: acc,
-            total_score: score,
-            list_count: lists.length,
-            word_count: words.length,
-          };
-        });
-        accounts.sort((a, b) => Number(b.is_admin) - Number(a.is_admin) || Number(b.is_teacher) - Number(a.is_teacher) || b.total_score - a.total_score);
-        return jsonResp(req, {
-          success: true,
-          summary: {
-            student_count: studentCount,
-            total_vocab_reviewed: totalVocab,
-            total_grammar_completed: totalGrammar,
-          },
-          accounts,
-        });
+        return jsonResp(req, await buildAdminOverviewPayload());
       }
 
       if (req.method === 'GET' && path === '/admin/login_logs') {
@@ -1359,11 +1508,11 @@ Deno.serve(async (req: Request) => {
         return jsonResp(req, { success: true, storage_path: storagePath });
       }
 
-      // ---- GET /admin/classes (Admin Class & Teacher Grouping Overview) ----
+      // ---- GET /admin/classes (Admin Class & Teacher Grouping Overview — lightweight JSON projection) ----
       if (req.method === 'GET' && path === '/admin/classes') {
         const [{ data: classRows }, { data: userRows }, { data: annRows }] = await Promise.all([
           supabase.from('ec_classes').select('id, name, teacher_username, created_at').order('id', { ascending: true }),
-          supabase.from('ec_users').select('username, display_name, data').limit(400),
+          supabase.from('ec_users').select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled').limit(400),
           supabase.from('ec_announcements').select('id, class_id'),
         ]);
 
@@ -1381,16 +1530,16 @@ Deno.serve(async (req: Request) => {
         const students: Array<{ id: string; username: string; class_id: number | null; class_name: string; is_disabled: boolean }> = [];
         const teacherDisplayMap = new Map<string, string>();
 
-        for (const u of (userRows || [])) {
+        for (const u of (userRows || []) as any[]) {
           const k = String(u.username || '').toLowerCase();
           if (!k || k === ADMIN_USERNAME) continue;
-          const d = (u.data && typeof u.data === 'object') ? u.data : {};
           const display = String(u.display_name || u.username || k);
-          if (d.role === 'teacher') {
-            teachers.push({ id: k, username: display, is_disabled: Boolean(d.disabled) });
+          const isDis = u.disabled === true || u.disabled === 'true';
+          if (u.role === 'teacher') {
+            teachers.push({ id: k, username: display, is_disabled: isDis });
             teacherDisplayMap.set(k, display);
           } else {
-            const cid = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+            const cid = (u.class_id !== undefined && u.class_id !== null && u.class_id !== '') ? Number(u.class_id) : null;
             if (cid && classNameMap.has(cid)) {
               studentCounts.set(cid, (studentCounts.get(cid) || 0) + 1);
             }
@@ -1399,7 +1548,7 @@ Deno.serve(async (req: Request) => {
               username: display,
               class_id: cid && classNameMap.has(cid) ? cid : null,
               class_name: cid && classNameMap.has(cid) ? (classNameMap.get(cid) || '') : '',
-              is_disabled: Boolean(d.disabled),
+              is_disabled: isDis,
             });
           }
         }
@@ -1587,80 +1736,12 @@ Deno.serve(async (req: Request) => {
 
       // ---- GET /teacher/overview ----
       if (req.method === 'GET' && path === '/teacher/overview') {
-        const res = resolveClassId(url.searchParams.get('class_id'));
-        if (!res.ok) {
+        const tRes = await buildTeacherOverviewPayload(sess.sub, url.searchParams.get('class_id'));
+        if (tRes.forbidden) {
           await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
           return neonJsonResp(req, { success: false, error: '无权访问非本人负责的班级' }, 403, 'Cross-Class Teacher Access Denied', path);
         }
-        if (res.activeId === null) {
-          return jsonResp(req, {
-            success: true,
-            classes: [],
-            active_class_id: null,
-            active_class_name: '',
-            summary: { student_count: 0, total_vocab_reviewed: 0, total_grammar_completed: 0, announcement_count: 0 },
-            students: [],
-          });
-        }
-
-        const [{ data: userRows }, { count: annCnt }] = await Promise.all([
-          supabase.from('ec_users').select('username, display_name, email, data, updated_at').limit(400),
-          supabase.from('ec_announcements').select('id', { count: 'exact', head: true }).eq('class_id', res.activeId),
-        ]);
-
-        let totV = 0;
-        let totG = 0;
-        const students: Array<Record<string, any>> = [];
-        for (const u of (userRows || [])) {
-          const k = String(u.username || '').toLowerCase();
-          if (!k || k === ADMIN_USERNAME) continue;
-          const d = (u.data && typeof u.data === 'object') ? u.data : {};
-          if (d.role === 'teacher') continue;
-          if (Number(d.class_id || 0) !== res.activeId) continue;
-
-          const words = Array.isArray(d.words) ? d.words : [];
-          const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
-          const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
-          const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
-          const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
-          const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
-          const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
-          const gc = Number(st.grammar_completed || 0);
-          const gok = Math.min(gc, Number(st.grammar_correct || 0));
-          const tot = vr + gc;
-          const acc = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
-          const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
-          totV += vr;
-          totG += gc;
-          students.push({
-            id: k,
-            username: String(u.display_name || u.username || k),
-            email: maskEmail(u.email || ''),
-            is_disabled: Boolean(d.disabled),
-            vocab_reviewed: vr,
-            vocab_correct: vc,
-            vocab_mastered: mastered,
-            grammar_completed: gc,
-            grammar_correct: gok,
-            accuracy_pct: acc,
-            total_score: score,
-            last_active_at: st.last_active_at || u.updated_at || '',
-          });
-        }
-        students.sort((a, b) => (b.total_score - a.total_score) || a.username.localeCompare(b.username));
-        return jsonResp(req, {
-          success: true,
-          classes: ownedClasses,
-          active_class_id: res.activeId,
-          active_class_name: res.activeName,
-          summary: {
-            student_count: students.length,
-            total_vocab_reviewed: totV,
-            total_grammar_completed: totG,
-            announcement_count: annCnt ?? 0,
-          },
-          students,
-        });
+        return jsonResp(req, tRes.payload);
       }
 
       // ---- GET /teacher/leaderboard ----
@@ -1676,7 +1757,11 @@ Deno.serve(async (req: Request) => {
         if (res.activeId === null) {
           return jsonResp(req, { success: true, classes: [], active_class_id: null, active_class_name: '', sort: sortKey, total_students: 0, entries: [] });
         }
-        const { data: rows } = await supabase.from('ec_users').select('username, display_name, data, updated_at').limit(400);
+        const { data: rows } = await supabase
+          .from('ec_users')
+          .select('username, display_name, data, updated_at')
+          .eq('data->>class_id', String(res.activeId))
+          .limit(200);
         const entries = (rows || [])
           .filter((r) => {
             const k = String(r.username || '').toLowerCase();

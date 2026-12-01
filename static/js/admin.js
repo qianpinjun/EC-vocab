@@ -165,8 +165,19 @@ const AdminModule = {
     async loadAll(notify = false) {
         if (!window.API || !API.admin) return;
         try {
-            const res = await API.admin.overview();
+            let res = null;
+            if (!notify && window.__EC_BOOT_PAYLOAD__ && window.__EC_BOOT_PAYLOAD__.boot_admin) {
+                res = window.__EC_BOOT_PAYLOAD__.boot_admin;
+                window.__EC_BOOT_PAYLOAD__.boot_admin = null;
+                if (res && res.summary && res.summary.template_list_count === undefined && window.EC_SEED_DATA) {
+                    res.summary.template_list_count = (window.EC_SEED_DATA.lists || []).length;
+                    res.summary.template_word_count = (window.EC_SEED_DATA.words || []).length;
+                }
+            } else {
+                res = await API.admin.overview();
+            }
             this.accounts = res.accounts || [];
+            if (window.saveSwrBoot) window.saveSwrBoot('boot_admin', res);
             const sum = res.summary || {};
 
             const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };

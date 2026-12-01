@@ -4,11 +4,46 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EC Vocabulary Studio - 情境词汇研习系统</title>
-    <link rel="stylesheet" href="./css/style.css?v=20261201a">
+    <link rel="stylesheet" href="./css/style.css?v=20261202a">
+    <link rel="preconnect" href="https://lwotolrdwhplsbeyvohn.supabase.co" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" media="print" onload="this.media='all'">
+    <noscript>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    </noscript>
+    <script>
+    (function () {
+        try {
+            var tok = sessionStorage.getItem('ec_edge_jwt_v1') || localStorage.getItem('ec_edge_jwt_v1') || '';
+            var usr = sessionStorage.getItem('ec_current_user_v2') || localStorage.getItem('ec_current_user_v2') || '';
+            if (tok || usr) {
+                document.documentElement.classList.add('ec-auth-checking');
+            }
+            if (tok) {
+                var expired = false;
+                var parts = tok.split('.');
+                if (parts.length === 3) {
+                    var pad = '='.repeat((4 - (parts[1].length % 4)) % 4);
+                    var claims = JSON.parse(atob((parts[1] + pad).replace(/-/g, '+').replace(/_/g, '/')));
+                    if (claims && claims.exp && claims.exp < Math.floor(Date.now() / 1000)) {
+                        expired = true;
+                    }
+                }
+                if (!expired) {
+                    window.__EC_PREFETCH_AUTH__ = fetch('https://lwotolrdwhplsbeyvohn.supabase.co/functions/v1/ec-api/auth/status?boot=1', {
+                        method: 'GET',
+                        headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' }
+                    }).then(function (r) {
+                        return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; });
+                    }).catch(function () { return null; });
+                }
+            }
+        } catch (e) {}
+    })();
+    </script>
 </head>
 <body>
     <div class="app-layout">
@@ -42,6 +77,15 @@
                 </div>
             </div>
         </header>
+
+        <!-- Zero-Flash Session Restore Splash (Shown only while verifying remembered session) -->
+        <div id="ecBootSplash" class="ec-boot-splash" style="display: none;" aria-live="polite">
+            <div class="ec-boot-card">
+                <div class="ec-boot-spinner"></div>
+                <div class="ec-boot-title">正在进入 EC Language Lab</div>
+                <div class="ec-boot-sub">安全校验登录状态并同步工作台数据...</div>
+            </div>
+        </div>
 
         <!-- Mandatory School Auth Gate -->
         <section id="authGate" class="auth-gate-wrap">
@@ -1345,21 +1389,21 @@ dialogue 对话，对白"></textarea>
         <div class="toast-stack" id="toastContainer"></div>
     </div>
 
-    <!-- Scripts -->
-    <script src="./js/seed_data.js?v=20261130c"></script>
-    <script src="./js/cloud_config.js?v=20261122b"></script>
-    <script src="./js/question_bank.js?v=20261129a"></script>
-    <script src="./js/story_ai.js?v=20261129a"></script>
-    <script src="./js/api.js?v=20261201a"></script>
-    <script src="./js/vocab.js?v=20261129a"></script>
-    <script src="./js/quiz.js?v=20261129a"></script>
-    <script src="./js/grammar_data.js?v=20261127a"></script>
-    <script src="./js/grammar.js?v=20261130c"></script>
-    <script src="./js/leaderboard.js?v=20261201a"></script>
-    <script src="./js/admin.js?v=20261201a"></script>
-    <script src="./js/teacher.js?v=20261201a"></script>
-    <script src="./js/onboarding.js?v=20261201a"></script>
-    <script src="./js/neon_shield.js?v=20261201a"></script>
-    <script src="./js/main.js?v=20261201a"></script>
+    <!-- Scripts (Deferred for non-blocking parallel download & exact execution order) -->
+    <script defer src="./js/seed_data.js?v=20261130c"></script>
+    <script defer src="./js/cloud_config.js?v=20261122b"></script>
+    <script defer src="./js/question_bank.js?v=20261129a"></script>
+    <script defer src="./js/story_ai.js?v=20261129a"></script>
+    <script defer src="./js/api.js?v=20261202a"></script>
+    <script defer src="./js/vocab.js?v=20261129a"></script>
+    <script defer src="./js/quiz.js?v=20261129a"></script>
+    <script defer src="./js/grammar_data.js?v=20261127a"></script>
+    <script defer src="./js/grammar.js?v=20261130c"></script>
+    <script defer src="./js/leaderboard.js?v=20261201a"></script>
+    <script defer src="./js/admin.js?v=20261202a"></script>
+    <script defer src="./js/teacher.js?v=20261202a"></script>
+    <script defer src="./js/onboarding.js?v=20261201a"></script>
+    <script defer src="./js/neon_shield.js?v=20261201a"></script>
+    <script defer src="./js/main.js?v=20261202a"></script>
 </body>
 </html>

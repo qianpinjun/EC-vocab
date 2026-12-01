@@ -134,7 +134,15 @@ const sounds = new SoundEngine();
 
 const API = {
     auth: {
-        async status() {
+        async status(opts = {}) {
+            if (!opts.light && window.__EC_PREFETCH_AUTH__) {
+                const pf = window.__EC_PREFETCH_AUTH__;
+                window.__EC_PREFETCH_AUTH__ = null;
+                try {
+                    const pre = await pf;
+                    if (pre && pre.ok && pre.data) return pre.data;
+                } catch (e) {}
+            }
             return await fetchJson('/auth/status');
         },
         async login(username, password) {
