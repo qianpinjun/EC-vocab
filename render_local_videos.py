@@ -137,7 +137,8 @@ BASE_BG = make_base_bg()
 # ----------------- Audio Synthesis & Waveform Analysis -----------------
 async def _edge_tts_save(text, out_mp3, voice="zh-CN-XiaoxiaoNeural", rate="+6%"):
     import edge_tts
-    comm = edge_tts.Communicate(text, voice=voice, rate=rate)
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or None
+    comm = edge_tts.Communicate(text, voice=voice, rate=rate, proxy=proxy)
     await comm.save(out_mp3)
 
 def synthesize_audio_wav(text, out_wav):
@@ -145,19 +146,22 @@ def synthesize_audio_wav(text, out_wav):
     if not ffmpeg_bin:
         raise RuntimeError("ffmpeg not found in PATH")
 
-    # Try Edge Neural TTS first (human-sounding bilingual voice!) with strict 15s timeout
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            mp3_path = os.path.join(tmp, "voice.mp3")
-            asyncio.run(asyncio.wait_for(_edge_tts_save(text, mp3_path), timeout=15))
-            if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 500:
-                subprocess.run(
-                    [ffmpeg_bin, "-y", "-loglevel", "error", "-i", mp3_path, "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", out_wav],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
-                )
-                return _wav_info(out_wav)
-    except Exception as e:
-        print(f"  [tts] edge-tts fallback to Windows SAPI5 ({type(e).__name__}: {e})", flush=True)
+    # Try Edge Neural TTS first (warm, natural bilingual voice!) with retry
+    last_err = None
+    for attempt in range(2):
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                mp3_path = os.path.join(tmp, "voice.mp3")
+                asyncio.run(asyncio.wait_for(_edge_tts_save(text, mp3_path), timeout=35))
+                if os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 500:
+                    subprocess.run(
+                        [ffmpeg_bin, "-y", "-loglevel", "error", "-i", mp3_path, "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", out_wav],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True
+                    )
+                    return _wav_info(out_wav)
+        except Exception as e:
+            last_err = e
+    print(f"  [tts] edge-tts fallback to Windows SAPI5 ({type(last_err).__name__}: {last_err})", flush=True)
 
     # Fallback: Windows SAPI5
     ps_script = """
@@ -622,177 +626,172 @@ def render_mindmap_grow(draw, scene, p):
 
 
 # ----------------- Video Specifications (6 KP + 34 Questions) -----------------
+# Every single KP overview follows an engaging 2-Act Teacher Micro-Lesson:
+#   Act 1: Punchy Visual Rule / Trap Contrast (conversational teacher coaching, NOT dry reading)
+#   Act 2: Smooth Cross-Fade -> Worked Example Physics-Driven Combine-Sentence Animation (combine_slide!)
 KP_VIDEOS = [
     {
         "id": "kp1_placement",
-        "kp_label": "KP 01 · 位置与基本结构",
+        "kp_label": "KP 01 · 位置铁律 + 合句示范",
         "scenes": [
             {
+                "kind": "mindmap_grow",
+                "heading": "先抓核心规律：定语从句放哪里？",
+                "root": "Adjective Clause\n修饰谁，就贴着谁",
+                "branches": [
+                    ("修饰宾语 → 放句末", "They met a woman [who teaches psychology].", "#38bdf8"),
+                    ("修饰主语 → 插句中", "The woman [who teaches psychology] is a writer.", "#10b981"),
+                    ("最常见错法", "X The woman is a writer who teaches... (离太远啦！)", "#ef4444"),
+                ],
+                "rule": "修饰谁，就把定语从句紧贴在谁的后面！",
+                "caption": "定语从句就像超长形容词：修饰主语就插在主语后，绝不能甩到句尾。",
+                "narration": "想把定语从句写对，记住第一条黄金位置铁律：修饰谁，就紧贴在谁的后面！修饰宾语就放句末，修饰主语就必须插在主语和主句动词中间，千万别甩到句子最后。来，看个真题例句，我们一起把它丝滑合起来！",
+            },
+            {
                 "kind": "combine_slide",
-                "heading": "核心动画：定语从句紧跟在先行词后面",
+                "heading": "例题演练 · 丝滑合句示范 (B6 #2)",
                 "s1_pre": "", "s1_ant": "The professor", "s1_post": "emailed me.",
                 "s2_pre": "", "s2_rep": "He", "s2_post": "teaches Russian.",
                 "rel_word": "who", "commas": False,
                 "final_sentence": "The professor who teaches Russian emailed me.",
-                "rule": "修饰谁，就把定语从句紧贴在谁的后面！",
-                "caption": "He 指代 The professor → 替换为 who，滑入主语与 emailed me 之间。",
-                "narration": "欢迎来到知识点一，定语从句的位置。看这两句话：The professor emailed me，和 He teaches Russian。He 指代主语 The professor，所以我们划掉 He 换成 who，把整个从句滑进 The professor 后面，组成 The professor who teaches Russian emailed me。",
-            },
-            {
-                "kind": "mindmap_grow",
-                "heading": "两种常见位置 & 独立/从属句辨析",
-                "root": "Adjective Clause\n定语从句位置",
-                "branches": [
-                    ("1. 修饰宾语 (句末)", "They met a woman [who teaches psychology].", "#38bdf8"),
-                    ("2. 修饰主语 (句中插入)", "The woman [who teaches psychology] is a writer.", "#10b981"),
-                    ("3. Dependent Clause 不可独立", "X that we bought  ->  OK The house [that we bought] is big.", "#f59e0b"),
-                ],
-                "rule": "主句必须有完整主谓，从句紧随被修饰名词之后",
-                "caption": "修饰宾语在句末，修饰主语插在主语和主句动词之间。",
-                "narration": "定语从句有两种常见位置：修饰宾语时跟在句末；修饰主语时插在主语和主句动词中间。同时记住，定语从句是从属分句，绝不能单独成句。",
+                "rule": "定位 The professor → 划掉 He 换 who → 滑进主语后面！",
+                "caption": "看，He 变成 who 后直接滑进 The professor 和 emailed me 中间，严丝合缝！",
+                "narration": "看这两句：The professor emailed me，和 He teaches Russian。第一步，发现 He 指的就是主语 The professor；第二步，直接把 He 划掉换成 who；第三步，把整个 who teaches Russian 滑进 The professor 后面，主句动词 emailed me 顺势后移，瞬间变成满分句：The professor who teaches Russian emailed me！",
             },
         ],
     },
     {
         "id": "kp2_subjects",
-        "kp_label": "KP 02 · 作主语的关系代词",
+        "kp_label": "KP 02 · 主语关系词 + 合句示范",
         "scenes": [
             {
-                "kind": "mindmap_grow",
-                "heading": "空格后直接跟动词 → 关系代词作【主语】",
-                "root": "Subject Pronouns\n作主语的关系词",
-                "branches": [
-                    ("指代人 (People)", "who / that   (例: Anyone who enjoyed the movie...)", "#38bdf8"),
-                    ("指代物 (Things)", "which / that   (例: The package which was lying...)", "#a78bfa"),
-                    ("两大禁令", "作主语绝不可省略 (NO Ø)！且绝不可用 which 指人！", "#ef4444"),
-                ],
-                "rule": "人用 who/that | 物用 which/that | 主语不可省",
-                "caption": "看到空格后紧跟动词，关系词作主语，不能省略也不能用 which 指人。",
-                "narration": "知识点二，作主语的关系代词。当空格后面直接跟动词时，指人用 who 或 that，指物用 which 或 that。切记作主语绝对不能省略，也绝不能用 which 指代人。",
-            },
-            {
                 "kind": "trap_smash",
-                "heading": "高频雷区：禁止双主语 (Double Subject)",
+                "heading": "先避高频雷区：空格后直接跟动词 = 作主语！",
                 "wrong_sentence": "Chuy is a person who he prefers to be alone.",
                 "right_sentence": "Chuy is a person who prefers to be alone.",
-                "why": "who 已经占据了从句主语位置，原句里的 he / she / it / they 必须彻底删除！",
-                "rule": "有了 who / which / that，千万别留 he / it / they",
-                "caption": "删掉多余主语 he！动词单复数跟着从句真正主语变化。",
-                "narration": "高频失分雷区：双主语错误。不能写成 who he prefers，因为 who 已经代替了 he，必须把多余的 he 删掉，变成 Chuy is a person who prefers to be alone。",
+                "why": "指人用 who/that，指物用 which/that；关系词已作主语，绝不可省 (NO Ø) 也绝不可留 he/it！",
+                "rule": "人用 who/that | 物用 which/that | 主语绝不可省，严禁双主语",
+                "caption": "who 已经顶替主语了，千万别多写一个 he！接下来看指物合句示范。",
+                "narration": "做作主语的关系代词题，只要盯住两点：指人选 who 或 that，指物选 which 或 that，而且作主语绝对不能省略！最容易丢分的就是这种双主语错句：写了 who 又留着 he，直接划掉多余的 he 才对。来，马上用一道指物例题演示一遍丝滑合句！",
+            },
+            {
+                "kind": "combine_slide",
+                "heading": "例题演练 · 丝滑合句示范 (B6 #1)",
+                "s1_pre": "I picked up", "s1_ant": "the package", "s1_post": "",
+                "s2_pre": "", "s2_rep": "It", "s2_post": "was lying on the front step.",
+                "rel_word": "that / which", "commas": False,
+                "final_sentence": "I picked up the package that / which was lying on the front step.",
+                "rule": "锁定 the package (物) → 划掉 It 换 that/which → 直接顺接！",
+                "caption": "It 替换为 that 或 which，删掉多余主语 It，顺滑拼在 the package 后！",
+                "narration": "看这两句：I picked up the package，和 It was lying on the front step。It 指的是物品 the package，我们果断划掉 It，换成 that 或 which，直接顺滑接在 the package 后面，就得到：I picked up the package that was lying on the front step。是不是一目了然？",
             },
         ],
     },
     {
         "id": "kp3_objects",
-        "kp_label": "KP 03 · 作宾语与省略",
+        "kp_label": "KP 03 · 宾语省略 + 合句示范",
         "scenes": [
             {
+                "kind": "trap_smash",
+                "heading": "先抓核心对比：作宾语可省 Ø，但介词前置禁用 that/Ø！",
+                "wrong_sentence": "I didn't see the face of the man who I gave the money.",
+                "right_sentence": "I didn't see the face of the man to whom I gave the money.",
+                "why": "从句缺宾语且无逗号时，可用 that/which/who/whom/Ø；但句末缺介词 to 时，必须提前写 to whom！",
+                "rule": "限定作宾语可省 Ø；介词在前面只用 whom / which",
+                "caption": "空格后紧跟新主语 (I/Mary) = 作宾语！下面用真题演示删掉句末宾语 it。",
+                "narration": "什么时候关系词能省略？教你一秒判断：空格后如果紧跟着另一个主语，比如 I 或 Mary，那关系词就是作宾语，没有逗号就能省！但要特别盯住句末有没有漏介词，像这句少了 to，就必须把 to 提到前面写成 to whom。来，看一道合句例题感受一下！",
+            },
+            {
                 "kind": "combine_slide",
-                "heading": "作宾语时：替换并删除句末代词，且可省略 (Ø)",
+                "heading": "例题演练 · 丝滑合句示范 (Page 10 #7)",
                 "s1_pre": "", "s1_ant": "The dress", "s1_post": "was long and black.",
                 "s2_pre": "Mary wore", "s2_rep": "it", "s2_post": "",
                 "rel_word": "(that/which/Ø)", "commas": False,
                 "final_sentence": "The dress (that / which / Ø) Mary wore was long and black.",
-                "rule": "限定性作宾语：可省略 Ø，但句末 it / him 必须删！",
-                "caption": "Mary wore 缺宾语 → 删掉 it，用 that / which / Ø 提前连接。",
-                "narration": "知识点三，作宾语与省略。在 Mary wore it 中，it 作宾语。我们把 it 划掉，用 that、which 或直接省略引导从句，滑到 The dress 后面，变成 The dress Mary wore was long and black。",
-            },
-            {
-                "kind": "trap_smash",
-                "heading": "高频雷区：介词前置 (to whom / about which)",
-                "wrong_sentence": "I didn't see the face of the man who I gave the money.",
-                "right_sentence": "I didn't see the face of the man to whom I gave the money.",
-                "why": "give money TO the man：句末没有 to，必须把 to 提前写成 to whom（介词后禁用 that / Ø）！",
-                "rule": "介词前置后只用 whom (人) / which (物)，禁用 that / Ø",
-                "caption": "先检查句末有没有介词！缺少 to 时必须选 to whom。",
-                "narration": "特别小心介词陷阱！如果句末没有 to，比如 I gave the money 缺少给的对象介词，就必须把 to 提前写成 to whom。记住，介词后面绝对不能用 that 或省略。",
+                "rule": "划掉句末宾语 it → 用 that/which/Ø 引导 → 插进 The dress 后！",
+                "caption": "关键一步：彻底删掉 wore 后面的 it，再把 Mary wore 滑到 The dress 后面！",
+                "narration": "把 The dress was long and black 和 Mary wore it 合在一起。这里 it 指代 The dress 作宾语，第一步先把句末的 it 彻底划掉，千万别留着！然后用 that、which 或者直接省略，把 Mary wore 滑进 The dress 后面，变成：The dress Mary wore was long and black！",
             },
         ],
     },
     {
         "id": "kp4_whose",
-        "kp_label": "KP 04 · 所有格关系词 whose",
+        "kp_label": "KP 04 · 所有格 whose + 合句示范",
         "scenes": [
             {
+                "kind": "trap_smash",
+                "heading": "一秒认出 whose：后面紧跟“光杆名词”，且永不可省！",
+                "wrong_sentence": "Harvey, house we're renting, is a lawyer.",
+                "right_sentence": "Harvey, whose house we're renting, is a lawyer.",
+                "why": "whose 替代 his / her / its / their + 名词，人、物通用，哪怕作宾语也绝对不能省略！",
+                "rule": "空格后紧跟光杆名词 (name/car/roof) → 必选 whose (NO Ø)",
+                "caption": "记住：whose 可以修饰人也可以修饰物，永远不能省略！来看合句示范。",
+                "narration": "做 whose 题有个超灵的秒杀口诀：只要看到空格后面紧跟一个光杆名词，比如 name、car、house，表达“他的、她的、它的”，直接选 whose！不管修饰人还是修饰物，也绝对不能省略。来，通过例题看看 his car 是怎么丝滑变成 whose car 的！",
+            },
+            {
                 "kind": "combine_slide",
-                "heading": "whose 替代 his / her / its / their + 名词",
+                "heading": "例题演练 · 丝滑合句示范 (Review A #4)",
                 "s1_pre": "", "s1_ant": "The man", "s1_post": "is my father's boss.",
                 "s2_pre": "we borrowed", "s2_rep": "his car", "s2_post": "",
                 "rel_word": "whose car", "commas": False,
                 "final_sentence": "The man whose car we borrowed is my father's boss.",
-                "rule": "看到空格后紧跟【光杆名词】→ 立刻选 whose（永不可省）！",
-                "caption": "his car 变为 whose car 提前，人、物均可用 whose。",
-                "narration": "知识点四，所有格关系词 whose。看这句：we borrowed his car，把 his car 替换成 whose car 提前到 The man 后面，变成 The man whose car we borrowed is my father's boss。whose 既可修饰人也可修饰物，且永远不能省略。",
-            },
-            {
-                "kind": "trap_smash",
-                "heading": "BE CAREFUL! whose 永远不可省略，也不可换成 which",
-                "wrong_sentence": "Harvey, house we're renting, is a lawyer.",
-                "right_sentence": "Harvey, whose house we're renting, is a lawyer.",
-                "why": "哪怕 whose house 作宾语也绝不能省略 whose！指物同理：a theory whose origins...",
-                "rule": "whose + 名词 = 不可省略 (NO Ø)",
-                "caption": "Harvey 是专有名词加逗号，且必须保留 whose。",
-                "narration": "避坑提示：千万不能把 whose 省掉，Harvey, whose house we're renting 里的 whose 必须保留。",
+                "rule": "his car → whose car 整体提前，滑到 The man 后面！",
+                "caption": "把 his 换成 whose，带着 car 一起提到 we borrowed 前面，丝滑完成合并！",
+                "narration": "看这两句：The man is my father's boss，和 We borrowed his car。把 his 换成 whose，重点来了：car 要跟着 whose 打包一起提到从句最前面，变成 whose car we borrowed，顺滑插进 The man 后面，就得到：The man whose car we borrowed is my father's boss！",
             },
         ],
     },
     {
         "id": "kp5_where_when",
-        "kp_label": "KP 05 · 地点与时间 (where / when)",
+        "kp_label": "KP 05 · where/when + 合句示范",
         "scenes": [
             {
                 "kind": "trap_smash",
-                "heading": "最易踩坑：假地点陷阱 (where 绝不能作主语！)",
+                "heading": "先拆头号陷阱：看到地点别盲选 where！先试能不能换 there",
                 "wrong_sentence": "Stockholm is a city where has beautiful scenery.",
                 "right_sentence": "Stockholm is a city that / which has beautiful scenery.",
-                "why": "空格后直接跟动词 has，说明缺【主语】！只有能还原成 'there' 作地点状语时才用 where。",
-                "rule": "能换成 there -> where | 作主语 -> that / which",
-                "caption": "先检验能不能说 there has？不通！所以作主语必须用 that / which。",
-                "narration": "知识点五，where 和 when。这是最容易踩的坑：看到 city 别直接选 where！Stockholm is a city 后面直接是动词 has，缺少主语，不能说 there has，所以必须用 that 或 which。",
+                "why": "空格后直接跟动词 has = 缺主语，不能说 there has！只有能还原成 there 作状语才用 where。",
+                "rule": "能换成 there → where | 缺主语/宾语 → that/which | 时间 → when/that/Ø",
+                "caption": "超级检验法：能说 in it / there 才用 where！下面演示 where 替代 there 的合句动画。",
+                "narration": "where 是最容易踩坑的考点！千万别一看到 city 就条件反射选 where。像这句后面直接跟动词 has，能说 there has 吗？不通！缺主语必须用 that 或 which。只有能还原成 there 作地点状语时才用 where。来，看一道经典真题的丝滑合句过程！",
             },
             {
-                "kind": "multi_scanner",
-                "heading": "真地点 vs 时间名词：能否省略 Ø？",
-                "sentence": "I was surprised to see the log house ( ______ ) my father grew up.",
-                "antecedent": "the log house (地点)",
-                "role": "grew up there (地点状语)",
-                "options": [
-                    ("where", True, "自带地点状语含义"),
-                    ("which", False, "句末缺介词 in，不能单独用"),
-                    ("Ø", False, "句末缺 in，不可省略"),
-                ],
-                "rule": "地点缺介词只用 where | 时间名词 the day 可用 when / that / Ø",
-                "caption": "grew up 后面没有 in，所以唯一选 where，不能用 which 或 Ø。",
-                "narration": "看 B8 真题：the log house 后面 grew up 没有介词 in，所以唯一正确答案是 where，不能单独用 which 或省略。而时间名词 the day 后，when、that 和省略三者都可以。",
+                "kind": "combine_slide",
+                "heading": "例题演练 · 丝滑合句示范 (Page 10 #3)",
+                "s1_pre": "", "s1_ant": "My driveway", "s1_post": "is in front of my house.",
+                "s2_pre": "I park four cars", "s2_rep": "there", "s2_post": "",
+                "rel_word": "where", "commas": True,
+                "final_sentence": "My driveway, where I park four cars, is in front of my house.",
+                "rule": "划掉句末 there → 换成 where 提前 → 紧贴 My driveway（特指加逗号）！",
+                "caption": "看，there 被划掉变成 where 提到前面，再加双逗号滑进 My driveway 后！",
+                "narration": "看这句真题：My driveway is in front of my house，和 I park four cars there。这里有明确的地点状语 there，所以我们把句末的 there 彻底划掉，换成 where 提到从句开头，因为 My driveway 是特定唯一的车道，加上前后逗号插进去：My driveway, where I park four cars, is in front of my house！",
             },
         ],
     },
     {
         "id": "kp6_commas",
-        "kp_label": "KP 06 · 限定 vs 非限定从句",
+        "kp_label": "KP 06 · 逗号与非限定 + 合句示范",
         "scenes": [
             {
-                "kind": "mindmap_grow",
-                "heading": "是否加逗号？一看先行词是否已经“特指/唯一”",
-                "root": "Commas 逗号规则\n限定 vs 非限定",
-                "branches": [
-                    ("无逗号 · 限定性", "泛指名词需限定 (The woman who created...) -> 可用 that / Ø", "#38bdf8"),
-                    ("有逗号 · 非限定性", "专有名词/唯一事物 (Sara Gomez, who...) -> 额外补充信息", "#10b981"),
-                    ("逗号后两大禁区", "一旦出现逗号：严禁使用 that！严禁省略 Ø！", "#ef4444"),
-                ],
-                "rule": "见逗号 = NO that + NO Ø（仅用 who/whom/which/whose/where/when）",
-                "caption": "专有名词（人名/地名/公司名）通常用逗号隔开，且禁用 that 和 Ø。",
-                "narration": "知识点六，限定与非限定从句。专有名词如 Sara Gomez 或 British Petroleum 已经明确指向唯一对象，定语从句前后必须加逗号。一旦有逗号，立刻禁用 that 和省略。",
-            },
-            {
                 "kind": "trap_smash",
-                "heading": "逗号后禁区实战 & 指代整句话用 , which",
+                "heading": "核心铁律：一旦出现逗号，立刻拉黑 that 和 Ø！",
                 "wrong_sentence": "Elena, that I met at the conference, has a Type A personality.",
                 "right_sentence": "Elena, whom I met at the conference, has a Type A personality.",
-                "why": "虽然作宾语，但逗号后禁用 that 和 Ø！另外修饰整句话也必须用 ', which'。",
-                "rule": "逗号后指人用 who/whom；指物或整句话只用 which",
-                "caption": "看到逗号直接拉黑 that 和 Ø，稳稳拿满分！",
-                "narration": "看真题：Elena 后面有逗号，虽然作 met 的宾语，但逗号后面绝对不能用 that 或省略，只能选 whom。",
+                "why": "专有名词（人名/地名/机构）或唯一事物后加逗号作补充说明；逗号后禁用 that 和 Ø，修饰整句用 , which！",
+                "rule": "有逗号 = NO that + NO Ø（人用 who/whom，物或整句只用 which）",
+                "caption": "逗号就像一对括号，里面是补充信息。下面用专有名词例题演示带逗号合句！",
+                "narration": "什么时候要加逗号？只要先行词已经是独一无二的专有名词，比如人名 Elena、工业革命或公司名，定语从句只是顺便补充信息，前后就要加逗号。而且记住铁律：一旦有逗号，that 和省略全部拉黑！来，看一道专有名词例题怎么丝滑加逗号合并！",
+            },
+            {
+                "kind": "combine_slide",
+                "heading": "例题演练 · 丝滑合句示范 (Page 10 #4)",
+                "s1_pre": "", "s1_ant": "The Industrial Revolution", "s1_post": "changed the way people make things.",
+                "s2_pre": "", "s2_rep": "It", "s2_post": "began in England.",
+                "rel_word": "which", "commas": True,
+                "final_sentence": "The Industrial Revolution, which began in England, changed the way people make things.",
+                "rule": "独一无二的专有名词 → 加双逗号 + which（严禁用 that）！",
+                "caption": "划掉 It 换成 which，带上前后双逗号滑进 The Industrial Revolution 后！",
+                "narration": "看这两句：The Industrial Revolution changed the way people make things，和 It began in England。工业革命是独一无二的专有名词，我们划掉 It，必须换成 which（绝不能用 that），前后加上一对逗号，丝滑插进主语后面：The Industrial Revolution, which began in England, changed the way people make things！",
             },
         ],
     },
@@ -901,9 +900,12 @@ def render_kinetic_video(spec, force=False, preview_dir=None):
 
             global_f = 0
             saved_previews = set()
+            prev_scene_last_img = None
+            XFADE_FRAMES = 10  # 0.42s butter-smooth cross-fade dissolve between acts
             for s_idx, sc in enumerate(scenes):
                 _, sc_frames, env = scene_audio[s_idx]
                 kind = sc["kind"]
+                last_img_this_scene = None
                 for f in range(sc_frames):
                     p = f / float(max(1, sc_frames - 1))
                     gp = global_f / float(max(1, total_frames_all - 1))
@@ -925,19 +927,26 @@ def render_kinetic_video(spec, force=False, preview_dir=None):
                     rule_alpha = seg_p(p, 0.72, 0.88)
                     draw_chrome(draw, spec["kp_label"], s_idx, len(scenes), gp, rms, sc.get("caption", ""), sc.get("rule", ""), rule_alpha)
 
+                    out_img = img
+                    if prev_scene_last_img is not None and f < XFADE_FRAMES:
+                        alpha = ease_in_out_cubic((f + 1) / float(XFADE_FRAMES + 1))
+                        out_img = Image.blend(prev_scene_last_img, img, alpha)
+                    last_img_this_scene = img
+
                     if preview_dir:
                         for frac in (0.34, 0.54, 0.90):
                             key = (s_idx, frac)
                             if key not in saved_previews and p >= frac:
                                 os.makedirs(preview_dir, exist_ok=True)
-                                img.save(os.path.join(preview_dir, f"{spec['id']}_s{s_idx}_{int(frac*100)}.png"))
+                                out_img.save(os.path.join(preview_dir, f"{spec['id']}_s{s_idx}_{int(frac*100)}.png"))
                                 saved_previews.add(key)
 
                     try:
-                        proc.stdin.write(img.tobytes())
+                        proc.stdin.write(out_img.tobytes())
                     except BrokenPipeError:
                         break
                     global_f += 1
+                prev_scene_last_img = last_img_this_scene
 
             try:
                 proc.stdin.close()

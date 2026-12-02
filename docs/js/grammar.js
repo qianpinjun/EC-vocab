@@ -67,7 +67,14 @@ const GrammarVideoPlayer = {
 
         realVideo.addEventListener('play', syncPlayIcon);
         realVideo.addEventListener('pause', syncPlayIcon);
-        realVideo.addEventListener('ended', syncPlayIcon);
+        realVideo.addEventListener('ended', () => {
+            syncPlayIcon();
+            if (typeof this.onComplete === 'function') {
+                const cb = this.onComplete;
+                this.onComplete = null;
+                cb();
+            }
+        });
         realVideo.addEventListener('volumechange', syncMuteIcon);
         realVideo.addEventListener('timeupdate', syncTime);
         realVideo.addEventListener('loadedmetadata', syncTime);
@@ -234,7 +241,7 @@ const GrammarVideoPlayer = {
 
         // Try loading pre-rendered kinetic 24fps MP4 video first (only if pre-rendered, avoiding 404 noise)
         if (videoId && PRE_RENDERED_VIDEO_IDS.has(videoId) && realVideo && realWrap) {
-            const mp4Url = `${this.getVideoBasePath()}/${encodeURIComponent(videoId)}.mp4?v=5`;
+            const mp4Url = `${this.getVideoBasePath()}/${encodeURIComponent(videoId)}.mp4?v=6`;
             if (fallbackWrap) fallbackWrap.style.display = 'none';
             if (dotsWrap) dotsWrap.style.display = 'none';
             if (stepCounter) stepCounter.textContent = '24fps MP4 · AI 语音';
@@ -492,42 +499,306 @@ function normalizeSentence(str) {
     return String(str || '')
         .replace(/[’‘`]/g, "'")
         .replace(/[“”]/g, '"')
+        .replace(/，/g, ',')
+        .replace(/。/g, '.')
         .replace(/\s+/g, ' ')
         .replace(/\s+([,.;?!])/g, '$1')
+        .replace(/([,])([^\s])/g, '$1 $2')
         .replace(/[.?!]+$/, '')
         .trim()
         .toLowerCase();
 }
 
+function levenshteinDist(a, b) {
+    const s = String(a || '');
+    const t = String(b || '');
+    const m = s.length;
+    const n = t.length;
+    if (m === 0) return n;
+    if (n === 0) return m;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+            const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+            dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
+    }
+    return dp[m][n];
+}
+
+function tokenizeSentence(normStr) {
+    // Separate commas as independent tokens so comma diffs are diagnosed with 100% precision
+    const spaced = String(normStr || '').replace(/,/g, ' , ').replace(/\s+/g, ' ').trim();
+    return spaced ? spaced.split(' ') : [];
+}
+
+function tokenizeDisplaySentence(rawStr) {
+    const clean = String(rawStr || '')
+        .replace(/[’‘`]/g, "'")
+        .replace(/[“”]/g, '"')
+        .replace(/，/g, ',')
+        .replace(/。/g, '.')
+        .replace(/\s+/g, ' ')
+        .replace(/\s+([,.;?!])/g, '$1')
+        .replace(/[.?!]+$/, '')
+        .trim();
+    const spaced = clean.replace(/,/g, ' , ').replace(/\s+/g, ' ').trim();
+    return spaced ? spaced.split(' ') : [];
+}
+
+function alignTokensLcs(userToks, refToks) {
+    const uLow = userToks.map(t => t.toLowerCase());
+    const rLow = refToks.map(t => t.toLowerCase());
+    const m = uLow.length;
+    const n = rLow.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = m - 1; i >= 0; i--) {
+        for (let j = n - 1; j >= 0; j--) {
+            dp[i][j] = uLow[i] === rLow[j]
+                ? 1 + dp[i + 1][j + 1]
+                : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+    }
+    const ops = [];
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+        if (uLow[i] === rLow[j]) {
+            ops.push({ type: 'eq', u: userToks[i], r: refToks[j] });
+            i++; j++;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+            ops.push({ type: 'del', u: userToks[i] });
+            i++;
+        } else {
+            ops.push({ type: 'ins', r: refToks[j] });
+            j++;
+        }
+    }
+    while (i < m) ops.push({ type: 'del', u: userToks[i++] });
+    while (j < n) ops.push({ type: 'ins', r: refToks[j++] });
+
+    // Merge adjacent del + ins into sub (replacement) pairs for crisp typo / word-choice detection
+    const merged = [];
+    for (let k = 0; k < ops.length; k++) {
+        if (ops[k].type === 'del' && k + 1 < ops.length && ops[k + 1].type === 'ins') {
+            merged.push({ type: 'sub', u: ops[k].u, r: ops[k + 1].r });
+            k++;
+        } else if (ops[k].type === 'ins' && k + 1 < ops.length && ops[k + 1].type === 'del') {
+            merged.push({ type: 'sub', u: ops[k + 1].u, r: ops[k].r });
+            k++;
+        } else {
+            merged.push(ops[k]);
+        }
+    }
+    return merged;
+}
+
+function buildSentenceDiffHtml(ops) {
+    if (!ops || !ops.length) return '';
+    const parts = [];
+    for (const op of ops) {
+        if (op.type === 'eq') {
+            const sep = op.r === ',' ? '' : ' ';
+            parts.push(`${parts.length ? sep : ''}<span>${gEscapeHtml(op.r)}</span>`);
+        } else if (op.type === 'sub') {
+            const sep = op.r === ',' ? '' : ' ';
+            parts.push(
+                `${parts.length ? sep : ''}<span class="g-diff-sub"><del>${gEscapeHtml(op.u)}</del><i class="fa-solid fa-arrow-right"></i><ins>${gEscapeHtml(op.r)}</ins></span>`
+            );
+        } else if (op.type === 'del') {
+            parts.push(`${parts.length ? ' ' : ''}<del class="g-diff-del" title="多余词">${gEscapeHtml(op.u)}</del>`);
+        } else if (op.type === 'ins') {
+            const sep = op.r === ',' ? '' : ' ';
+            parts.push(`${parts.length ? sep : ''}<ins class="g-diff-ins" title="漏掉的词/标点">${gEscapeHtml(op.r)}</ins>`);
+        }
+    }
+    return `<div class="g-diff-line"><span class="g-diff-label">逐词对比：</span>${parts.join('')}</div>`;
+}
+
+const REL_PRONOUNS = new Set(['who', 'whom', 'whose', 'which', 'that', 'where', 'when', 'what']);
+
 function gradeCombinedSentence(userRaw, question) {
     const userNorm = normalizeSentence(userRaw);
     if (!userNorm) {
-        return { isCorrect: false, diagnosis: '尚未输入合并后的句子。' };
+        return { isCorrect: false, diagnosis: '尚未输入合并后的句子。', diffHtml: '', bestRef: question.sampleAnswer || '' };
     }
 
-    const acceptedList = (question.accepted || []).map(normalizeSentence);
-    if (acceptedList.includes(userNorm)) {
-        return { isCorrect: true, diagnosis: '' };
+    const acceptedRaw = (question.accepted && question.accepted.length)
+        ? question.accepted
+        : (question.sampleAnswer ? [question.sampleAnswer] : []);
+    const acceptedNorms = acceptedRaw.map(normalizeSentence);
+    if (acceptedNorms.includes(userNorm)) {
+        return { isCorrect: true, diagnosis: '', diffHtml: '', bestRef: userRaw };
     }
 
-    // Specific helpful diagnostics
+    // Pick closest accepted answer so diagnostics compare against the student's actual intended relative pronoun/clause order
+    let bestIdx = 0;
+    let bestScore = Infinity;
+    for (let i = 0; i < acceptedNorms.length; i++) {
+        const d = levenshteinDist(userNorm, acceptedNorms[i]);
+        if (d < bestScore) {
+            bestScore = d;
+            bestIdx = i;
+        }
+    }
+    const bestRaw = acceptedRaw[bestIdx] || question.sampleAnswer || '';
+    const bestNorm = acceptedNorms[bestIdx] || normalizeSentence(bestRaw);
+
+    const userDispToks = tokenizeDisplaySentence(userRaw);
+    const refDispToks = tokenizeDisplaySentence(bestRaw);
+    const ops = alignTokensLcs(userDispToks, refDispToks);
+    const diffHtml = buildSentenceDiffHtml(ops);
+
+    const subs = ops.filter(o => o.type === 'sub');
+    const dels = ops.filter(o => o.type === 'del');
+    const ins = ops.filter(o => o.type === 'ins');
+
+    // 1. Pure Spelling / Typo Check (e.g., lyiing -> lying!) — grammar structure is 100% right!
+    if (dels.length === 0 && ins.length === 0 && subs.length > 0 && subs.length <= 2) {
+        const allTypos = subs.every(s => {
+            const u = s.u.toLowerCase();
+            const r = s.r.toLowerCase();
+            if (REL_PRONOUNS.has(u) || REL_PRONOUNS.has(r) || u === ',' || r === ',') return false;
+            const dist = levenshteinDist(u, r);
+            return dist <= 2 || (Math.max(u.length, r.length) >= 6 && dist <= 3);
+        });
+        if (allTypos) {
+            const typoDesc = subs.map(s => `把「${s.r}」拼写成了「${s.u}」`).join('，');
+            return {
+                isCorrect: false,
+                diagnosis: `你的定语从句语法结构完全正确，但检测到拼写笔误：${typoDesc}。修正拼写后即可拿满分！`,
+                diffHtml,
+                bestRef: bestRaw
+            };
+        }
+    }
+
+    // 2. Comma-Only Error (Restrictive vs Nonrestrictive / KP6)
+    const userNoComma = userNorm.replace(/,/g, '').replace(/\s+/g, ' ').trim();
+    const refNoComma = bestNorm.replace(/,/g, '').replace(/\s+/g, ' ').trim();
+    if (userNoComma === refNoComma) {
+        const userCommas = (userNorm.match(/,/g) || []).length;
+        const refCommas = (bestNorm.match(/,/g) || []).length;
+        if (userCommas < refCommas) {
+            return {
+                isCorrect: false,
+                diagnosis: '你的选词、拼写和语序都完全正确，但缺少【非限定性定语从句】所需的逗号！专有名词或特定唯一先行词后的定语从句，前后必须用逗号隔开。',
+                diffHtml,
+                bestRef: bestRaw
+            };
+        }
+        return {
+            isCorrect: false,
+            diagnosis: '你的选词和语序都正确，但多加了不必要的逗号（限定性定语从句不需要逗号隔开）！',
+            diffHtml,
+            bestRef: bestRaw
+        };
+    }
+
+    // 3. Explicit Grammar Traps: ", that", Double Subject, Redundant Object/Adverb
     if (/,\s*that\b/.test(userNorm)) {
-        return { isCorrect: false, diagnosis: '非限定性定语从句（逗号后面）绝对不能用 that，请改用 which / who / whom！' };
+        return {
+            isCorrect: false,
+            diagnosis: '触发核心禁区：非限定性定语从句（逗号后面）绝对不能用 that！请改为 which（指物/整句）或 who/whom（指人）。',
+            diffHtml,
+            bestRef: bestRaw
+        };
     }
-    if (/\b(who|which|that)\s+(he|she|it|they)\b/.test(userNorm)) {
-        return { isCorrect: false, diagnosis: '犯了“双主语”错误！关系代词 (who/which/that) 已经替代了主语，不能再保留 he/she/it/they。' };
+    const dblSubj = userNorm.match(/\b(who|which|that)\s+(he|she|it|they)\b/);
+    if (dblSubj) {
+        return {
+            isCorrect: false,
+            diagnosis: `犯了“双主语”错误：关系代词「${dblSubj[1]}」已经替代了主语，不能再保留后面的「${dblSubj[2]}」！删除「${dblSubj[2]}」即可。`,
+            diffHtml,
+            bestRef: bestRaw
+        };
     }
-    if (/\b(whom|which|that|who|where|when)\b.*\b(him|her|it|them|there|then)(?=\s*[,.;]|\s*$)/.test(userNorm)) {
-        return { isCorrect: false, diagnosis: '从句中保留了多余的重复代词/副词 (him / her / it / them / there / then)，用关系词替换后必须将其删除。' };
+    const redPron = userNorm.match(/\b(whom|which|that|who|where|when)\b.*\b(him|her|it|them|there|then)(?=\s*[,.;]|\s*$)/);
+    if (redPron) {
+        return {
+            isCorrect: false,
+            diagnosis: `从句中保留了多余的重复代词/副词「${redPron[2]}」！用关系词「${redPron[1]}」连接后，原句的「${redPron[2]}」必须彻底删除。`,
+            diffHtml,
+            bestRef: bestRaw
+        };
     }
-    const allowsOmission = acceptedList.some(a => !/\b(who|whom|whose|which|that|where|when)\b/.test(a));
+
+    // 4. Wrong Relative Pronoun Diagnosis (only the relative pronoun differs!)
+    const relSubs = subs.filter(s => REL_PRONOUNS.has(s.u.toLowerCase()) || REL_PRONOUNS.has(s.r.toLowerCase()));
+    if (relSubs.length > 0 && dels.length === 0 && ins.length === 0 && subs.length === relSubs.length) {
+        const s = relSubs[0];
+        let why = question.mindMap?.trap || question.hint || '';
+        const ul = s.u.toLowerCase();
+        const rl = s.r.toLowerCase();
+        if (ul === 'who' && (rl === 'which' || rl === 'that')) why = 'who 只能指代人，此处先行词指物，应改用 which 或 that。';
+        else if (ul === 'which' && (rl === 'who' || rl === 'whom')) why = 'which 只能指代物，此处先行词指人，应改用 who / whom。';
+        else if (ul === 'where' && (rl === 'which' || rl === 'that')) why = 'where 只能作地点状语（可还原为 there），绝不能在动词前作主语！';
+        else if (ul === 'that' && (rl === 'which' || rl === 'who' || rl === 'whom')) why = '有逗号的非限定性从句中禁用 that！';
+        else if (rl === 'whose') why = '此处表示“某人/某物的”所有格关系，必须用 whose + 名词。';
+        return {
+            isCorrect: false,
+            diagnosis: `关系词选择有误：你写了「${s.u}」，此处应改为「${s.r}」。${why}`,
+            diffHtml,
+            bestRef: bestRaw
+        };
+    }
+
+    // 5. Missing Relative Pronoun
+    const allowsOmission = acceptedNorms.some(a => !/\b(who|whom|whose|which|that|where|when)\b/.test(a));
     if (!/\b(who|whom|whose|which|that|where|when)\b/.test(userNorm) && !allowsOmission) {
-        return { isCorrect: false, diagnosis: '句中缺少引导定语从句的关系词（如 who / which / that / whose / where / when）。' };
+        return {
+            isCorrect: false,
+            diagnosis: '句中缺少引导定语从句的关系词（如 who / which / that / whose / where / when），此处不可省略！',
+            diffHtml,
+            bestRef: bestRaw
+        };
     }
+
+    // 6. Clause Placement / Word Order Error (same words, wrong order!)
+    const uWordsSorted = tokenizeSentence(userNoComma).slice().sort().join('|');
+    const rWordsSorted = tokenizeSentence(refNoComma).slice().sort().join('|');
+    if (uWordsSorted === rWordsSorted) {
+        return {
+            isCorrect: false,
+            diagnosis: '你的选词和拼写全部正确，但【定语从句位置或语序有误】！记住 KP 01 位置铁律：定语从句必须紧跟在被修饰的名词（先行词）后面。',
+            diffHtml,
+            bestRef: bestRaw
+        };
+    }
+
+    // 7. Specific Pinpointed Diff Summary (never vague generic boilerplate!)
+    const specificNotes = [];
+    if (subs.length) {
+        const typoPairs = subs.filter(s => levenshteinDist(s.u.toLowerCase(), s.r.toLowerCase()) <= 2 && !REL_PRONOUNS.has(s.r.toLowerCase()));
+        const wordPairs = subs.filter(s => !typoPairs.includes(s));
+        if (typoPairs.length) {
+            specificNotes.push(`拼写笔误：${typoPairs.map(s => `「${s.u}」→「${s.r}」`).join('、')}`);
+        }
+        if (wordPairs.length) {
+            specificNotes.push(`用词需修改：${wordPairs.map(s => `「${s.u}」→「${s.r}」`).join('、')}`);
+        }
+    }
+    const missingCommas = ins.filter(x => x.r === ',').length;
+    const missingWords = ins.filter(x => x.r !== ',').map(x => x.r);
+    const extraCommas = dels.filter(x => x.u === ',').length;
+    const extraWords = dels.filter(x => x.u !== ',').map(x => x.u);
+
+    if (missingCommas > 0) specificNotes.push(`缺少 ${missingCommas} 个逗号`);
+    if (extraCommas > 0) specificNotes.push(`多写了 ${extraCommas} 个逗号`);
+    if (missingWords.length) specificNotes.push(`漏写了「${missingWords.slice(0, 4).join(' ')}」`);
+    if (extraWords.length) specificNotes.push(`多写了「${extraWords.slice(0, 4).join(' ')}」`);
+
+    const summaryText = specificNotes.length
+        ? `检测到具体偏差：${specificNotes.join('；')}。请对照下方逐词对比检查。`
+        : '句式结构与标准合并写法存在差异，请对照下方逐词对比检查从句位置与关系词。';
 
     return {
         isCorrect: false,
-        diagnosis: `你的句式与标准合并写法不一致，请对照参考答案检查关系词选择、逗号位置或语序。`
+        diagnosis: summaryText,
+        diffHtml,
+        bestRef: bestRaw
     };
 }
 
@@ -824,7 +1095,73 @@ const GrammarModule = {
         if (btnCombine) btnCombine.innerHTML = `<i class="fa-solid fa-pen-nib"></i> 专练题型二 · 合句 (${combineCount} 题)`;
         if (btnAll) btnAll.innerHTML = `<i class="fa-solid fa-layer-group"></i> 刷全部 (${topic.questions.length} 题)`;
 
-        GrammarVideoPlayer.load(topic.videoScenes, `Quick Reminder · ${topic.title}`, null, topic.id);
+        // Build seamless pre-practice video playlist: KP Overview (with worked combine example) + All Combine-Sentence Demo Videos for this KP!
+        const combineDemoQs = (topic.questions || []).filter(
+            q => q.type === 'combine' && PRE_RENDERED_VIDEO_IDS.has(q.id)
+        );
+        const playlist = [
+            {
+                id: topic.id,
+                badge: '01 · 考点 + 丝滑合句示范',
+                title: `KP ${topic.number} 核心精讲与合句示范 · ${topic.title}`,
+                scenes: topic.videoScenes || []
+            },
+            ...combineDemoQs.map((q, idx) => ({
+                id: q.id,
+                badge: `0${idx + 2} · 合句动画 (${q.sourceTag || `例题 ${idx + 1}`})`,
+                title: `合并写句示范 · ${q.sourceTag || ''} (${(q.sentences || []).join(' + ')})`,
+                scenes: buildMistakeVideoScenes({ question: q, userAnswerText: '课前合句示范', diagnosis: q.hint || '' })
+            }))
+        ];
+        this.preVideoPlaylist = playlist;
+        this.activePreVideoIdx = 0;
+
+        const playItem = (idx) => {
+            const item = playlist[idx];
+            if (!item) return;
+            this.activePreVideoIdx = idx;
+            document.querySelectorAll('#gPreVideoPlaylist .g-vpl-btn').forEach((b, i) => {
+                b.classList.toggle('active', i === idx);
+            });
+            const hasNext = idx + 1 < playlist.length;
+            const autoNext = document.getElementById('gPreVideoAutoNext');
+            const onDone = hasNext
+                ? () => {
+                    if (!autoNext || autoNext.checked) {
+                        playItem(idx + 1);
+                    }
+                }
+                : null;
+            GrammarVideoPlayer.load(item.scenes, item.title, onDone, item.id);
+        };
+
+        const playlistWrap = document.getElementById('gPreVideoPlaylist');
+        if (playlistWrap) {
+            playlistWrap.innerHTML = `
+                <div class="g-vpl-head">
+                    <span class="g-vpl-label"><i class="fa-solid fa-film"></i> 本考点微课与合并写句动画（课前可直接观看全部合句示范）</span>
+                    ${playlist.length > 1 ? `
+                        <label class="g-vpl-auto">
+                            <input type="checkbox" id="gPreVideoAutoNext" checked>
+                            <span>播完自动续播下一个合句示范</span>
+                        </label>
+                    ` : ''}
+                </div>
+                <div class="g-vpl-tabs">
+                    ${playlist.map((it, i) => `
+                        <button type="button" class="g-vpl-btn ${i === 0 ? 'active' : ''}" data-vpl-idx="${i}">
+                            <i class="fa-solid ${i === 0 ? 'fa-graduation-cap' : 'fa-wand-magic-sparkles'}"></i>
+                            <span>${gEscapeHtml(it.badge)}</span>
+                        </button>
+                    `).join('')}
+                </div>
+            `;
+            playlistWrap.querySelectorAll('.g-vpl-btn').forEach(btn => {
+                btn.onclick = () => playItem(Number(btn.getAttribute('data-vpl-idx') || 0));
+            });
+        }
+
+        playItem(0);
     },
 
     startQuiz(questions, isRetry = false, modeLabel = '') {
@@ -856,9 +1193,10 @@ const GrammarModule = {
         const pct = Math.round((this.currentIndex / this.currentQuestions.length) * 100);
         document.getElementById('gQProgressFill').style.width = `${pct}%`;
 
+        const isMultiChoice = q.type === 'multi' && Array.isArray(q.correctAnswers) && q.correctAnswers.length > 1;
         document.getElementById('gQSourceTag').textContent = q.sourceTag || 'Packet 4';
         document.getElementById('gQTypeTag').textContent = q.type === 'multi'
-            ? '题型一 · 多项对比选择 (可多选)'
+            ? (isMultiChoice ? '题型一 · 多项选择（需全选所有正确项）' : '题型一 · 单项选择（唯一正确项）')
             : '题型二 · 定语从句合并写句';
         document.getElementById('gQPrompt').textContent = q.prompt;
 
@@ -895,13 +1233,32 @@ const GrammarModule = {
                 }
             });
 
+            // Prominent Single vs Multi-Select rule pill so students NEVER accidentally submit only 1 option on multi-select questions!
+            let modeNotice = document.getElementById('gMultiModeNotice');
+            if (!modeNotice) {
+                modeNotice = document.createElement('div');
+                modeNotice.id = 'gMultiModeNotice';
+                const optGridRef = document.getElementById('gMultiOptions');
+                if (optGridRef && optGridRef.parentNode) {
+                    optGridRef.parentNode.insertBefore(modeNotice, optGridRef);
+                }
+            }
+            if (isMultiChoice) {
+                modeNotice.className = 'g-multi-mode-notice is-multi';
+                modeNotice.innerHTML = '<i class="fa-solid fa-check-double"></i> <strong>多选题提示：</strong>本题有<strong>不止 1 个</strong>正确关系词，请勾选<strong>全部</strong>可以填入的正确选项后再提交！';
+            } else {
+                modeNotice.className = 'g-multi-mode-notice is-single';
+                modeNotice.innerHTML = '<i class="fa-regular fa-circle-dot"></i> <strong>单选题提示：</strong>本题仅有 1 个唯一正确选项。';
+            }
+
             const optGrid = document.getElementById('gMultiOptions');
             optGrid.innerHTML = '';
             q.options.forEach(opt => {
                 const pill = document.createElement('button');
                 pill.type = 'button';
                 pill.className = 'g-multi-pill';
-                pill.innerHTML = `<span class="g-check-box"></span><span>${opt}</span>`;
+                pill.setAttribute('data-opt-val', opt);
+                pill.innerHTML = `<span class="g-check-box"></span><span class="g-opt-label">${gEscapeHtml(opt)}</span>`;
                 pill.onclick = () => {
                     if (this.hasSubmittedCurrent) return;
                     if (this.selectedMulti.has(opt)) {
@@ -944,6 +1301,8 @@ const GrammarModule = {
         let isCorrect = false;
         let userAnswerText = '';
         let diagnosis = '';
+        let diffHtml = '';
+        let bestRef = '';
 
         if (q.type === 'multi') {
             if (this.selectedMulti.size === 0) {
@@ -956,24 +1315,38 @@ const GrammarModule = {
                 [...this.selectedMulti].every(x => correctSet.has(x));
             userAnswerText = [...this.selectedMulti].join(' / ');
 
-            // Highlight pills
+            // Highlight pills with explicit status tags (✓ 选对 / ! 漏选 / ✗ 误选) so students never misread colors!
             document.querySelectorAll('#gMultiOptions .g-multi-pill').forEach(pill => {
-                const label = pill.querySelector('span:last-child').textContent;
+                const label = pill.getAttribute('data-opt-val') || pill.querySelector('.g-opt-label')?.textContent || '';
                 const shouldSelect = correctSet.has(label);
                 const didSelect = this.selectedMulti.has(label);
                 pill.disabled = true;
-                if (shouldSelect && didSelect) pill.classList.add('pill-correct');
-                else if (shouldSelect && !didSelect) pill.classList.add('pill-missed');
-                else if (!shouldSelect && didSelect) pill.classList.add('pill-wrong');
+                let tagHtml = '';
+                if (shouldSelect && didSelect) {
+                    pill.classList.add('pill-correct');
+                    tagHtml = '<span class="g-opt-tag tag-ok">✓ 选对</span>';
+                } else if (shouldSelect && !didSelect) {
+                    pill.classList.add('pill-missed');
+                    tagHtml = '<span class="g-opt-tag tag-miss">! 漏选</span>';
+                } else if (!shouldSelect && didSelect) {
+                    pill.classList.add('pill-wrong');
+                    tagHtml = '<span class="g-opt-tag tag-wrong">✗ 误选</span>';
+                }
+                if (tagHtml) pill.insertAdjacentHTML('beforeend', tagHtml);
             });
 
             if (!isCorrect) {
+                const pickedRight = [...this.selectedMulti].filter(x => correctSet.has(x));
                 const missing = [...correctSet].filter(x => !this.selectedMulti.has(x));
                 const extra = [...this.selectedMulti].filter(x => !correctSet.has(x));
-                const parts = [];
-                if (extra.length) parts.push(`多选了错误项: ${extra.join(', ')}`);
-                if (missing.length) parts.push(`漏选了正确项: ${missing.join(', ')}`);
-                diagnosis = `${parts.join('；')}。${q.mindMap?.trap || ''}`;
+                if (extra.length === 0 && missing.length > 0 && pickedRight.length > 0) {
+                    diagnosis = `你选的「${pickedRight.join('、')}」本身是正确的！但本题为【多选题】，还漏选了同样可以填入的「${missing.join('、')}」（需将全部可用关系词选全才算通过）。${q.hint || ''}`;
+                } else {
+                    const parts = [];
+                    if (extra.length) parts.push(`误选了错误项「${extra.join('、')}」`);
+                    if (missing.length) parts.push(`漏选了正确项「${missing.join('、')}」`);
+                    diagnosis = `${parts.join('；')}。${q.mindMap?.trap || q.hint || ''}`;
+                }
             }
         } else {
             const input = document.getElementById('gCombineInput');
@@ -989,6 +1362,8 @@ const GrammarModule = {
             isCorrect = result.isCorrect;
             userAnswerText = rawVal;
             diagnosis = result.diagnosis;
+            diffHtml = result.diffHtml || '';
+            bestRef = result.bestRef || q.sampleAnswer || '';
         }
 
         const banner = document.getElementById('gFeedbackBanner');
@@ -1018,16 +1393,21 @@ const GrammarModule = {
             fbContent.innerHTML = `<strong>回答正确！</strong> ${q.hint ? `<span class="text-muted">${gEscapeHtml(q.hint)}</span>` : ''}`;
         } else {
             sounds.playWrong();
-            const correctDisp = q.type === 'multi' ? q.correctAnswers.join(' / ') : q.sampleAnswer;
+            const correctDisp = q.type === 'multi' ? q.correctAnswers.join(' + ') : (bestRef || q.sampleAnswer);
             this.mistakes.push({
                 question: q,
                 userAnswerText,
-                diagnosis
+                diagnosis,
+                diffHtml
             });
             document.getElementById('gQMistakeCount').textContent = this.mistakes.length;
             banner.className = 'feedback-card wrong';
             banner.style.display = 'flex';
-            fbContent.innerHTML = `<div><strong>需注意：</strong>${gEscapeHtml(diagnosis)}</div><div style="margin-top:4px;"><strong>参考答案：</strong><code>${gEscapeHtml(correctDisp)}</code></div>`;
+            fbContent.innerHTML = `
+                <div><strong>精准诊断：</strong>${gEscapeHtml(diagnosis)}</div>
+                ${diffHtml}
+                <div style="margin-top:6px;"><strong>完整参考答案：</strong><code>${gEscapeHtml(correctDisp)}</code></div>
+            `;
         }
     },
 
@@ -1101,6 +1481,7 @@ const GrammarModule = {
                         <div class="g-ans-val">${gEscapeHtml(correctDisplay)}</div>
                     </div>
                 </div>
+                ${m.diagnosis ? `<div class="g-mistake-diag-box"><strong><i class="fa-solid fa-stethoscope"></i> 针对本次作答的精准诊断：</strong>${gEscapeHtml(m.diagnosis)}${m.diffHtml || ''}</div>` : ''}
 
                 <!-- Mind Map Tree Diagram -->
                 <div class="mindmap-box">

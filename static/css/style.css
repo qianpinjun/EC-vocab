@@ -4386,3 +4386,196 @@ html.ec-auth-checking #ecBootSplash {
 @keyframes ecBootSpin {
     to { transform: rotate(360deg); }
 }
+
+
+/* ============================================================================
+   Grammar Smart Diagnostics, Inline Word Diff, Multi-Select Clarity & Pre-Practice Playlist
+   ============================================================================ */
+
+.g-multi-mode-notice {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.42rem 0.78rem;
+    margin-bottom: 0.75rem;
+    border-radius: 8px;
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.g-multi-mode-notice.is-multi {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+}
+
+.g-multi-mode-notice.is-single {
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+}
+
+.g-opt-tag {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 0.4rem;
+    padding: 0.08rem 0.42rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.g-opt-tag.tag-ok {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.g-opt-tag.tag-miss {
+    background: #fef3c7;
+    color: #b45309;
+    border: 1px solid #f59e0b;
+}
+
+.g-opt-tag.tag-wrong {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.g-diff-line {
+    margin-top: 0.55rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px dashed rgba(185, 28, 28, 0.25);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88rem;
+    line-height: 1.75;
+    color: #1e293b;
+    word-break: break-word;
+}
+
+.g-diff-label {
+    font-family: inherit;
+    font-weight: 700;
+    color: #475569;
+    margin-right: 0.35rem;
+}
+
+.g-diff-sub {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 6px;
+    background: #fff7ed;
+    border: 1px solid #fdba74;
+    margin: 0 0.1rem;
+}
+
+.g-diff-sub del,
+.g-diff-del {
+    color: #b91c1c;
+    background: #fee2e2;
+    padding: 0.02rem 0.28rem;
+    border-radius: 4px;
+    text-decoration: line-through;
+    font-weight: 600;
+}
+
+.g-diff-sub ins,
+.g-diff-ins {
+    color: #065f46;
+    background: #d1fae5;
+    padding: 0.02rem 0.28rem;
+    border-radius: 4px;
+    text-decoration: none;
+    font-weight: 700;
+}
+
+.g-diff-sub i {
+    font-size: 0.72rem;
+    color: #9a3412;
+}
+
+.g-mistake-diag-box {
+    margin-top: 0.8rem;
+    padding: 0.75rem 0.95rem;
+    border-radius: 10px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #78350f;
+    font-size: 0.88rem;
+    line-height: 1.6;
+}
+
+/* Pre-Practice Video + Combine-Sentence Playlist Bar */
+.g-vpl-bar {
+    background: var(--bg-surface, #ffffff);
+    border: 1px solid var(--border-color, #e6e2d8);
+    border-radius: var(--radius-md, 10px);
+    padding: 0.85rem 1rem;
+    margin-bottom: 0.9rem;
+}
+
+.g-vpl-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.65rem;
+}
+
+.g-vpl-label {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.g-vpl-label i {
+    color: var(--accent-primary, #1f4b3c);
+    margin-right: 0.3rem;
+}
+
+.g-vpl-auto {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+}
+
+.g-vpl-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.g-vpl-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.42rem 0.78rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color, #dcd6c8);
+    background: var(--bg-subtle, #faf9f6);
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.g-vpl-btn:hover {
+    border-color: var(--accent-primary, #1f4b3c);
+    color: var(--accent-primary, #1f4b3c);
+}
+
+.g-vpl-btn.active {
+    background: var(--accent-primary, #1f4b3c);
+    border-color: var(--accent-primary, #1f4b3c);
+    color: #ffffff;
+}
