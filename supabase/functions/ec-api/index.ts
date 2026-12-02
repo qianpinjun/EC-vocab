@@ -23,6 +23,10 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ADMIN_USERNAME = (Deno.env.get('ADMIN_USERNAME') ?? 'admin').trim().toLowerCase();
 const ADMIN_PASSWORD = Deno.env.get('ADMIN_PASSWORD') ?? '';
+const ADMIN_EXTRA_PASSWORDS = (Deno.env.get('ADMIN_EXTRA_PASSWORDS') ?? '')
+  .split(/[\r\n,]+/)
+  .map((s) => s.trim())
+  .filter(Boolean);
 const SESSION_SECRET = Deno.env.get('SESSION_HMAC_SECRET') ?? '';
 const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? '*';
 
@@ -906,10 +910,17 @@ Deno.serve(async (req: Request) => {
 
       // Server-side Admin Authentication (zero secrets in browser!)
       if (key === ADMIN_USERNAME) {
-        if (!ADMIN_PASSWORD) {
+        const validAdminPasswords = [ADMIN_PASSWORD, ...ADMIN_EXTRA_PASSWORDS].filter(Boolean);
+        if (validAdminPasswords.length === 0) {
           return jsonResp(req, { success: false, error: '服务端未配置 ADMIN_PASSWORD 密钥' }, 503);
         }
-        const ok = timingSafeEqual(enc.encode(String(password)), enc.encode(ADMIN_PASSWORD));
+        const pwBytes = enc.encode(String(password));
+        let ok = false;
+        for (const candidate of validAdminPasswords) {
+          if (timingSafeEqual(pwBytes, enc.encode(candidate))) {
+            ok = true;
+          }
+        }
         if (!ok) {
           await recordLoginLog(ADMIN_USERNAME, 'failed', req, false);
           return jsonResp(req, { success: false, error: '管理员密码错误' }, 401);

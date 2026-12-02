@@ -4,6 +4,7 @@ ec_project.zip
 ec_server_release.zip
 data/.secret_key
 data/.admin_password
+data/.admin_extra_passwords
 data/.teacher_password
 data/*.db-wal
 data/*.db-shm
