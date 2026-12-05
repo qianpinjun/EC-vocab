@@ -628,6 +628,83 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         self.assertEqual(c_t1.delete(f'/api/teacher/announcements/{ann_id}').status_code, 200)
         self.assertEqual(self.client_a.get('/api/student/announcements').get_json()['announcements'], [])
 
+    # ------------------------------------------------------------------
+    # Secret Vacation Homework Platform (Strictly Admin-Only)
+    # ------------------------------------------------------------------
+    def test_13_secret_vacation_hw_admin_only(self):
+        # 1. Unauthenticated caller -> 401
+        unauth = self.app.test_client()
+        self.assertEqual(unauth.get('/api/admin/vacation_hw').status_code, 401)
+        self.assertEqual(unauth.post('/api/admin/vacation_hw', json={'class_id': 1}).status_code, 401)
+
+        # 2. Student -> 403 + Neon Shield
+        self.assertEqual(self._register(self.client_a, 'vac_student', 'VacPass1!', 'vac@school.edu').status_code, 200)
+        r_stu_get = self.client_a.get('/api/admin/vacation_hw')
+        self.assertEqual(r_stu_get.status_code, 403)
+        self.assertTrue(r_stu_get.get_json().get('neon_easter_egg'))
+        r_stu_post = self.client_a.post('/api/admin/vacation_hw', json={'class_id': 1, 'vocab_hw': 'hack'})
+        self.assertEqual(r_stu_post.status_code, 403)
+        self.assertTrue(r_stu_post.get_json().get('neon_easter_egg'))
+
+        # 3. Teacher -> 403 + Neon Shield (teachers must NOT see secret vacation HW yet)
+        c_t1 = self.app.test_client()
+        self.assertEqual(self._login(c_t1, 'teacher1', os.environ['TEACHER_DEFAULT_PASSWORD']).status_code, 200)
+        r_t_get = c_t1.get('/api/admin/vacation_hw')
+        self.assertEqual(r_t_get.status_code, 403)
+        self.assertTrue(r_t_get.get_json().get('neon_easter_egg'))
+        r_t_post = c_t1.post('/api/admin/vacation_hw', json={'class_id': 1, 'vocab_hw': 'teacher_hack'})
+        self.assertEqual(r_t_post.status_code, 403)
+        self.assertTrue(r_t_post.get_json().get('neon_easter_egg'))
+
+        # 4. Admin -> 200 with all 5 default classes blank by default
+        self.assertEqual(self._login(self.client_admin, 'admin', os.environ['ADMIN_PASSWORD']).status_code, 200)
+        r_adm = self.client_admin.get('/api/admin/vacation_hw')
+        self.assertEqual(r_adm.status_code, 200)
+        data = r_adm.get_json()
+        self.assertEqual(data['visibility'], 'admin_secret')
+        self.assertGreaterEqual(len(data['items']), 5)
+        self.assertTrue(all(not it['has_content'] for it in data['items']))
+        c1_id = data['items'][0]['class_id']
+
+        # 5. Admin saves draft for Class 1 only -> Class 1 has_content=True, Class 2 stays blank
+        r_save = self.client_admin.post('/api/admin/vacation_hw', json={
+            'class_id': c1_id,
+            'term_title': '2026 寒假英语作业',
+            'due_date': '开学首日',
+            'vocab_hw': '完成 Packet 4 全部词汇',
+            'checklist': ['词汇通关', '合句复盘'],
+        })
+        self.assertEqual(r_save.status_code, 200)
+        items_after = r_save.get_json()['items']
+        c1_item = next(i for i in items_after if i['class_id'] == c1_id)
+        c2_item = next(i for i in items_after if i['class_id'] != c1_id)
+        self.assertTrue(c1_item['has_content'])
+        self.assertEqual(c1_item['checklist'], ['词汇通关', '合句复盘'])
+        self.assertFalse(c2_item['has_content'])
+
+        # 6. Admin applies draft to all classes, then clears Class 1 back to blank
+        r_all = self.client_admin.post('/api/admin/vacation_hw', json={
+            'apply_all': True,
+            'term_title': '全年级假期模板',
+            'vocab_hw': '每日 20 词',
+        })
+        self.assertEqual(r_all.status_code, 200)
+        self.assertTrue(all(it['has_content'] for it in r_all.get_json()['items']))
+
+        r_clr = self.client_admin.post('/api/admin/vacation_hw', json={
+            'class_id': c1_id,
+            'term_title': '',
+            'due_date': '',
+            'vocab_hw': '',
+            'grammar_hw': '',
+            'reading_hw': '',
+            'extra_notes': '',
+            'checklist': [],
+        })
+        self.assertEqual(r_clr.status_code, 200)
+        c1_cleared = next(i for i in r_clr.get_json()['items'] if i['class_id'] == c1_id)
+        self.assertFalse(c1_cleared['has_content'])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
