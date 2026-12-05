@@ -221,6 +221,7 @@ class WordModel:
         with db_cursor(commit=False) as cur:
             cur.execute("""
                 SELECT id, list_id, word, meaning, phonetic, example_en, example_cn,
+                       COALESCE(synonyms, '') AS synonyms, COALESCE(antonyms, '') AS antonyms,
                        wrong_count, correct_count, mastered, created_at
                 FROM words
                 WHERE list_id = ? AND user_id = ?
@@ -229,7 +230,7 @@ class WordModel:
             return [dict(r) for r in cur.fetchall()]
 
     @staticmethod
-    def add_word(user_id, list_id, word, meaning, phonetic='', example_en='', example_cn=''):
+    def add_word(user_id, list_id, word, meaning, phonetic='', example_en='', example_cn='', synonyms='', antonyms=''):
         word = word.strip()
         meaning = meaning.strip()
         if not word or not meaning:
@@ -237,9 +238,13 @@ class WordModel:
         with db_cursor() as cur:
             WordModel._verify_list_owner(cur, user_id, list_id)
             cur.execute("""
-                INSERT INTO words (list_id, user_id, word, meaning, phonetic, example_en, example_cn)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, (list_id, user_id, word, meaning, phonetic.strip(), example_en.strip(), example_cn.strip()))
+                INSERT INTO words (list_id, user_id, word, meaning, phonetic, example_en, example_cn, synonyms, antonyms)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                list_id, user_id, word, meaning,
+                (phonetic or '').strip(), (example_en or '').strip(), (example_cn or '').strip(),
+                (synonyms or '').strip()[:300], (antonyms or '').strip()[:300],
+            ))
             return cur.lastrowid
 
     @staticmethod
@@ -252,13 +257,15 @@ class WordModel:
                 m = item.get('meaning', '').strip()
                 if not w or not m:
                     continue
-                p = item.get('phonetic', '').strip()
-                een = item.get('example_en', '').strip()
-                ecn = item.get('example_cn', '').strip()
+                p = (item.get('phonetic') or '').strip()
+                een = (item.get('example_en') or '').strip()
+                ecn = (item.get('example_cn') or '').strip()
+                syn = (item.get('synonyms') or '').strip()[:300]
+                ant = (item.get('antonyms') or '').strip()[:300]
                 cur.execute("""
-                    INSERT INTO words (list_id, user_id, word, meaning, phonetic, example_en, example_cn)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, (list_id, user_id, w, m, p, een, ecn))
+                    INSERT INTO words (list_id, user_id, word, meaning, phonetic, example_en, example_cn, synonyms, antonyms)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (list_id, user_id, w, m, p, een, ecn, syn, ant))
                 added += 1
         return added
 
@@ -276,7 +283,8 @@ class WordModel:
         placeholders = ','.join(['?'] * len(clean_ids))
         with db_cursor(commit=False) as cur:
             cur.execute(f"""
-                SELECT id, list_id, word, meaning, phonetic, example_en, example_cn
+                SELECT id, list_id, word, meaning, phonetic, example_en, example_cn,
+                       COALESCE(synonyms, '') AS synonyms, COALESCE(antonyms, '') AS antonyms
                 FROM words
                 WHERE user_id = ? AND id IN ({placeholders})
             """, [user_id] + clean_ids)

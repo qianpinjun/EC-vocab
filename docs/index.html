@@ -304,6 +304,16 @@
                                 <label>例句中文译文 (选填)</label>
                                 <input type="text" id="inputExampleCn" class="form-input" placeholder="她对昔日朋友的奸诈欺骗行为感到震惊。">
                             </div>
+                            <div class="field-row">
+                                <div class="field-col">
+                                    <label>同义词 Syn (选填)</label>
+                                    <input type="text" id="inputSynonyms" class="form-input" placeholder="例如: deceit, dishonesty（逗号分隔）">
+                                </div>
+                                <div class="field-col">
+                                    <label>反义词 Ant (选填)</label>
+                                    <input type="text" id="inputAntonyms" class="form-input" placeholder="例如: honesty, candor（逗号分隔）">
+                                </div>
+                            </div>
                             <button type="submit" class="btn btn-primary btn-block">
                                 添加到当前单元
                             </button>
@@ -315,7 +325,7 @@
                         <div class="card-head">
                             <h3><i class="fa-solid fa-file-arrow-up"></i> 批量文本导入</h3>
                         </div>
-                        <p class="field-tip">每行一条，格式支持：<code>单词 中文释义</code> 或 <code>单词 - 释义</code>。</p>
+                        <p class="field-tip">每行一条，支持 <code>单词 中文释义</code>、<code>单词 - 释义</code> 或 <code>单词 | 释义 | 同义词 | 反义词</code>。</p>
                         <textarea id="batchTextarea" class="form-textarea" rows="6" placeholder="例如：
 adequate 充足的，足够的
 ajar （门窗）微开的
@@ -1474,9 +1484,9 @@ dialogue 对话，对白"></textarea>
     <script defer src="./js/cloud_config.js?v=20261122b"></script>
     <script defer src="./js/question_bank.js?v=20261129a"></script>
     <script defer src="./js/story_ai.js?v=20261129a"></script>
-    <script defer src="./js/api.js?v=20261204a"></script>
-    <script defer src="./js/vocab.js?v=20261129a"></script>
-    <script defer src="./js/quiz.js?v=20261129a"></script>
+    <script defer src="./js/api.js?v=20261205a"></script>
+    <script defer src="./js/vocab.js?v=20261205a"></script>
+    <script defer src="./js/quiz.js?v=20261205a"></script>
     <script defer src="./js/grammar_data.js?v=20261127a"></script>
     <script defer src="./js/grammar.js?v=20261202b"></script>
     <script defer src="./js/leaderboard.js?v=20261201a"></script>

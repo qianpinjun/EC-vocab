@@ -127,8 +127,8 @@ def make_cloze_sentence(word, meaning, example_en, example_cn):
 
     return cloze_en, cloze_cn, example_cn
 
-def _build_custom_variants(w_str, m_str, ex_en, ex_cn):
-    """Build up to 4 varied question prompts for custom user-added words not in the 137-word bank."""
+def _build_custom_variants(w_str, m_str, ex_en, ex_cn, synonyms='', antonyms=''):
+    """Build up to 4 varied question prompts for custom user-added words not in the curated bank."""
     variants = []
     if ex_en:
         cloze_en, cloze_cn, full_cn = make_cloze_sentence(w_str, m_str, ex_en, ex_cn)
@@ -139,6 +139,23 @@ def _build_custom_variants(w_str, m_str, ex_en, ex_cn):
                 cloze_cn or "语境提示：根据英文语境选择最符合的单词",
                 full_cn or f"语境译文：与“{m_str}”相关的应用情景",
             ))
+
+    syn_clean = (synonyms or '').strip()
+    ant_clean = (antonyms or '').strip()
+    if syn_clean:
+        variants.append((
+            "近义词精准辨析",
+            f'Which word is closest in meaning to "{syn_clean}" and fits [ ______ ] in formal writing?',
+            f'近义词提示：请选出与 "{syn_clean}" 意思最相近的单词。',
+            f'近义词对照：{w_str}（{m_str}）≈ {syn_clean}。',
+        ))
+    if ant_clean:
+        variants.append((
+            "反义词对比辨析",
+            f'Unlike "{ant_clean}", the word [ ______ ] expresses the opposite meaning.',
+            f'反义词提示：请选出与 "{ant_clean}" 意思相反的单词。',
+            f'反义词对照：{w_str}（{m_str}）↔ {ant_clean}。',
+        ))
 
     # Add 3-4 varied template angles so custom words also never feel identical
     custom_templates = [
@@ -177,14 +194,16 @@ def _build_custom_variants(w_str, m_str, ex_en, ex_cn):
 
 def generate_contextual_question(target_word, candidate_pool, all_user_words, user_key="default"):
     """
-    target_word: dict {id, word, meaning, example_en, example_cn}
+    target_word: dict {id, word, meaning, example_en, example_cn, synonyms, antonyms}
     candidate_pool: list of words from the current list
     all_user_words: full list of user's words for distractors
     """
     w_str = target_word['word'].strip()
     m_str = target_word['meaning'].strip()
-    ex_en = target_word.get('example_en', '').strip()
-    ex_cn = target_word.get('example_cn', '').strip()
+    ex_en = (target_word.get('example_en') or '').strip()
+    ex_cn = (target_word.get('example_cn') or '').strip()
+    syn_str = (target_word.get('synonyms') or '').strip()
+    ant_str = (target_word.get('antonyms') or '').strip()
     w_lower = w_str.lower()
 
     # Step 1: Select an unseen variant from the word's 4-question deck
@@ -194,7 +213,7 @@ def generate_contextual_question(target_word, candidate_pool, all_user_words, us
         raw_cat, scenario_en, scenario_cn_cloze, scenario_cn_full = bank_variants[v_idx]
         category = f"{raw_cat} · 题型 {v_idx + 1}/{len(bank_variants)}"
     else:
-        custom_variants = _build_custom_variants(w_str, m_str, ex_en, ex_cn)
+        custom_variants = _build_custom_variants(w_str, m_str, ex_en, ex_cn, syn_str, ant_str)
         v_idx = _pop_next_variant_index(w_lower, len(custom_variants), user_key=user_key)
         raw_cat, scenario_en, scenario_cn_cloze, scenario_cn_full = custom_variants[v_idx]
         category = f"{raw_cat} · 题型 {v_idx + 1}/{len(custom_variants)}"
@@ -266,6 +285,8 @@ def generate_contextual_question(target_word, candidate_pool, all_user_words, us
         'word_id': target_word.get('id'),
         'target_word': w_str,
         'correct_meaning': m_str,
+        'synonyms': syn_str,
+        'antonyms': ant_str,
         'correct_label': correct_label,
         'category': category,
         'scenario_en': scenario_en,

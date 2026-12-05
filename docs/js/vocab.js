@@ -213,10 +213,12 @@ const VocabModule = {
             filtered = this.words.filter(w => {
                 const sa = window.VOCAB_SYN_ANT && window.VOCAB_SYN_ANT[String(w.word || '').toLowerCase()];
                 const saText = sa ? `${sa.en_def || ''} ${(sa.synonyms || []).join(' ')} ${(sa.antonyms || []).join(' ')}`.toLowerCase() : '';
+                const customSa = `${w.synonyms || ''} ${w.antonyms || ''}`.toLowerCase();
                 return (
                     w.word.toLowerCase().includes(filterQuery) ||
                     w.meaning.toLowerCase().includes(filterQuery) ||
-                    saText.includes(filterQuery)
+                    saText.includes(filterQuery) ||
+                    customSa.includes(filterQuery)
                 );
             });
         }
@@ -230,14 +232,37 @@ const VocabModule = {
         if (emptyState) emptyState.style.display = 'none';
         if (table) table.style.display = 'table';
 
+        const splitSynAnt = (raw) => String(raw || '')
+            .split(/[,，;；、\n]+/)
+            .map(s => s.trim())
+            .filter(Boolean);
+
+        const mergeUnique = (a, b) => {
+            const seen = new Set();
+            const out = [];
+            [...a, ...b].forEach(val => {
+                const key = val.split('/')[0].trim().toLowerCase();
+                if (key && !seen.has(key)) {
+                    seen.add(key);
+                    out.push(val);
+                }
+            });
+            return out;
+        };
+
         filtered.forEach((item, idx) => {
             const sa = window.VOCAB_SYN_ANT && window.VOCAB_SYN_ANT[String(item.word || '').toLowerCase()];
+            const customSyns = splitSynAnt(item.synonyms);
+            const customAnts = splitSynAnt(item.antonyms);
+            const allSyns = mergeUnique(customSyns, sa ? (sa.synonyms || []) : []);
+            const allAnts = mergeUnique(customAnts, sa ? (sa.antonyms || []) : []);
+
             let synAntHtml = '';
-            if (sa) {
-                const enDefHtml = sa.en_def ? `<div class="vocab-en-def">${escapeHtml(sa.en_def)}</div>` : '';
-                const synChips = (sa.synonyms || []).map(s => `<span class="vocab-syn-tag"><b>Syn</b> ${escapeHtml(s)}</span>`).join('');
-                const antChips = (sa.antonyms || []).map(a => `<span class="vocab-ant-tag"><b>Ant</b> ${escapeHtml(a)}</span>`).join('');
-                synAntHtml = `${enDefHtml}<div class="vocab-synant-row">${synChips}${antChips}</div>`;
+            if ((sa && sa.en_def) || allSyns.length || allAnts.length) {
+                const enDefHtml = (sa && sa.en_def) ? `<div class="vocab-en-def">${escapeHtml(sa.en_def)}</div>` : '';
+                const synChips = allSyns.map(s => `<span class="vocab-syn-tag"><b>Syn</b> ${escapeHtml(s)}</span>`).join('');
+                const antChips = allAnts.map(a => `<span class="vocab-ant-tag"><b>Ant</b> ${escapeHtml(a)}</span>`).join('');
+                synAntHtml = `${enDefHtml}${(synChips || antChips) ? `<div class="vocab-synant-row">${synChips}${antChips}</div>` : ''}`;
             }
 
             const tr = document.createElement('tr');
@@ -292,6 +317,8 @@ const VocabModule = {
         const phoneticInput = document.getElementById('inputPhonetic');
         const exEnInput = document.getElementById('inputExampleEn');
         const exCnInput = document.getElementById('inputExampleCn');
+        const synInput = document.getElementById('inputSynonyms');
+        const antInput = document.getElementById('inputAntonyms');
 
         const word = wordInput.value.trim();
         const meaning = meaningInput.value.trim();
@@ -306,7 +333,9 @@ const VocabModule = {
                 meaning,
                 phonetic: phoneticInput.value.trim(),
                 example_en: exEnInput.value.trim(),
-                example_cn: exCnInput.value.trim()
+                example_cn: exCnInput.value.trim(),
+                synonyms: synInput ? synInput.value.trim() : '',
+                antonyms: antInput ? antInput.value.trim() : ''
             });
 
             showToast(`已录入: ${word}`, 'success');
@@ -315,6 +344,8 @@ const VocabModule = {
             phoneticInput.value = '';
             exEnInput.value = '';
             exCnInput.value = '';
+            if (synInput) synInput.value = '';
+            if (antInput) antInput.value = '';
             wordInput.focus();
 
             await this.loadWords();

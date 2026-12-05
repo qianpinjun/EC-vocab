@@ -572,7 +572,7 @@ function popNextVariantIndex(wordLower, totalVariants = 4) {
     return idx;
 }
 
-function buildCustomQuestionVariants(wStr, mStr, exEn, exCn) {
+function buildCustomQuestionVariants(wStr, mStr, exEn, exCn, synonyms = '', antonyms = '') {
     const variants = [];
     if (exEn) {
         const { clozeEn, clozeCn, fullCn } = makeClozeSentence(wStr, mStr, exEn, exCn);
@@ -584,6 +584,24 @@ function buildCustomQuestionVariants(wStr, mStr, exEn, exCn) {
                 fullCn || `语境译文：与“${mStr}”相关的应用情景`
             ]);
         }
+    }
+    const synClean = String(synonyms || '').trim();
+    const antClean = String(antonyms || '').trim();
+    if (synClean) {
+        variants.push([
+            '近义词精准辨析',
+            `Which word is closest in meaning to "${synClean}" and fits [ ______ ] in formal writing?`,
+            `近义词提示：请选出与 "${synClean}" 意思最相近的单词。`,
+            `近义词对照：${wStr}（${mStr}）≈ ${synClean}。`
+        ]);
+    }
+    if (antClean) {
+        variants.push([
+            '反义词对比辨析',
+            `Unlike "${antClean}", the word [ ______ ] expresses the opposite meaning.`,
+            `反义词提示：请选出与 "${antClean}" 意思相反的单词。`,
+            `反义词对照：${wStr}（${mStr}）↔ ${antClean}。`
+        ]);
     }
     const fallbacks = [
         [
@@ -625,6 +643,8 @@ function generateContextualQuestion(targetWord, candidatePool, allUserWords) {
     const mStr = (targetWord.meaning || '').trim();
     const exEn = (targetWord.example_en || '').trim();
     const exCn = (targetWord.example_cn || '').trim();
+    const synStr = (targetWord.synonyms || '').trim();
+    const antStr = (targetWord.antonyms || '').trim();
     const wLower = wStr.toLowerCase();
 
     let category = '综合情境';
@@ -642,7 +662,7 @@ function generateContextualQuestion(targetWord, candidatePool, allUserWords) {
         scenarioCnCloze = cnCloze;
         scenarioCnFull = cnFull;
     } else {
-        const customVariants = buildCustomQuestionVariants(wStr, mStr, exEn, exCn);
+        const customVariants = buildCustomQuestionVariants(wStr, mStr, exEn, exCn, synStr, antStr);
         const vIdx = popNextVariantIndex(wLower, customVariants.length);
         const [rawCat, en, cnCloze, cnFull] = customVariants[vIdx];
         category = `${rawCat} · 题型 ${vIdx + 1}/${customVariants.length}`;
@@ -701,6 +721,8 @@ function generateContextualQuestion(targetWord, candidatePool, allUserWords) {
         word_id: targetWord.id ?? null,
         target_word: wStr,
         correct_meaning: mStr,
+        synonyms: synStr,
+        antonyms: antStr,
         correct_label: correctLabel,
         category,
         scenario_en: scenarioEn,
@@ -1103,6 +1125,8 @@ const API = {
                 phonetic: (data.phonetic || '').trim(),
                 example_en: (data.example_en || '').trim(),
                 example_cn: (data.example_cn || '').trim(),
+                synonyms: (data.synonyms || '').trim().slice(0, 300),
+                antonyms: (data.antonyms || '').trim().slice(0, 300),
                 wrong_count: 0,
                 correct_count: 0,
                 mastered: 0,
@@ -1118,10 +1142,14 @@ const API = {
                 if (!line) continue;
                 let w = '';
                 let m = '';
+                let syn = '';
+                let ant = '';
                 if (line.includes('|')) {
                     const p = line.split('|').map(s => s.trim());
                     w = p[0] || '';
                     m = p[1] || '';
+                    syn = p[2] || '';
+                    ant = p[3] || '';
                 } else if (line.includes('\t')) {
                     const p = line.split('\t').map(s => s.trim());
                     w = p[0] || '';
@@ -1139,7 +1167,7 @@ const API = {
                         }
                     }
                 }
-                if (w && m) parsed.push({ word: w, meaning: m });
+                if (w && m) parsed.push({ word: w, meaning: m, synonyms: syn, antonyms: ant });
             }
             if (!parsed.length) throw new Error('未解析到有效的单词内容，请检查格式');
             const store = loadUserStore();
@@ -1153,6 +1181,8 @@ const API = {
                     phonetic: '',
                     example_en: '',
                     example_cn: '',
+                    synonyms: (item.synonyms || '').trim().slice(0, 300),
+                    antonyms: (item.antonyms || '').trim().slice(0, 300),
                     wrong_count: 0,
                     correct_count: 0,
                     mastered: 0,
@@ -1234,7 +1264,9 @@ const API = {
                         word: item.word.trim(),
                         meaning: item.meaning.trim(),
                         example_en: dbW ? dbW.example_en : '',
-                        example_cn: dbW ? dbW.example_cn : ''
+                        example_cn: dbW ? dbW.example_cn : '',
+                        synonyms: dbW ? (dbW.synonyms || '') : '',
+                        antonyms: dbW ? (dbW.antonyms || '') : ''
                     });
                 }
             }

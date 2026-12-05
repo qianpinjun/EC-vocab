@@ -114,6 +114,8 @@ def init_db():
                 phonetic TEXT DEFAULT '',
                 example_en TEXT DEFAULT '',
                 example_cn TEXT DEFAULT '',
+                synonyms TEXT DEFAULT '',
+                antonyms TEXT DEFAULT '',
                 wrong_count INTEGER DEFAULT 0,
                 correct_count INTEGER DEFAULT 0,
                 mastered INTEGER DEFAULT 0,
@@ -122,6 +124,15 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
             )
         """)
+
+        for col_sql in (
+            "ALTER TABLE words ADD COLUMN synonyms TEXT DEFAULT ''",
+            "ALTER TABLE words ADD COLUMN antonyms TEXT DEFAULT ''",
+        ):
+            try:
+                cur.execute(col_sql)
+            except sqlite3.OperationalError:
+                pass
 
         # Per-user cumulative study statistics (powers the online school ranking system)
         cur.execute("""

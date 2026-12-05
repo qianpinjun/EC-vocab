@@ -384,10 +384,12 @@ def api_add_word(list_id):
     phonetic = data.get('phonetic', '').strip()
     example_en = data.get('example_en', '').strip()
     example_cn = data.get('example_cn', '').strip()
+    synonyms = data.get('synonyms', '').strip()
+    antonyms = data.get('antonyms', '').strip()
 
     try:
         word_id = WordModel.add_word(
-            session['user_id'], list_id, word, meaning, phonetic, example_en, example_cn
+            session['user_id'], list_id, word, meaning, phonetic, example_en, example_cn, synonyms, antonyms
         )
         return jsonify({'success': True, 'word_id': word_id, 'message': '单词添加成功'})
     except ValueError as e:
@@ -408,10 +410,16 @@ def api_batch_add_words(list_id):
             continue
         w = ''
         m = ''
+        syn = ''
+        ant = ''
         if '|' in line:
             parts = [p.strip() for p in line.split('|')]
             if len(parts) >= 2:
                 w, m = parts[0], parts[1]
+                if len(parts) >= 3:
+                    syn = parts[2]
+                if len(parts) >= 4:
+                    ant = parts[3]
         elif '\t' in line:
             parts = [p.strip() for p in line.split('\t', 1)]
             if len(parts) >= 2:
@@ -425,7 +433,7 @@ def api_batch_add_words(list_id):
                 if len(space_parts) == 2:
                     w, m = space_parts[0].strip(), space_parts[1].strip()
         if w and m:
-            parsed_items.append({'word': w, 'meaning': m})
+            parsed_items.append({'word': w, 'meaning': m, 'synonyms': syn, 'antonyms': ant})
 
     raw_items = data.get('items')
     if isinstance(raw_items, list):
@@ -565,6 +573,8 @@ def api_next_round():
             db_w = db_words_map[wid]
             item.setdefault('example_en', db_w.get('example_en', ''))
             item.setdefault('example_cn', db_w.get('example_cn', ''))
+            item.setdefault('synonyms', db_w.get('synonyms', ''))
+            item.setdefault('antonyms', db_w.get('antonyms', ''))
 
     mistakes_count = len(deduped_errors)
     needed_extra_count = mistakes_count * 2

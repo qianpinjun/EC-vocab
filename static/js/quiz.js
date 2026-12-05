@@ -236,10 +236,14 @@ const QuizModule = {
         const banner = document.getElementById('feedbackBanner');
         const feedbackContent = document.getElementById('feedbackContent');
         const sa = window.VOCAB_SYN_ANT && window.VOCAB_SYN_ANT[String(question.target_word || '').toLowerCase()];
+        const customSyn = String(question.synonyms || '').trim();
+        const customAnt = String(question.antonyms || '').trim();
+        const bankSyn = sa ? (sa.synonyms || []).map(s => s.split('/')[0].trim()).join(', ') : '';
+        const bankAnt = sa ? (sa.antonyms || []).map(a => a.split('/')[0].trim()).join(', ') : '';
+        const synTxt = customSyn || bankSyn;
+        const antTxt = customAnt || bankAnt;
         let saNote = '';
-        if (sa) {
-            const synTxt = (sa.synonyms || []).map(s => s.split('/')[0].trim()).join(', ');
-            const antTxt = (sa.antonyms || []).map(a => a.split('/')[0].trim()).join(', ');
+        if (synTxt || antTxt) {
             saNote = `<div class="quiz-synant-note">${synTxt ? `<span><strong>Syn:</strong> ${escapeHtml(synTxt)}</span>` : ''}${antTxt ? `<span><strong>Ant:</strong> ${escapeHtml(antTxt)}</span>` : ''}</div>`;
         }
 
