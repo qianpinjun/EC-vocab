@@ -489,7 +489,7 @@ const VocabModule = {
         const themeSel = document.getElementById('studioThemeSelect');
         if (!modal) return;
         this.pickStudioWords(5);
-        this.renderStudioCurated(themeSel ? themeSel.value : 'journalism');
+        this.renderStudioCurated(themeSel ? themeSel.value : 'alien_cafeteria');
         modal.style.display = 'flex';
     },
 
@@ -501,11 +501,11 @@ const VocabModule = {
         const boxEl = document.getElementById('studioStoryContent');
         const themeSel = document.getElementById('studioThemeSelect');
 
-        if (titleEl) titleEl.textContent = story.title || '语境写实短篇';
+        if (titleEl) titleEl.textContent = story.title || '离奇脑洞记忆短篇';
         if (themeSel && story.theme_id) themeSel.value = story.theme_id;
         if (badgeEl) {
-            badgeEl.textContent = story.engine_label || '语法精校故事引擎 · 即时生成';
-            badgeEl.classList.toggle('is-ai', story.engine === 'local_ai');
+            badgeEl.textContent = story.engine_label || '离奇脑洞记忆引擎 · 0秒生成 · 浅显易懂英文';
+            badgeEl.classList.toggle('is-ai', story.engine === 'bizarre_remix');
         }
         if (chipsEl) {
             chipsEl.innerHTML = this.studioWords
@@ -539,50 +539,17 @@ const VocabModule = {
     },
 
     async runStudioLocalAI() {
-        if (this.studioAiBusy || !this.studioWords.length) return;
-        if (!window.StoryStudio || typeof window.StoryStudio.generateWithLocalAI !== 'function') {
-            showToast('本地 AI 模块未就绪', 'error');
+        if (!this.studioWords.length) return;
+        if (!window.StoryStudio || typeof window.StoryStudio.generateCurated !== 'function') {
+            showToast('离奇脑洞故事模块未就绪', 'error');
             return;
         }
-        const btnAi = document.getElementById('btnStudioAi');
-        const progWrap = document.getElementById('studioAiProgressWrap');
-        const progText = document.getElementById('studioAiProgressText');
-        const progPct = document.getElementById('studioAiProgressPct');
-        const progFill = document.getElementById('studioAiProgressFill');
         const themeSel = document.getElementById('studioThemeSelect');
-        const themeId = themeSel ? themeSel.value : 'journalism';
-
-        this.studioAiBusy = true;
-        if (btnAi) {
-            btnAi.disabled = true;
-            btnAi.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 本地 AI 创作中...';
-        }
-        if (progWrap) progWrap.style.display = 'block';
-
-        try {
-            const aiStory = await window.StoryStudio.generateWithLocalAI(
-                this.studioWords,
-                themeId,
-                ({ pct, text }) => {
-                    if (progText && text) progText.textContent = text;
-                    if (progPct && typeof pct === 'number') progPct.textContent = `${pct}%`;
-                    if (progFill && typeof pct === 'number') progFill.style.width = `${pct}%`;
-                }
-            );
-            if (aiStory) {
-                this.renderStudioStory(aiStory);
-                showToast('浏览器本地 AI 故事创作完成！', 'success');
-            }
-        } catch (err) {
-            console.error('Studio Local AI error:', err);
-            showToast('本地 AI 加载失败（保留语法精校版）：' + (err.message || err), 'warning');
-        } finally {
-            this.studioAiBusy = false;
-            if (btnAi) {
-                btnAi.disabled = false;
-                btnAi.innerHTML = '<i class="fa-solid fa-microchip"></i> 浏览器本地 AI 创作';
-            }
-            if (progWrap) progWrap.style.display = 'none';
+        const themeId = themeSel ? themeSel.value : 'alien_cafeteria';
+        const remixStory = window.StoryStudio.generateCurated(this.studioWords, themeId, { remix: true });
+        if (remixStory) {
+            this.renderStudioStory(remixStory);
+            showToast('已即时生成全新离奇脑洞剧情（0秒无需下载）！', 'success');
         }
     }
 };

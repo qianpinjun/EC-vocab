@@ -1,864 +1,1208 @@
-import random
-import re
+# -*- coding: utf-8 -*-
 import html
+import random
 
-# 5 Realistic, Cohesive Editorial / Journal Story Frames (Zero silly filler!)
+# ============================================================================
+# Bizarre & Memorable Grade-8-Friendly Vocabulary Story Engine (Von Restorff Effect)
+# 5 genuinely distinct surreal worlds + 157 easy-English bizarre word beats
+# ============================================================================
+
 STORY_THEMES = [
     {
-        "id": "journalism",
-        "label": "校园新闻特刊 (Campus Chronicle)",
-        "title": "The Campus Chronicle Feature Issue · 校园新闻社专题手记",
-        "intro_en": "Late on a rainy Tuesday evening, student editor Maya Lin stayed in the Campus Chronicle newsroom to review the final drafts for her semester feature issue.",
-        "intro_cn": "在一个下着雨的周二深夜，学生主编林玛雅留在《校园纪事报》编辑部里，逐篇审阅本学期专题特刊的终稿。",
-        "ending_en": "When the Friday edition went to print, Maya's clear-eyed reporting connected every corner of campus life and reminded readers why accurate writing matters.",
-        "ending_cn": "周五的特刊正式付印后，玛雅冷静客观的报道串联起校园生活的各个角落，也让读者重新感受到严谨写作的力量。"
+        "id": "alien_cafeteria",
+        "label": "👽 外星食堂大暴走 (Alien Cafeteria)",
+        "title": "Midnight in the Alien Cafeteria · 午夜外星食堂大暴走",
+        "intro_en": "At midnight, our school cafeteria turned into a spaceship run by a three-eyed octopus chef who only cooks glowing purple noodles.",
+        "intro_cn": "午夜十二点，学校食堂突然变成了一艘宇宙飞船，掌勺的是一只只会煮发光紫面条的三眼章鱼大厨。",
+        "ending_en": "Right before sunrise, the cafeteria floated back onto the playground, leaving only one floating meatball and a smell of space cheese.",
+        "ending_cn": "天亮前夕，食堂稳稳落回操场，只留下一颗漂浮在空中的肉丸和满屋子宇宙芝士的怪味。",
+        "actors": [
+            [
+                "the three-eyed octopus chef",
+                "三眼章鱼大厨"
+            ],
+            [
+                "the glowing purple noodle robot",
+                "发光紫面条机器人"
+            ],
+            [
+                "a tiny green alien in a giant apron",
+                "穿着超大围裙的小绿外星人"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a talking soup spoon",
+                "一把会说话的汤勺"
+            ],
+            [
+                "a flying meatball with sunglasses",
+                "一颗戴墨镜的飞行肉丸"
+            ],
+            [
+                "an angry jellyfish dishwasher",
+                "一只暴躁的水母洗碗工"
+            ]
+        ],
+        "props": [
+            [
+                "glowing purple noodles",
+                "发光紫面条"
+            ],
+            [
+                "a bucket of bouncy space jelly",
+                "一桶会弹跳的太空果冻"
+            ],
+            [
+                "a singing laser microwave",
+                "一台会唱歌的激光微波炉"
+            ]
+        ],
+        "places": [
+            [
+                "the upside-down lunch room",
+                "倒挂着的宇宙食堂"
+            ],
+            [
+                "the giant soup spaceship",
+                "巨型汤锅飞船"
+            ],
+            [
+                "the zero-gravity snack bar",
+                "失重零食吧台"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, a giant spoon rang a bell and ",
+                "突然，一把巨型汤勺敲响了警铃，"
+            ],
+            [
+                "Out of nowhere, purple smoke popped out and ",
+                "莫名其妙地，一阵紫烟冒了出来，"
+            ],
+            [
+                "Before anyone could blink, the floor turned into jelly and ",
+                "大家还没来得及眨眼，地板就变成了果冻，"
+            ],
+            [
+                "Just then, a flying meatball zoomed past my ear and ",
+                "就在这时，一颗飞行肉丸擦着我耳朵飞过，"
+            ],
+            [
+                "Next, the laser microwave burped loudly and ",
+                "紧接着，激光微波炉大声打了个嗝，"
+            ],
+            [
+                "Two seconds later, gravity flipped upside down and ",
+                "两秒钟后，重力突然上下颠倒，"
+            ]
+        ]
     },
     {
-        "id": "debate",
-        "label": "辩论案例集 (Debate Casebook)",
-        "title": "Notes from the Debate Casebook · 辩论赛决赛案例笔记",
-        "intro_en": "Before the regional championship began, debate partners Daniel and Claire opened their casebook to review the real-world examples they planned to cite on stage.",
-        "intro_cn": "在地区辩论总决赛开赛前，搭档丹尼尔和克莱尔翻开案例手册，逐条复盘准备在台上引用的真实事例。",
-        "ending_en": "After the judges announced their decision, both teams shook hands warmly, knowing that careful evidence and clear reasoning had elevated the entire debate.",
-        "ending_cn": "评委宣布结果后，双方队员热情握手；大家都明白，扎实的例证与清晰的逻辑提升了整场辩论的水准。"
+        "id": "pigeon_principal",
+        "label": "🐦 鸽子校长统治校园 (Pigeon Principal)",
+        "title": "The Day Principal Pigeon Took Over · 鸽子校长统治校园日",
+        "intro_en": "On Monday morning, a huge pigeon wearing tiny gold glasses flew into the office, banned all math tests, and became our new principal.",
+        "intro_cn": "周一早上，一只戴着迷你金丝眼镜的巨型鸽子飞进办公室，取消了所有数学考试，自己当上了新校长。",
+        "ending_en": "By Friday afternoon, Principal Pigeon flew away on a skateboard, paying every student three shiny bottle caps and a bag of cheese puffs.",
+        "ending_cn": "周五下午，鸽子校长踩着滑板飞走了，临走前给每位同学发了三个亮闪闪的瓶盖和一袋芝士球。",
+        "actors": [
+            [
+                "Principal Pigeon in gold glasses",
+                "戴金丝眼镜的鸽子校长"
+            ],
+            [
+                "a giant duck wearing a red tie",
+                "系着红领带的巨型大鸭子"
+            ],
+            [
+                "the bossy hamster vice-principal",
+                "霸道的仓鼠副校长"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a squad of skateboard squirrels",
+                "一队踩滑板的松鼠保安"
+            ],
+            [
+                "a loud parrot hall monitor",
+                "一只大嗓门鹦鹉值日生"
+            ],
+            [
+                "a sleepy turtle gym teacher",
+                "一只爱打瞌睡的乌龟体育老师"
+            ]
+        ],
+        "props": [
+            [
+                "a mountain of golden cheese puffs",
+                "一座黄金芝士球小山"
+            ],
+            [
+                "a bag of shiny bottle caps",
+                "一袋亮晶晶的瓶盖"
+            ],
+            [
+                "a giant squeaky rubber chicken",
+                "一只巨型惨叫鸡"
+            ]
+        ],
+        "places": [
+            [
+                "the rooftop bell tower",
+                "学校屋顶的钟楼"
+            ],
+            [
+                "the feather-covered classroom",
+                "满地羽毛的教室"
+            ],
+            [
+                "the crazy pigeon playground",
+                "疯狂鸽子操场"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, ten pigeons clapped their wings and ",
+                "突然，十只鸽子齐刷刷拍起翅膀，"
+            ],
+            [
+                "Right then, a squirrel zoomed by on a skateboard and ",
+                "就在这时，一只松鼠踩着滑板呼啸而过，"
+            ],
+            [
+                "Without warning, the school bell started quacking like a duck and ",
+                "毫无预警地，上课铃突然像鸭子一样嘎嘎叫了起来，"
+            ],
+            [
+                "Next, feathers rained from the ceiling and ",
+                "紧接着，天花板上下起了羽毛雨，"
+            ],
+            [
+                "Out of nowhere, a parrot grabbed the microphone and ",
+                "不知从哪儿飞来一只鹦鹉抢走了麦克风，"
+            ],
+            [
+                "Before we could laugh, the chalkboard started dancing and ",
+                "我们还没笑出声，黑板自己跳起了舞，"
+            ]
+        ]
     },
     {
-        "id": "harbor",
-        "label": "北港档案志 (Harbor Archive)",
-        "title": "Pages from the Northport Archive · 北港档案馆秋日编目",
-        "intro_en": "As an autumn wind swept across Northport Harbor, young historian Owen Brooks cataloged a folder of civic records and letters preserved at the maritime museum.",
-        "intro_cn": "秋风掠过北港之际，年轻的历史学者欧文·布鲁克斯在海事博物馆里整理起一卷珍藏多年的市政档案与书信。",
-        "ending_en": "By dusk, the wind had quieted over the bay, and Owen's newly indexed records finally preserved these overlooked stories for future visitors.",
-        "ending_cn": "暮色降临时，海湾上空的秋风渐渐平息，欧文重新编目的档案也终于为后来的访客留存了这些曾被忽略的故事。"
+        "id": "vending_warp",
+        "label": "🌀 穿越自动贩卖机 (Time-Warp Vending Machine)",
+        "title": "Trapped Inside Vending Machine B-7 · 穿越神奇贩卖机 B-7",
+        "intro_en": "When I pressed button B-7 on the rusty hallway vending machine, it sucked me into a crazy upside-down world where homework chases kids.",
+        "intro_cn": "当我按下走廊里那台生锈贩卖机的 B-7 按钮时，它一口把我吸进了颠倒世界——在这里，作业本会满大街追着学生跑！",
+        "ending_en": "Finally, the magic machine spat me back into the school hallway with two cold sodas and a talking eraser stuck to my shoe.",
+        "ending_cn": "最后，魔法贩卖机噗地一声把我吐回学校走廊，我手里多了两罐冰汽水，鞋底还粘着一块会说话的橡皮擦。",
+        "actors": [
+            [
+                "a giant talking frog in pajamas",
+                "穿睡衣的巨型会说话青蛙"
+            ],
+            [
+                "a runaway math textbook with legs",
+                "长着两条腿逃跑的数学课本"
+            ],
+            [
+                "a wizard living inside a soda can",
+                "住在汽水罐里的魔法师"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a nervous walking backpack",
+                "一个紧张兮兮的会走路书包"
+            ],
+            [
+                "a dancing pencil with a tiny hat",
+                "一支戴小帽子的跳舞铅笔"
+            ],
+            [
+                "a grumpy talking alarm clock",
+                "一只暴躁的会说话闹钟"
+            ]
+        ],
+        "props": [
+            [
+                "a fizzy rainbow soda bottle",
+                "一瓶冒泡泡的彩虹汽水"
+            ],
+            [
+                "a stack of flying homework sheets",
+                "一摞会飞的作业纸"
+            ],
+            [
+                "a giant glowing rubber eraser",
+                "一块巨型发光橡皮擦"
+            ]
+        ],
+        "places": [
+            [
+                "the backwards hallway",
+                "所有人都倒着走的魔法走廊"
+            ],
+            [
+                "the giant inside of Machine B-7",
+                "B-7 贩卖机巨大的肚子里"
+            ],
+            [
+                "the upside-down library",
+                "倒挂在天花板上的图书馆"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, a soda can popped open like a portal and ",
+                "突然，一罐汽水像传送门一样啪地弹开，"
+            ],
+            [
+                "Right then, a pile of homework grew legs and ",
+                "就在这时，一摞作业本长出了两条腿，"
+            ],
+            [
+                "Out of nowhere, the hallway flipped sideways and ",
+                "莫名其妙地，整条走廊横着转了九十度，"
+            ],
+            [
+                "Before I could run, a giant clock rang thirteen times and ",
+                "我还没来得及跑，巨型挂钟敲了十三下，"
+            ],
+            [
+                "Next, a talking eraser jumped onto my nose and ",
+                "紧接着，一块会说话的橡皮跳到了我鼻尖上，"
+            ],
+            [
+                "In a flash, green bubbles filled the air and ",
+                "眨眼间，空气中飘满了绿色泡泡，"
+            ]
+        ]
     },
     {
-        "id": "startup",
-        "label": "科创项目志 (Project Dossier)",
-        "title": "The Youth Innovation Dossier · 青年科创大赛备赛日志",
-        "intro_en": "Three days before the regional showcase, engineering students Nora and Sam reviewed their project dossier and field notes to make sure every claim held up.",
-        "intro_cn": "距离地区青年科创展示会还有三天，工科生诺拉和山姆翻阅项目档案与实地记录，确认每一项陈述都经得起检验。",
-        "ending_en": "Walking out of the presentation hall that afternoon, the team felt proud not only of their working prototype, but also of every lesson they had documented along the way.",
-        "ending_cn": "那天下午走出路演大厅时，团队感到自豪的不仅是成功运转的原型机，更是这一路上认真记录下来的每一堂功课。"
+        "id": "cat_courtroom",
+        "label": "🐱 喵星法庭奇案 (Midnight Cat Courtroom)",
+        "title": "The 2 A.M. Cat Courtroom Trial · 凌晨两点喵星法庭奇案",
+        "intro_en": "At two in the morning, Judge Ginger—a grumpy orange cat in a huge white wig—put our singing toaster on trial for stealing every left sock.",
+        "intro_cn": "凌晨两点，戴着巨大白假发的暴躁橘猫法官“姜姜”开庭了——被告是我们家那台偷走所有左脚袜子的唱歌烤面包机。",
+        "ending_en": "Judge Ginger banged a fishbone hammer, ordered the toaster to return forty-two socks, and fell asleep right on the witness table.",
+        "ending_cn": "橘猫法官敲响鱼骨法槌，判烤面包机立刻归还四十二只左脚袜子，然后自己趴在证人席上呼呼大睡起来。",
+        "actors": [
+            [
+                "Judge Ginger, the grumpy orange cat in a wig",
+                "戴假发的暴躁橘猫法官姜姜"
+            ],
+            [
+                "the sneaky vacuum cleaner lawyer",
+                "鬼鬼祟祟的吸尘器大律师"
+            ],
+            [
+                "a dramatic goldfish detective",
+                "戏精金鱼大侦探"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a guilty singing toaster",
+                "一台心虚的唱歌烤面包机"
+            ],
+            [
+                "a tiny mouse holding a toy gavel",
+                "一只举着玩具法槌的小老鼠"
+            ],
+            [
+                "a proud fridge guard",
+                "一位骄傲的冰箱门卫"
+            ]
+        ],
+        "props": [
+            [
+                "a mountain of stolen left socks",
+                "一座被偷走的左脚袜子山"
+            ],
+            [
+                "a shiny fishbone hammer",
+                "一把亮晶晶的鱼骨法槌"
+            ],
+            [
+                "a burnt piece of talking toast",
+                "一片会说话的焦吐司"
+            ]
+        ],
+        "places": [
+            [
+                "the 2 a.m. kitchen courtroom",
+                "凌晨两点的厨房法庭"
+            ],
+            [
+                "the giant sofa witness box",
+                "巨型沙发证人席"
+            ],
+            [
+                "the secret sock vault behind the fridge",
+                "冰箱后面秘密的袜子金库"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, Judge Ginger banged the fishbone hammer and ",
+                "突然，橘猫法官重重敲下鱼骨法槌，"
+            ],
+            [
+                "Out of nowhere, the toaster popped up two smoky socks and ",
+                "莫名其妙地，烤面包机弹出了两只冒烟的袜子，"
+            ],
+            [
+                "Right then, every cat in the room hissed in shock and ",
+                "就在这时，屋里所有的猫都震惊地哈起气来，"
+            ],
+            [
+                "Next, the fridge door swung open with dramatic music and ",
+                "紧接着，冰箱门伴着悬疑BGM猛地弹开，"
+            ],
+            [
+                "Before the lawyer could sneeze, a flying slipper landed on the desk and ",
+                "律师还没来得及打喷嚏，一只飞鞋砸在了桌子上，"
+            ],
+            [
+                "Just then, the goldfish blew a giant bubble and ",
+                "就在这时，金鱼侦探吹出一个巨大的泡泡，"
+            ]
+        ]
     },
     {
-        "id": "memoir",
-        "label": "老城秋日手记 (Town Chronicle)",
-        "title": "Autumn Entries from Old Town · 老城秋日见闻手记",
-        "intro_en": "Returning home after a year away, Clara sat by the window of a quiet brick cafe and reread the observations she had collected in her autumn journal.",
-        "intro_cn": "在外求学一年后回到家乡，克拉拉坐在安静的红砖咖啡馆窗边，重读自己在秋日手记里记录的点滴见闻。",
-        "ending_en": "As evening settled over the tree-lined avenue, Clara closed her notebook, grateful for how each small story had deepened her understanding of the people around her.",
-        "ending_cn": "夜色降临在林荫大道上，克拉拉合上笔记本，心怀感激——每一段细小的故事，都让她对身边的人与事有了更深的理解。"
-    },
+        "id": "dream_subway",
+        "label": "🚇 午夜梦境地铁 (Midnight Dream Subway)",
+        "title": "Express Train on Dream Line 99 · 午夜云端 99 号梦境地铁",
+        "intro_en": "I stepped onto Dream Subway Line 99 floating high in the clouds, where a sleepy T-Rex played electric guitar and penguins skated down the aisle.",
+        "intro_cn": "我登上了漂浮在云端的 99 号梦境地铁，车厢里有一只困倦的霸王龙在弹电吉他，企鹅们正穿着旱冰鞋在过道里巡逻。",
+        "ending_en": "When the cloud train stopped at my bedroom window, I jumped out onto my pillow with a glowing ticket and a pocket full of star dust.",
+        "ending_cn": "当云端列车停在我卧室窗边时，我一跃跳回枕头上，口袋里还装着一张发光车票和一把星尘。",
+        "actors": [
+            [
+                "a sleepy T-Rex playing electric guitar",
+                "弹电吉他的困倦霸王龙"
+            ],
+            [
+                "a penguin ticket inspector on roller skates",
+                "穿旱冰鞋的企鹅检票员"
+            ],
+            [
+                "a giant pink jellyfish train driver",
+                "巨型粉色水母地铁司机"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a floating cloud sheep",
+                "一只飘在半空的云朵小羊"
+            ],
+            [
+                "a tiny robot selling star popcorn",
+                "卖星星爆米花的小机器人"
+            ],
+            [
+                "a giraffe sticking its head through the roof",
+                "把头伸出车顶的长颈鹿"
+            ]
+        ],
+        "props": [
+            [
+                "a cloud made of sweet cotton candy",
+                "一朵棉花糖做的甜云"
+            ],
+            [
+                "a bucket of glowing star popcorn",
+                "一桶发光星星爆米花"
+            ],
+            [
+                "a giant neon train ticket",
+                "一张巨型霓虹地铁票"
+            ]
+        ],
+        "places": [
+            [
+                "Subway Car 99 in the sky",
+                "飞在云端里的 99 号车厢"
+            ],
+            [
+                "the floating moon platform",
+                "漂浮在月亮上的站台"
+            ],
+            [
+                "the neon rainbow tunnel",
+                "霓虹彩虹隧道"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, the train flew through a giant marshmallow cloud and ",
+                "突然，列车冲进了一朵巨型棉花糖云里，"
+            ],
+            [
+                "Right then, the T-Rex hit a super loud guitar note and ",
+                "就在这时，霸王龙扫出一个震天响的吉他和弦，"
+            ],
+            [
+                "Out of nowhere, gravity turned into trampolines and ",
+                "莫名其妙地，车厢地板变成了大蹦床，"
+            ],
+            [
+                "Next, the penguin inspector skated upside down on the ceiling and ",
+                "紧接着，企鹅检票员倒挂在天花板上滑着旱冰，"
+            ],
+            [
+                "Before the next stop, rainbow sparks burst from the seats and ",
+                "还没到下一站，座椅里冒出了彩虹火花，"
+            ],
+            [
+                "Just then, a glowing whale swam right past the window and ",
+                "就在这时，一条发光的大鲸鱼从车窗外游过，"
+            ]
+        ]
+    }
 ]
 
-# 100% Grammar-safe discourse transitions (ZERO dangling participles! Only applied when a beat has no leading clause.)
-SAFE_CONNECTORS = [
-    ("In the next section, ", "在下一节记录中，"),
-    ("Elsewhere in the notes, ", "在笔记的另一处，"),
-    ("In addition, ", "此外，"),
-    ("Further down the page, ", "继续往下翻阅，"),
-    ("Meanwhile, ", "与此同时，"),
-    ("Notably, ", "值得注意的是，"),
-    ("In another entry, ", "在另一则记录里，"),
-    ("Beyond that, ", "除此之外，"),
-]
-CONNECTORS = SAFE_CONNECTORS
-
-_LEADING_CLAUSE_RE = re.compile(
-    r"^(when|while|although|though|after|before|during|without|despite|rather|even|instead|"
-    r"by|for|in|at|on|over|under|with|unlike|according|thanks|compared|since|because|as|"
-    r"beneath|along|from|to|until|once|if)\b",
-    re.IGNORECASE,
-)
-
-
-def _has_leading_clause(sentence):
-    s = (sentence or "").strip()
-    if not s:
-        return True
-    if _LEADING_CLAUSE_RE.match(s):
-        return True
-    # Also detect participial openers like "Walking down..., " or "Concerned about..., "
-    first_comma = s.find(",")
-    if 0 < first_comma <= 70:
-        return True
-    return False
-
-# Semantically & grammatically curated bilingual story beats for ALL 157 EC vocabulary words.
-# Every single sentence matches the word's exact English collocation, part of speech, and real-world meaning!
 WORD_STORY_BEATS = {
-    "a class act": (
-        "even her toughest rival had to admit that the veteran mentor was {WORD_TAG} who treated every newcomer with grace.",
-        "连她最强劲的对手也不得不承认，那位资深导师真是位“{MEANING_TAG}”，对待每位新人都风度翩翩。"
-    ),
-    "abound": (
-        "local nature journals noted that the restored coastal marshes now {WORD_TAG} with rare birds and native reeds.",
-        "当地自然志记录道，修复后的沿海沼泽如今“{MEANING_TAG}”着珍稀鸟类与原生芦苇。"
-    ),
-    "abstain": (
-        "when the committee finally called for a vote, two undecided members chose to {WORD_TAG} until more evidence arrived.",
-        "当委员会最终呼吁表决时，两位尚未拿定主意的成员选择“{MEANING_TAG}”，等待更多证据出现。"
-    ),
-    "accelerate": (
-        "realizing the deadline was approaching fast, the team decided to {WORD_TAG} their research schedule without cutting corners.",
-        "意识到截止日期迅速逼近，团队决定在不偷工减料的前提下“{MEANING_TAG}”研究进度。"
-    ),
-    "ad hominem": (
-        "instead of answering the data, one speaker resorted to an {WORD_TAG} attack that immediately cost him credibility with the panel.",
-        "有一位发言者没有正面回应数据，反而诉诸“{MEANING_TAG}”，瞬间在评委面前失去了公信力。"
-    ),
-    "adequate": (
-        "the adviser checked the archive carefully to confirm that there was {WORD_TAG} documentation to support every claim.",
-        "指导老师仔细核查了档案，确认手头有“{MEANING_TAG}”的文献资料来支撑每一项论点。"
-    ),
-    "afterthought": (
-        "what began as a minor {WORD_TAG} scribbled in the margin of a notebook turned out to hold the key to the entire puzzle.",
-        "原本只是随手记在笔记本页边的一句“{MEANING_TAG}”，结果竟成了揭开整个谜团的关键。"
-    ),
-    "ajar": (
-        "walking down the quiet corridor, she noticed the oak door of the reading room had been left slightly {WORD_TAG}, revealing a warm desk lamp inside.",
-        "走过安静的走廊时，她注意到阅览室的橡木门微微“{MEANING_TAG}”，透出里面温暖的台灯光。"
-    ),
-    "assumption": (
-        "the entire earlier report had rested on a single untested {WORD_TAG} that nobody had bothered to verify.",
-        "此前整份报告都建立在一个未经检验的“{MEANING_TAG}”之上，竟然从未有人费心去核实。"
-    ),
-    "balance out": (
-        "fortunately, the higher printing costs were expected to {WORD_TAG} once the annual subscriptions came in.",
-        "幸运的是，随着年度订阅费陆续到账，较高的印刷成本预计能够实现“{MEANING_TAG}”。"
-    ),
-    "be beside oneself with": (
-        "hearing that the missing manuscript had finally been recovered, the elderly archivist seemed to {WORD_TAG} quiet joy.",
-        "听说遗失已久的手稿终于失而复得，年迈的档案管理员简直“{MEANING_TAG}”难以抑制的喜悦。"
-    ),
-    "be rife with": (
-        "old council records showed that the harbor district used to {WORD_TAG} unchecked speculation before the reforms took hold.",
-        "旧议会档案显示，在改革生效之前，港区一度“{MEANING_TAG}”不受约束的投机行为。"
-    ),
-    "bellow": (
-        "from across the courtyard, the exhausted stage manager began to {WORD_TAG} instructions over the roar of the wind.",
-        "在庭院另一头，精疲力竭的舞台监督迎着呼啸的风声大声“{MEANING_TAG}”着调度指令。"
-    ),
-    "bellwether": (
-        "local economists often treated the city's central bookstore as a reliable {WORD_TAG} of changing public tastes.",
-        "当地经济学者常把市中心的这家书店视作公众品味变迁的可靠“{MEANING_TAG}”。"
-    ),
-    "beneficiary": (
-        "a careful reading of the endowment revealed that the public library—not any private developer—was the true {WORD_TAG} of the grant.",
-        "细读捐赠条款后大家发现，公共图书馆而非任何私人开发商，才是这笔资助真正的“{MEANING_TAG}”。"
-    ),
-    "blinkered": (
-        "clinging to a {WORD_TAG} point of view had kept the previous committee from noticing the obvious solution right in front of them.",
-        "固守“{MEANING_TAG}”的视角，曾让上一届委员会对近在眼前的明智方案视而不见。"
-    ),
-    "botch": (
-        "everyone rehearsed twice more because nobody wanted to {WORD_TAG} the opening presentation in front of the visiting faculty.",
-        "大家又多排练了两遍，因为谁也不想在来访教师面前把开场展示给“{MEANING_TAG}”了。"
-    ),
-    "braggart": (
-        "everyone quietly appreciated the humble captain far more than the loud {WORD_TAG} who took credit for the team's win.",
-        "大家在心里都更敬佩谦逊的队长，而非那个抢占全队功劳、爱炫耀的“{MEANING_TAG}”。"
-    ),
-    "buoy": (
-        "the warm applause from the audience helped {WORD_TAG} the young speaker's spirits during the toughest round of questions.",
-        "观众席传来的热烈掌声，在最棘手的提问环节极大地“{MEANING_TAG}”了这位年轻演讲者的信心。"
-    ),
-    "bystander": (
-        "an observant {WORD_TAG} who had witnessed the morning incident from across the street stepped forward with the exact timestamp.",
-        "一位当时在街对面目睹早间经过的细心“{MEANING_TAG}”主动站出来，提供了准确的时间点。"
-    ),
-    "cache": (
-        "behind a loose brick in the basement, the archivist discovered a hidden {WORD_TAG} of nineteenth-century harbor maps.",
-        "在地下室一块松动的砖块后，档案员发现了一批秘密保存的十九世纪海港地图“{MEANING_TAG}”。"
-    ),
-    "canvass": (
-        "over the weekend, volunteers fanned out across four neighborhoods to {WORD_TAG} residents and collect honest feedback.",
-        "周末两天，志愿者分散到四个社区“{MEANING_TAG}”居民意见，收集最真实的反馈。"
-    ),
-    "casual": (
-        "what sounded at first like a {WORD_TAG} remark over coffee actually hinted at months of behind-the-scenes negotiation.",
-        "最初在喝咖啡时听起来像是一句“{MEANING_TAG}”的随口一说，实际上却暗示了数月的幕后磋商。"
-    ),
-    "caustic": (
-        "although one critic posted a {WORD_TAG} review online, the team responded politely with verified charts and calm facts.",
-        "尽管有位评论者在网上发表了一篇“{MEANING_TAG}”的批评文章，团队仍用核实过的图表与冷静事实礼貌回应。"
-    ),
-    "circumvent": (
-        "the audit uncovered an awkward attempt to {WORD_TAG} standard safety reviews by filing the paperwork late on a Friday.",
-        "审计发现了一起拙劣的企图——有人试图在周五临近下班时提交文件，以此“{MEANING_TAG}”标准安全审查。"
-    ),
-    "clarification": (
-        "before publishing the chart, the editor emailed the town clerk to request an official {WORD_TAG} of the budget numbers.",
-        "在刊登图表之前，主编发邮件向市政书记员请求对预算数字作出正式的“{MEANING_TAG}”。"
-    ),
-    "clutter": (
-        "piles of unindexed folders threatened to {WORD_TAG} the entire workspace until the interns sorted them by year.",
-        "一叠叠未编目的文件夹几乎要把整间工作室“{MEANING_TAG}”，直到实习生们按年份将它们整理归档。"
-    ),
-    "commune with": (
-        "before making her final decision, she took a quiet walk along the pine trail to {WORD_TAG} nature and clear her mind.",
-        "在做出最终决定之前，她沿着松林小径静静散步，与大自然“{MEANING_TAG}”，好让思绪重新清明。"
-    ),
-    "comply": (
-        "every participating club signed a clear pledge to {WORD_TAG} with the new transparency guidelines.",
-        "每个参与社团都签署了明确承诺，保证严格“{MEANING_TAG}”全新的公开透明准则。"
-    ),
-    "composure": (
-        "even when the projector flickered out mid-sentence, she kept her {WORD_TAG} and continued speaking clearly from memory.",
-        "即使投影仪在发言中途突然黑屏，她依然保持着“{MEANING_TAG}”，脱稿清晰地完成了陈述。"
-    ),
-    "console": (
-        "after the narrow defeat, the captain walked over to {WORD_TAG} the freshman teammate who felt responsible for the missed point.",
-        "惜败之后，队长走过去轻声“{MEANING_TAG}”那位因丢分而自责的大一队友。"
-    ),
-    "contrive": (
-        "with only spare wiring and a salvaged solar panel, the students still managed to {WORD_TAG} a remarkably steady backup power unit.",
-        "手里只有备用电线和一块回收太阳能板，学生们依然“{MEANING_TAG}”出一套运转极其稳定的备用电源。"
-    ),
-    "deep pocket": (
-        "unlike a rival backed by a {WORD_TAG}, the neighborhood cooperative relied on small donations from local families.",
-        "与背后站着“{MEANING_TAG}”的竞争对手不同，这家社区合作社完全依靠当地家庭的小额捐助。"
-    ),
-    "demure": (
-        "beneath her {WORD_TAG} manner at the seminar table lay one of the sharpest analytical minds in the department.",
-        "在研讨会桌旁她举止“{MEANING_TAG}”，而在这份克制之下，却藏着全系最敏锐的思辨头脑之一。"
-    ),
-    "despondent": (
-        "after two prototypes failed in a row, the young designer briefly grew {WORD_TAG} before a mentor helped her pinpoint the flaw.",
-        "连续两台原型机测试失败后，年轻设计师一度感到十分“{MEANING_TAG}”，直到导师帮她找到了症结。"
-    ),
-    "detestable": (
-        "nearly every reader agreed that spreading fabricated rumors about a classmate was a truly {WORD_TAG} tactic.",
-        "几乎所有读者都一致认为，编造关于同学的谣言是一种着实“{MEANING_TAG}”的手段。"
-    ),
-    "dialogue": (
-        "rather than trading accusations from afar, both sides agreed to open a direct {WORD_TAG} in the community hall.",
-        "双方没有继续隔空指责，而是同意在社区礼堂开启一场直接的“{MEANING_TAG}”。"
-    ),
-    "dilapidated": (
-        "at the end of the lane stood a {WORD_TAG} brick warehouse whose weathered roof still sheltered boxes of historic blueprints.",
-        "小巷尽头矗立着一座“{MEANING_TAG}”的红砖仓库，斑驳的屋顶下依然保存着一箱箱历史蓝图。"
-    ),
-    "dismantle": (
-        "engineers were called in to safely {WORD_TAG} the outdated scaffolding before the winter winds arrived.",
-        "工程师受邀赶来，在冬日大风来临之前安全地“{MEANING_TAG}”了那套老旧脚手架。"
-    ),
-    "down": (
-        "looking {WORD_TAG} from the library balcony, he spotted the courier arriving with the sealed folder.",
-        "他从图书馆阳台“{MEANING_TAG}”望去，正好看见信使带着密封档案袋走了过来。"
-    ),
-    "downtrodden": (
-        "the historical exhibition highlighted letters written by {WORD_TAG} mill workers who fought peacefully for fair hours.",
-        "这场历史展览重点呈现了当年“{MEANING_TAG}”的纺纱工人们写下的书信，记录了他们为合理工时和平抗争的历程。"
-    ),
-    "draw the line": (
-        "the editor welcomed spirited opinion pieces, yet she had to {WORD_TAG} at publishing unverified claims.",
-        "主编欢迎观点鲜明的评论文章，但她必须在刊登未经核实的传言前果断“{MEANING_TAG}”。"
-    ),
-    "duplicity": (
-        "comparing the two conflicting memos quickly exposed the contractor's {WORD_TAG} during the bidding process.",
-        "将两份自相矛盾的备忘录一对比，便迅速揭露了该承包商在竞标过程中的“{MEANING_TAG}”。"
-    ),
-    "embargo": (
-        "the history chapter explained how a sudden trade {WORD_TAG} had once forced coastal merchants to rethink their entire supply chain.",
-        "历史章节解释了一场突如其来的贸易“{MEANING_TAG}”，当年曾如何迫使沿海商人们重构整条供应链。"
-    ),
-    "embezzle": (
-        "court files from 1924 revealed how a corrupt clerk attempted to {WORD_TAG} relief funds meant for dockworkers' families.",
-        "1924年的法庭卷宗揭露了一名贪腐职员如何企图“{MEANING_TAG}”原本拨给码头工人家庭的救济金。"
-    ),
-    "emblem": (
-        "the brass compass engraved above the archway had long served as the town's proud {WORD_TAG} of perseverance.",
-        "拱门上方镌刻的那枚黄铜罗盘，长久以来一直是这座小镇坚韧精神的“{MEANING_TAG}”。"
-    ),
-    "enterprising": (
-        "two {WORD_TAG} sophomores turned the unused courtyard into a weekend book exchange that drew dozens of readers.",
-        "两名“{MEANING_TAG}”的大二学生把闲置庭院改造成了周末换书市集，吸引了数十名读者。"
-    ),
-    "entice": (
-        "bright banners and free sample workshops were designed to {WORD_TAG} passersby into visiting the science exhibition.",
-        "醒目的横幅和免费体验工坊旨在“{MEANING_TAG}”路过的行人走进科学展览馆。"
-    ),
-    "erode": (
-        "one editorial cautioned that repeated broken promises could quietly {WORD_TAG} public trust far faster than any single honest mistake.",
-        "一篇社论警示，一再失信会悄然“{MEANING_TAG}”公众信任，其破坏速度远胜于任何一次无心之失。"
-    ),
-    "farce": (
-        "without a clear agenda or timekeeper, the early committee hearing nearly turned into a chaotic {WORD_TAG}.",
-        "由于缺乏明确议程和计时员，早期的委员会听证会差点演变成一场混乱的“{MEANING_TAG}”。"
-    ),
-    "fling out": (
-        "in his haste to clear the desk, he almost managed to {WORD_TAG} the one receipt that proved the delivery date.",
-        "他急着收拾书桌时，差点把唯一能证明送达日期的那张收据随手“{MEANING_TAG}”了。"
-    ),
-    "flounder": (
-        "the debate coach warned that without structured notes, even a knowledgeable speaker could easily {WORD_TAG} under rapid follow-up questions.",
-        "辩论教练提醒，如果没有条理清晰的笔记，哪怕知识渊博的发言者在连番追问下也很容易“{MEANING_TAG}”。"
-    ),
-    "forte": (
-        "statistical modeling had always been Nora's {WORD_TAG}, so she naturally took charge of verifying the survey charts.",
-        "统计建模一直是诺拉的“{MEANING_TAG}”，因此她自然担负起核对调查图表的重任。"
-    ),
-    "futile": (
-        "arguing over yesterday's weather proved completely {WORD_TAG}, so the crew shifted their focus to reinforcing the seawall.",
-        "争论昨天的天气变化完全是“{MEANING_TAG}”的，于是工作人员把精力转向了加固防波堤。"
-    ),
-    "get bogged down": (
-        "the moderator reminded both speakers not to {WORD_TAG} in minor formatting details when the main principle was still unresolved.",
-        "主持人提醒双方辩手，在核心原则尚未厘清前，千万不要在细枝末节的格式问题上“{MEANING_TAG}”。"
-    ),
-    "gigantic": (
-        "hanging across the atrium was a {WORD_TAG} timeline mural tracing two centuries of local architecture.",
-        "中庭墙面上悬挂着一幅“{MEANING_TAG}”的时间轴壁画，勾勒出当地两个世纪的建筑变迁。"
-    ),
-    "graphic": (
-        "the eyewitness gave such a {WORD_TAG} account of the coastal flood that everyone in the hall could picture the rising tide.",
-        "目击者对那场沿海洪灾的描述如此“{MEANING_TAG}”，礼堂里的每个人都仿佛亲眼看见了汹涌上涨的潮水。"
-    ),
-    "grueling": (
-        "after a {WORD_TAG} week of late-night rehearsals and data checks, the finalists welcomed a quiet Sunday morning.",
-        "经历了整整一周“{MEANING_TAG}”的深夜排练与数据核查后，决赛选手们终于迎来了一个宁静的周日清晨。"
-    ),
-    "gruesome": (
-        "skipping the overly {WORD_TAG} folklore tales, the guide focused instead on the verified letters left by nineteenth-century sailors.",
-        "讲解员跳过了那些过于“{MEANING_TAG}”的民间怪谈，转而重点介绍十九世纪水手们留下的真实书信。"
-    ),
-    "guesstimate": (
-        "rather than settling for a rough {WORD_TAG} of attendance, the organizers counted every ticket stub carefully.",
-        "组织者没有满足于对到场人数做个粗略的“{MEANING_TAG}”，而是认真清点了每一张票根。"
-    ),
-    "harbinger": (
-        "the sudden drop in barometric pressure was an unmistakable {WORD_TAG} of the autumn squall heading toward the bay.",
-        "气压的骤然下降，无疑是秋季狂风正扑向海湾的明显“{MEANING_TAG}”。"
-    ),
-    "hasty generalization": (
-        "the coach flagged one survey claim as a classic {WORD_TAG} because it judged an entire program from a single response.",
-        "教练将其中一条仅凭单份问卷就评判整个项目的结论点名为典型的“{MEANING_TAG}”。"
-    ),
-    "havoc": (
-        "a burst water main on Main Street wreaked {WORD_TAG} on the morning commute and delayed two deliveries.",
-        "主街上一根主水管爆裂，给早高峰通勤造成了严重“{MEANING_TAG}”，还延误了两批货物的送达。"
-    ),
-    "hazard": (
-        "the safety inspector marked the loose stairwell railing as an immediate {WORD_TAG} that required same-day repair.",
-        "安全检查员将松动的楼梯扶手标记为亟待当天修复的重大“{MEANING_TAG}”。"
-    ),
-    "hearth": (
-        "after hours in the chilly sea air, they were relieved to sit by the warm stone {WORD_TAG} and dry their notebooks.",
-        "在寒冷的海风中奔波数小时后，他们终于得以围坐在温暖的石砌“{MEANING_TAG}”旁，烘干潮湿的笔记本。"
-    ),
-    "heartrending": (
-        "tucked inside the ledger was a {WORD_TAG} letter written by a sailor saying goodbye to his family before a storm.",
-        "账簿里夹着一封水手在风暴前与家人诀别的信件，读来实在“{MEANING_TAG}”。"
-    ),
-    "horrid": (
-        "braving the {WORD_TAG} sleet outside, three dedicated volunteers still arrived early to open the community center.",
-        "顶着窗外“{MEANING_TAG}”的雨夹雪，三名尽责的志愿者依然提前赶到，打开了社区中心的大门。"
-    ),
-    "hospitable": (
-        "the innkeeper's {WORD_TAG} welcome made the visiting students feel completely at home in an unfamiliar town.",
-        "旅馆老板“{MEANING_TAG}”的接待，让来访的学生们在陌生的小镇上感到了宾至如归的温暖。"
-    ),
-    "implore": (
-        "concerned about the historic trees, neighborhood residents went to the town hall to {WORD_TAG} the council to reconsider the road plan.",
-        "出于对古树的担忧，社区居民前往市政厅，诚恳“{MEANING_TAG}”议会重新审视道路规划。"
-    ),
-    "infamous": (
-        "the old courthouse tour began with the story of an {WORD_TAG} nineteenth-century land scandal that had reshaped local law.",
-        "老法院的导览从一桩十九世纪“{MEANING_TAG}”的土地丑闻讲起，正是那起事件重塑了当地法规。"
-    ),
-    "innumerable": (
-        "archived inside the attic drawers were {WORD_TAG} postcards documenting everyday life along the riverfront.",
-        "阁楼抽屉里珍藏着“{MEANING_TAG}”明信片，记录着河畔居民的日常生活。"
-    ),
-    "kernel": (
-        "even inside the longest rambling speech, there was still a valuable {WORD_TAG} of practical advice worth writing down.",
-        "即便在最冗长杂乱的发言里，依然藏着值得记下来的实用建议“{MEANING_TAG}”。"
-    ),
-    "lair": (
-        "the wildlife documentary traced the elusive red fox back to its hidden rocky {WORD_TAG} above the valley.",
-        "这部自然纪录片一路追踪那只行踪难觅的红狐，直到它在山谷上方隐秘的岩石“{MEANING_TAG}”。"
-    ),
-    "lavish": (
-        "rather than hosting a {WORD_TAG} banquet, the alumni association redirected the funds toward freshman lab scholarships.",
-        "校友会没有举办“{MEANING_TAG}”的宴会，而是把经费转向了大一新生的实验室奖学金。"
-    ),
-    "lax": (
-        "reviewers warned that {WORD_TAG} record-keeping in previous years had made it difficult to track equipment maintenance.",
-        "审查人员警告称，往年“{MEANING_TAG}”的记录管理使得设备维护情况难以追溯。"
-    ),
-    "left": (
-        "turning {WORD_TAG} at the brick clocktower, they found the side entrance to the quiet municipal archive.",
-        "在红砖钟楼处拐向“{MEANING_TAG}”小路，他们便找到了通往静谧市政档案馆的侧门。"
-    ),
-    "leisurely": (
-        "after turning in the final manuscript, she took a {WORD_TAG} walk under the autumn maples along the canal.",
-        "交出终稿后，她沿着运河在秋日枫树下进行了一场“{MEANING_TAG}”散步。"
-    ),
-    "lethargic": (
-        "without fresh air in the crowded study hall, even eager debaters began to feel {WORD_TAG} by late afternoon.",
-        "闷热拥挤的自习室里缺乏新鲜空气，到了傍晚连精力旺盛的辩手们也开始显得“{MEANING_TAG}”。"
-    ),
-    "lionize": (
-        "newspapers were quick to {WORD_TAG} the solo inventor, though she insisted on sharing credit with her entire lab team.",
-        "各大报纸很快便将这位发明家“{MEANING_TAG}”，但她坚持把荣誉与整个实验室团队共享。"
-    ),
-    "make a clean breast of": (
-        "sensing the truth would surface anyway, the student treasurer decided to {WORD_TAG} the accounting error right away.",
-        "意识到真相迟早会浮出水面，学生财务干事决定立刻就账目失误“{MEANING_TAG}”。"
-    ),
-    "malady": (
-        "physicians at the harbor clinic worked tirelessly to diagnose the unfamiliar seasonal {WORD_TAG} affecting sailors.",
-        "海港诊所的医生们不知疲倦地研究，试图诊断困扰水手们的那种罕见季节性“{MEANING_TAG}”。"
-    ),
-    "mar": (
-        "a single careless typo on the cover page could {WORD_TAG} weeks of careful editing, so they proofread every line twice.",
-        "封面上一个粗心的拼写错误就可能“{MEANING_TAG}”数周的细致编校，因此他们把每一行都校对了两次。"
-    ),
-    "mass merchandiser": (
-        "local shopkeepers discussed how to compete with a regional {WORD_TAG} by offering personal craftsmanship and repair services.",
-        "当地店主们聚在一起商讨，如何通过提供手作质感与贴心维修服务，去和区域性“{MEANING_TAG}”展开竞争。"
-    ),
-    "melancholy": (
-        "a gentle {WORD_TAG} hung over the farewell gathering as seniors packed up four years of shared memories.",
-        "随着毕业生们打包整理四年的共同回忆，告别聚会上弥漫着一丝淡淡的“{MEANING_TAG}”。"
-    ),
-    "mellifluous": (
-        "the cellist's {WORD_TAG} phrasing filled the small recital hall and immediately hushed the restless crowd.",
-        "大提琴手“{MEANING_TAG}”的乐句回荡在小型音乐厅里，瞬间让躁动的人群安静下来。"
-    ),
-    "mellow": (
-        "golden late-afternoon light cast a {WORD_TAG} glow across the brick reading room as the cello rehearsal began.",
-        "大提琴排练开始时，傍晚的金色斜阳为红砖阅览室洒下一片“{MEANING_TAG}”微光。"
-    ),
-    "meticulously": (
-        "each fragile map was {WORD_TAG} photographed under soft museum lighting before being returned to its acid-free folder.",
-        "每一张脆弱的古地图在放回无酸档案袋之前，都在柔和的博物馆灯光下被“{MEANING_TAG}”拍摄存档。"
-    ),
-    "misdemeanor": (
-        "the legal clinic clarified the crucial difference between a minor {WORD_TAG} and a serious felony charge.",
-        "法律诊所向学生们阐明了轻微“{MEANING_TAG}”与重罪指控之间的关键区别。"
-    ),
-    "morbid": (
-        "rather than indulging a {WORD_TAG} fascination with past tragedies, the essay focused on how the town rebuilt its spirit.",
-        "这篇文章没有沉溺于对过往悲剧的“{MEANING_TAG}”猎奇，而是聚焦于小镇如何重振精神。"
-    ),
-    "mull": (
-        "the panel asked for an extra hour to {WORD_TAG} over the competing proposals before issuing their final recommendation.",
-        "评审小组请求再多给一小时仔细“{MEANING_TAG}”几份竞争方案，随后再发布最终建议。"
-    ),
-    "narrative": (
-        "by weaving firsthand diaries with official records, the documentary built a balanced and compelling {WORD_TAG}.",
-        "通过将亲历者日记与官方档案交织在一起，这部纪录片构建出一段客观而动人的“{MEANING_TAG}”。"
-    ),
-    "nautical mile": (
-        "according to the 1924 ship log, the rescue tugboat spotted the stranded schooner barely one {WORD_TAG} beyond the outer reef.",
-        "根据1924年的航海日志，救援拖船在距离外礁仅仅一“{MEANING_TAG}”处发现了搁浅的纵帆船。"
-    ),
-    "nepotism": (
-        "adopting blind resume screening was a deliberate step to eliminate any suspicion of {WORD_TAG} in internship selections.",
-        "在实习选拔中采用匿名简历筛选，正是为了彻底消除人们对“{MEANING_TAG}”的任何疑虑。"
-    ),
-    "nomadic": (
-        "travel sketches in the exhibit traced how {WORD_TAG} herders adapted their portable tents to changing mountain seasons.",
-        "展出的旅行速写记录了“{MEANING_TAG}”牧民如何顺应山间季节变化搭建便携帐篷。"
-    ),
-    "non-sequitur": (
-        "the moderator pointed out an obvious {WORD_TAG} when someone argued that a longer lunch break would lower library late fees.",
-        "有人声称延长午休时间就能降低图书馆逾期费，主持人当场指出这是一个明显的“{MEANING_TAG}”。"
-    ),
-    "notorious": (
-        "the steep coastal bend was {WORD_TAG} for sudden fog banks that could cut visibility to a few yards.",
-        "那处陡峭的海岸弯道因突发浓雾而“{MEANING_TAG}”，能见度常会在瞬间降至几码之内。"
-    ),
-    "of one's own accord": (
-        "the ethics professor reminded the class that true integrity meant correcting a mistake {WORD_TAG} rather than waiting to be caught.",
-        "伦理学教授提醒全班，真正的正直在于“{MEANING_TAG}”改正错误，而不是等到被发现才行动。"
-    ),
-    "on the warpath": (
-        "having discovered three missing pages in the rare reference volume, the head librarian was briefly {WORD_TAG} until they turned up in the copy room.",
-        "发现珍本参考书少了三页后，馆长一度“{MEANING_TAG}”，直到那些书页在复印室被安然找回。"
-    ),
-    "ordeal": (
-        "surviving the overnight power outage during finals week felt like an unforgettable {WORD_TAG} for the whole dormitory.",
-        "在期末周经历通宵停电，对整栋宿舍楼来说都是一场难忘的“{MEANING_TAG}”。"
-    ),
-    "overbearing": (
-        "the faculty adviser noted that a collaborative leader listened carefully instead of adopting an {WORD_TAG} tone that silenced quieter teammates.",
-        "指导老师指出，善于协作的领导者会认真倾听，而不会用“{MEANING_TAG}”的语气让性格内向的队友噤声。"
-    ),
-    "overture": (
-        "the student council's invitation to hold a joint forum was welcomed as a sincere {WORD_TAG} toward compromise.",
-        "学生会发出联合举办论坛的邀请，被视为走向共识的真诚“{MEANING_TAG}”。"
-    ),
-    "pact": (
-        "before the semester began, the four study partners made a quiet {WORD_TAG} to review notes together every Thursday night.",
-        "新学期开始前，四位学习伙伴立下了一份安静的“{MEANING_TAG}”：每周四晚一起复习笔记。"
-    ),
-    "pamper": (
-        "the department chair emphasized that dedicated mentors challenged students to grow instead of trying to {WORD_TAG} them with easy praise alone.",
-        "系主任强调，优秀的导师会激励学生不断成长，而不会一味用廉价的表扬去“{MEANING_TAG}”他们。"
-    ),
-    "parasite": (
-        "biology notes on the chalkboard illustrated how a {WORD_TAG} drew nutrients from its host without giving anything back.",
-        "黑板上的生物学笔记图解了“{MEANING_TAG}”如何只从宿主身上汲取养分，却不提供任何回报。"
-    ),
-    "parch": (
-        "weeks without rain had begun to {WORD_TAG} the hillside orchards, prompting farmers to conserve every drop of irrigation water.",
-        "数周无雨已经开始让山坡上的果园变得“{MEANING_TAG}”，促使果农珍惜每一滴灌溉用水。"
-    ),
-    "pawn shop": (
-        "the antique pocket watch had passed through a small downtown {WORD_TAG} decades ago before a collector recognized its engraving.",
-        "这枚古董怀表几十年前曾流转过市中心一家小“{MEANING_TAG}”，后来才被一位收藏家认出了上面的铭文。"
-    ),
-    "persist": (
-        "even after two early lab trials failed, the students chose to {WORD_TAG} and refine their filter design.",
-        "即便前两次实验测试都以失败告终，学生们仍选择“{MEANING_TAG}”下去，不断改进滤芯设计。"
-    ),
-    "pester": (
-        "eager for an early scoop, the freshman reporter tried not to {WORD_TAG} the busy curator with repetitive questions.",
-        "渴望抢先拿到独家消息的大一记者，尽量克制着不去用重复的问题“{MEANING_TAG}”忙碌的策展人。"
-    ),
-    "piecemeal": (
-        "lacking a single large grant, the volunteers restored the historic boathouse {WORD_TAG} over four quiet weekends.",
-        "由于缺少一次性大额拨款，志愿者们利用四个安静的周末“{MEANING_TAG}”修复了历史悠久的船屋。"
-    ),
-    "pontificate": (
-        "the seminar worked best when participants shared concrete evidence instead of pausing to {WORD_TAG} at length.",
-        "当参与者分享扎实证据而不是长篇大论地“{MEANING_TAG}”时，研讨会的效果最好。"
-    ),
-    "prescribed": (
-        "every team had to follow the {WORD_TAG} format strictly so that judges could compare the reports fairly.",
-        "每支队伍都必须严格遵循“{MEANING_TAG}”格式，好让评委能够公平地对比各份报告。"
-    ),
-    "puny": (
-        "compared with the sweeping goals on the banner, the initial starter budget looked frustratingly {WORD_TAG}.",
-        "与横幅上宏大的目标相比，最初的启动预算显得令人沮丧地“{MEANING_TAG}”。"
-    ),
-    "quest": (
-        "every footnote in the professor's notebook reflected a lifelong {WORD_TAG} for verifiable historical truth.",
-        "教授笔记本里的每一条脚注，都折射出她对可验证历史真相的毕生“{MEANING_TAG}”。"
-    ),
-    "quibble": (
-        "with only ten minutes left before submission, there was no time to {WORD_TAG} over whether to use a semicolon or a dash.",
-        "距离提交只剩十分钟，大家实在没时间再为该用分号还是破折号而“{MEANING_TAG}”了。"
-    ),
-    "random": (
-        "instead of a {WORD_TAG} guess, the engineering students ran three controlled trials to verify the sensor.",
-        "工科学生们没有靠“{MEANING_TAG}”猜测，而是做了三轮对照实验来验证传感器。"
-    ),
-    "rant": (
-        "rather than letting the town hall turn into a noisy {WORD_TAG}, the moderator invited residents to present specific evidence.",
-        "主持人没有让市政听证会沦为嘈杂的“{MEANING_TAG}”，而是请居民们逐一提出具体证据。"
-    ),
-    "ratify": (
-        "the student assembly met on Thursday afternoon to formally {WORD_TAG} the updated club charter.",
-        "学生代表大会于周四下午召开，正式“{MEANING_TAG}”了修订后的社团章程。"
-    ),
-    "rationing": (
-        "museum plaques showed how wartime {WORD_TAG} had taught local households remarkable ingenuity in the kitchen.",
-        "博物馆展牌展示了战时“{MEANING_TAG}”如何教会当地家庭在厨房里发挥惊人的巧思。"
-    ),
-    "red herring": (
-        "the treasurer recognized a classic {WORD_TAG} when a speaker suddenly brought up cafeteria paint colors during a budget hearing.",
-        "当发言者在预算听证会上突然提起食堂墙壁颜色时，财务干事立刻识破这是一枚典型的“{MEANING_TAG}”。"
-    ),
-    "redouble": (
-        "encouraged by the judges' constructive notes, the finalists vowed to {WORD_TAG} their efforts before next month's showcase.",
-        "受到评委建设性意见的鼓舞，入围选手发誓要在下月展示会前将努力“{MEANING_TAG}”。"
-    ),
-    "regal": (
-        "renovated to its original splendor, the domed reading room once again possessed a quiet, {WORD_TAG} elegance.",
-        "修缮恢复原貌之后，这座穹顶阅览室再度散发出沉静而“{MEANING_TAG}”的典雅气度。"
-    ),
-    "reinforce": (
-        "additional timber beams were installed before autumn storms to {WORD_TAG} the century-old pier.",
-        "在秋日风暴来临之前，工人们加装了木梁以“{MEANING_TAG}”这座百年老码头。"
-    ),
-    "resourceful": (
-        "when the main microphone failed, a {WORD_TAG} technician quickly rerouted the audio through a backup mixer.",
-        "主麦克风突发故障时，一位“{MEANING_TAG}”的技术员迅速通过备用调音台重新接通了音频。"
-    ),
-    "rife": (
-        "speculation about the upcoming curriculum changes was {WORD_TAG} in the hallways until the dean published the official memo.",
-        "在院长发布正式备忘录之前，关于课程调整的种种猜测在走廊里一度十分“{MEANING_TAG}”。"
-    ),
-    "right": (
-        "stepping {WORD_TAG} into the sunlit courtyard, they saw the bulletin board already updated with the schedule.",
-        "他们转向“{MEANING_TAG}”步入洒满阳光的庭院，看见公告栏上已经贴出了最新日程。"
-    ),
-    "scrimp": (
-        "to afford the field-trip train tickets, the photography club had to {WORD_TAG} on printing supplies for two months.",
-        "为了凑齐外出采风的火车票钱，摄影社不得不在印刷耗材上连续“{MEANING_TAG}”了两个月。"
-    ),
-    "seclusion": (
-        "retreating into quiet {WORD_TAG} inside the hilltop observatory, the novelist completed her final chapters in peace.",
-        "在山顶天文台安静的“{MEANING_TAG}”之中，小说家心无旁骛地完成了最后几章。"
-    ),
-    "see the punishment through": (
-        "rather than asking for special leniency, the captain accepted the bench suspension and resolved to {WORD_TAG} with dignity.",
-        "队长没有请求特殊宽大处理，而是坦然接受停赛处分，并决心有尊严地“{MEANING_TAG}”。"
-    ),
-    "shirk": (
-        "in a tight-knit project group, no one wanted to {WORD_TAG} their share of the fieldwork.",
-        "在这个配合紧密的项目小组里，没有人愿意“{MEANING_TAG}”自己那份实地调研任务。"
-    ),
-    "single out": (
-        "during the closing remarks, the dean paused to {WORD_TAG} the quiet library staff who had kept the study halls open late.",
-        "在闭幕致辞中，院长特意停顿下来，“{MEANING_TAG}”并表扬了那些默默延时开放自习室的图书馆员工。"
-    ),
-    "sophisticated": (
-        "the seniors demonstrated a remarkably {WORD_TAG} sensor array capable of measuring water clarity in real time.",
-        "高年级学生演示了一套相当“{MEANING_TAG}”的传感器阵列，能够实时监测水体清澈度。"
-    ),
-    "spare no trouble to": (
-        "the local archivist promised to {WORD_TAG} locate the original 1930s harbor ledger before the exhibition opened.",
-        "当地档案员郑重承诺，一定会“{MEANING_TAG}”在展览开幕前找到1930年代的原始港口账册。"
-    ),
-    "speak up for": (
-        "at the town meeting, several students rose to {WORD_TAG} keeping the neighborhood branch library open on Sundays.",
-        "在社区大会上，几名学生先后起身发言，积极“{MEANING_TAG}”社区分馆周日继续开放的倡议。"
-    ),
-    "stalemate": (
-        "after two hours of deadlock, a fresh compromise on shared lab hours finally broke the {WORD_TAG}.",
-        "僵持两小时后，一份关于共享实验室时段的新折中方案终于打破了“{MEANING_TAG}”。"
-    ),
-    "status": (
-        "years of selfless volunteer work earned the retired librarian unmatched civic {WORD_TAG} throughout the town.",
-        "多年无私的志愿服务为这位退休图书管理员赢得了全城无与伦比的公民“{MEANING_TAG}”。"
-    ),
-    "stifle": (
-        "her column argued that healthy classrooms welcomed thoughtful questions instead of letting rigid rules {WORD_TAG} genuine curiosity.",
-        "她的专栏指出，健康的课堂欢迎深思熟虑的提问，而不会让死板的条框去“{MEANING_TAG}”真正的好奇心。"
-    ),
-    "strawman argument": (
-        "the judge identified a textbook {WORD_TAG} when one speaker claimed her opponent wanted to ban all technology instead of merely proposing screen breaks.",
-        "对方明明只是建议安排用眼休息，却被曲解成要全面禁止科技产品，评委一眼认出这是教科书般的“{MEANING_TAG}”。"
-    ),
-    "surplus": (
-        "thanks to careful planning, the charity bake sale ended with a welcome {WORD_TAG} that went straight to the scholarship fund.",
-        "得益于周密策划，慈善义卖最终留下了一笔可观的“{MEANING_TAG}”，并直接注入了奖学金账户。"
-    ),
-    "timidity": (
-        "setting aside her early {WORD_TAG}, the quiet freshman stepped up to the podium and delivered a crystal-clear rebuttal.",
-        "抛开最初的“{MEANING_TAG}”，这位文静的大一女生走上讲台，做出了一番条理极其清晰的反驳。"
-    ),
-    "touch and go": (
-        "for a tense hour before the final demo, the sensor calibration was {WORD_TAG}, until one clean line of code stabilized the reading.",
-        "在最终演示前紧张的一小时里，传感器校准一度“{MEANING_TAG}”，直到一行简洁的代码稳住了读数。"
-    ),
-    "trifle with": (
-        "the lab supervisor emphasized that no student should ever {WORD_TAG} chemical storage protocols.",
-        "实验室主管郑重强调，任何学生都绝不能“{MEANING_TAG}”化学品存放规程。"
-    ),
-    "turmoil": (
-        "even during a week of economic {WORD_TAG}, neighborhood merchants organized a steady food co-op to keep families calm.",
-        "即便在经历了一周的经济“{MEANING_TAG}”之际，社区商户们仍组织起稳健的食品合作社安抚民心。"
-    ),
-    "up": (
-        "glancing {WORD_TAG} at the vaulted ceiling, visitors noticed dates from 1894 painted along the wooden beams.",
-        "访客们“{MEANING_TAG}”望向拱形天花板，发现木梁上绘着1894年的纪念年份。"
-    ),
-    "upbraid": (
-        "rather than choosing to {WORD_TAG} the intern publicly, the editor offered calm, constructive feedback in private.",
-        "主编没有当众“{MEANING_TAG}”那位实习生，而是私下给予了平和且具建设性的反馈。"
-    ),
-    "veto": (
-        "concerned about noise near the dormitories, the residential board voted to {WORD_TAG} the late-night construction permit.",
-        "考虑到宿舍区附近的噪音问题，宿管委员会投票决定“{MEANING_TAG}”这项深夜施工许可。"
-    ),
-    "vindictive": (
-        "the counselor observed that holding onto a {WORD_TAG} grudge only clouded judgment when a team needed to move forward together.",
-        "辅导老师感叹，在团队需要携手前行时，怀揣“{MEANING_TAG}”的怨恨只会蒙蔽理性的判断。"
-    ),
-    "visual display": (
-        "a crisp {WORD_TAG} at the front of the hall mapped every water-quality reading across the county in real time.",
-        "礼堂前方一块清晰的“{MEANING_TAG}”实时绘制出了全县每一处的水质监测数据。"
-    ),
-    "vital": (
-        "clear primary sources proved {WORD_TAG} to separating verified history from decades-old neighborhood gossip.",
-        "清晰的一手史料对于将真实历史与流传数十年的坊间传闻区分开来显得“{MEANING_TAG}”。"
-    ),
-    "voracity": (
-        "she read through the entire stack of nineteenth-century journals with remarkable {WORD_TAG}, taking neat notes on every chapter.",
-        "她以惊人的求知“{MEANING_TAG}”通读了整摞十九世纪期刊，并在每一章旁写下工整笔记。"
-    ),
-    "ware": (
-        "along the harbor market stalls, local potters arranged handmade ceramic {WORD_TAG} glazed in deep coastal blue.",
-        "沿着海港市集的摊位，当地陶艺师整齐陈列着施以深海蓝釉的手工陶瓷“{MEANING_TAG}”。"
-    ),
-    "well-meaning": (
-        "although his advice was genuinely {WORD_TAG}, he realized he first needed to listen to what the residents actually wanted.",
-        "尽管他的建议确实是“{MEANING_TAG}”，但他意识到自己首先得倾听居民们真正的需求。"
-    ),
-    "wild guess": (
-        "instead of hazarding a {WORD_TAG} about the manuscript's origin, the historian tested the paper's watermark under soft light.",
-        "历史学者没有对这份手稿的出处做“{MEANING_TAG}”，而是在柔光下仔细检验了纸张水印。"
-    ),
-    "wilt": (
-        "by late afternoon, the cut daisies on the windowsill had begun to {WORD_TAG} in the warm sunlight, echoing the team's fatigue.",
-        "到了傍晚时分，窗台上的雏菊在温热阳光下开始微微“{MEANING_TAG}”，恰好映照出团队的倦意。"
-    ),
-    "with the highest intensity": (
-        "during the final rehearsal, the quartet played the closing movement {WORD_TAG}, earning a hushed stillness before the applause.",
-        "在最后一次彩排中，四重奏以“{MEANING_TAG}”奏响终章，在掌声响起前赢得了全场屏息的寂静。"
-    ),
-    "yellow-page": (
-        "digging through a 1978 {WORD_TAG} directory finally revealed the street address of the long-closed print shop.",
-        "翻查一本1978年的“{MEANING_TAG}”工商名录，最终查出了那家早已歇业的印刷厂街道地址。"
-    ),
-    "zenith": (
-        "old photographs showed the harbor district at its commercial {WORD_TAG} in the early twentieth century.",
-        "泛黄的老照片定格了二十世纪初这座海港区正处商业“{MEANING_TAG}”时的繁华景象。"
-    ),
-    "zero in on": (
-        "filtering out the background noise, the researchers managed to {WORD_TAG} the single discrepancy in the ledger.",
-        "剔除无关干扰信息后，研究人员终于成功“{MEANING_TAG}”账册中那处唯一的数据出入。"
-    ),
+    "a class act": [
+        "everyone cheered because {HERO} was truly {WORD_TAG}, sharing {PROP} even with the shyest monster.",
+        "全场欢呼起来，因为{HERO_CN}真是位“{MEANING_TAG}”，连最害羞的小怪兽都分到了{PROP_CN}。"
+    ],
+    "abound": [
+        "{PLACE} started to {WORD_TAG} with tiny dancing frogs and piles of {PROP}!",
+        "{PLACE_CN}里突然开始“{MEANING_TAG}”着跳舞小青蛙和成堆的{PROP_CN}！"
+    ],
+    "abstain": [
+        "when {HERO} asked who wanted to eat pickle ice cream, {SIDEKICK} chose to {WORD_TAG} and hid under a chair.",
+        "当{HERO_CN}问谁想吃酸黄瓜冰淇淋时，{SIDEKICK_CN}果断选择“{MEANING_TAG}”，一头钻到椅子底下。"
+    ],
+    "accelerate": [
+        "{HERO} pushed the giant turbo pedal to {WORD_TAG} straight past {PLACE} at rocket speed!",
+        "{HERO_CN}一脚踩下巨型加速踏板，以火箭般的速度“{MEANING_TAG}”冲过了{PLACE_CN}！"
+    ],
+    "ad hominem": [
+        "instead of proving where the missing pizza went, {SIDEKICK} yelled an {WORD_TAG} insult about {HERO}'s funny hat!",
+        "{SIDEKICK_CN}不解释披萨去哪儿了，反而对着{HERO_CN}的怪帽子发起了“{MEANING_TAG}”！"
+    ],
+    "adequate": [
+        "we checked our pockets and smiled because we had {WORD_TAG} snacks and {PROP} to survive the crazy night.",
+        "我们翻了翻口袋笑了起来，因为手头有“{MEANING_TAG}”的零食和{PROP_CN}熬过这个疯狂的夜晚。"
+    ],
+    "afterthought": [
+        "as a silly {WORD_TAG}, {HERO} taped a rubber duck onto {PROP}, and it somehow fixed everything!",
+        "作为一个搞笑的“{MEANING_TAG}”，{HERO_CN}随手把一只橡皮鸭粘在{PROP_CN}上，结果居然修好了所有问题！"
+    ],
+    "ajar": [
+        "the secret door to {PLACE} was left slightly {WORD_TAG}, and ten glowing eyes peeked right out at us!",
+        "通往{PLACE_CN}的秘密大门微微“{MEANING_TAG}”，十只发光的大眼睛正从门缝里偷看我们！"
+    ],
+    "assumption": [
+        "{SIDEKICK} made the wild {WORD_TAG} that {PROP} could fly, so it tossed everything out the window!",
+        "{SIDEKICK_CN}做了个离谱的“{MEANING_TAG}”，以为{PROP_CN}会飞，结果把东西全扔出了窗外！"
+    ],
+    "balance out": [
+        "dropping ten watermelons on the left side helped {WORD_TAG} the giant seesaw inside {PLACE}.",
+        "往左边扔下十个大西瓜，终于让{PLACE_CN}里的巨型跷跷板实现了“{MEANING_TAG}”。"
+    ],
+    "be beside oneself with": [
+        "when {PROP} started singing pop songs, {HERO} seemed to {WORD_TAG} pure joy and danced on the table!",
+        "看到{PROP_CN}突然唱起流行歌，{HERO_CN}简直“{MEANING_TAG}”狂喜，直接跳上桌子扭了起来！"
+    ],
+    "be rife with": [
+        "{PLACE} turned out to {WORD_TAG} giggling ghosts hiding behind every single chair.",
+        "大家发现{PLACE_CN}里居然“{MEANING_TAG}”着躲在每把椅子后面偷笑的小幽灵。"
+    ],
+    "bellow": [
+        "{HERO} stood on a giant pizza box and began to {WORD_TAG} so loudly that the windows shook!",
+        "{HERO_CN}站上一个巨型披萨盒，开始放声“{MEANING_TAG}”，把窗户都震得嗡嗡响！"
+    ],
+    "bellwether": [
+        "everyone watched {SIDEKICK}'s glowing nose because it was a magic {WORD_TAG} that warned when trouble was coming.",
+        "大家都盯着{SIDEKICK_CN}发光的鼻子，因为它是预测怪事即将发生的神奇“{MEANING_TAG}”。"
+    ],
+    "beneficiary": [
+        "in the end, a tiny sleepy hamster was the surprise {WORD_TAG} who got all of {PROP} for free!",
+        "结果一只爱打瞌睡的小仓鼠成了意想不到的“{MEANING_TAG}”，白白拿走了全部{PROP_CN}！"
+    ],
+    "blinkered": [
+        "{SIDEKICK} had such a {WORD_TAG} mind that it refused to believe a giant cow was floating right above {PLACE}!",
+        "{SIDEKICK_CN}的想法太“{MEANING_TAG}”了，死活不肯相信一头巨型奶牛正飘在{PLACE_CN}头顶！"
+    ],
+    "botch": [
+        "{SIDEKICK} tried to juggle three bowls of hot soup, only to {WORD_TAG} the trick and splash {HERO}!",
+        "{SIDEKICK_CN}想杂耍抛三碗热汤，结果彻底把表演“{MEANING_TAG}”了，溅了{HERO_CN}一身！"
+    ],
+    "braggart": [
+        "a loud {WORD_TAG} claimed he could eat {PROP} in one bite, then immediately hiccuped rainbow bubbles!",
+        "一个爱炫耀的“{MEANING_TAG}”吹牛说能一口吃掉{PROP_CN}，结果当场打出一串彩虹嗝！"
+    ],
+    "buoy": [
+        "a giant smiling cloud floated down to {WORD_TAG} our spirits and lift {HERO} right off the floor!",
+        "一朵咧嘴大笑的巨型云朵飘下来“{MEANING_TAG}”大家的士气，还顺手把{HERO_CN}托离了地面！"
+    ],
+    "bystander": [
+        "a shocked {WORD_TAG} holding a banana just stared with a wide-open mouth as {HERO} zoomed past!",
+        "一个拿着香蕉的惊呆“{MEANING_TAG}”张大嘴巴，眼睁睁看着{HERO_CN}呼啸而过！"
+    ],
+    "cache": [
+        "{HERO} lifted a loose floor tile and found a secret {WORD_TAG} stuffed with {PROP} and twenty alarm clocks!",
+        "{HERO_CN}掀开一块松动的地砖，发现了一个塞满{PROP_CN}和二十个闹钟的秘密“{MEANING_TAG}”！"
+    ],
+    "canvass": [
+        "{SIDEKICK} ran around {PLACE} with a megaphone to {WORD_TAG} every weird creature for their favorite ice cream flavor.",
+        "{SIDEKICK_CN}拿着大喇叭在{PLACE_CN}里满场跑，挨个“{MEANING_TAG}”每只奇怪生物最爱的冰淇淋口味。"
+    ],
+    "casual": [
+        "even while a giant purple octopus floated overhead, {HERO} stayed totally {WORD_TAG} and sipped orange juice.",
+        "就算头顶飘着一只巨型紫章鱼，{HERO_CN}依然超级“{MEANING_TAG}”地喝着橙汁。"
+    ],
+    "caustic": [
+        "a talking cactus made a {WORD_TAG} joke about {SIDEKICK}'s haircut that made everyone gasp!",
+        "一盆会说话的仙人掌对着{SIDEKICK_CN}的发型开了个“{MEANING_TAG}”的毒舌玩笑，全场倒吸一口凉气！"
+    ],
+    "circumvent": [
+        "to {WORD_TAG} the snoring dragon guarding {PLACE}, {HERO} tiptoed across the ceiling wearing sticky shoes!",
+        "为了“{MEANING_TAG}”守在{PLACE_CN}门口打呼噜的巨龙，{HERO_CN}穿着粘粘鞋从天花板上踮脚爬了过去！"
+    ],
+    "clarification": [
+        "everyone raised their hands asking for {WORD_TAG} after {HERO} shouted a rule in backward penguin language!",
+        "{HERO_CN}用倒着说的企鹅语喊完规则后，所有人齐刷刷举手要求“{MEANING_TAG}”！"
+    ],
+    "clutter": [
+        "we tripped over a wild {WORD_TAG} of mismatched shoes, rubber chickens, and {PROP} in {PLACE}.",
+        "我们在{PLACE_CN}里被一堆乱七八糟的散落鞋子、惨叫鸡和{PROP_CN}组成的“{MEANING_TAG}”绊了个跟头。"
+    ],
+    "commune with": [
+        "{HERO} sat cross-legged on top of {PROP} to quietly {WORD_TAG} a wise old goldfish.",
+        "{HERO_CN}盘腿坐在{PROP_CN}顶上，闭眼与一条充满智慧的老金鱼进行“{MEANING_TAG}”。"
+    ],
+    "comply": [
+        "even the grumpy robot had to {WORD_TAG} when {HERO} waved a giant glowing banana like a magic wand!",
+        "当{HERO_CN}挥舞着一根巨型发光香蕉当魔杖时，连暴躁机器人都乖乖选择“{MEANING_TAG}”！"
+    ],
+    "composure": [
+        "even when three frogs jumped onto her head, {HERO} kept her cool {WORD_TAG} and kept talking.",
+        "就算三只青蛙跳到头顶上，{HERO_CN}依然保持着淡定的“{MEANING_TAG}”，面不改色地继续讲话。"
+    ],
+    "console": [
+        "we brought warm cookies to {WORD_TAG} {SIDEKICK}, who was crying because its pet rock ran away.",
+        "我们端来热饼干去“{MEANING_TAG}”{SIDEKICK_CN}，它正因为自己的宠物石头离家出走而大哭呢。"
+    ],
+    "contrive": [
+        "{HERO} used tape, three umbrellas, and {PROP} to {WORD_TAG} a crazy flying skateboard!",
+        "{HERO_CN}用胶带、三把雨伞和{PROP_CN}“{MEANING_TAG}”出了一块疯狂的飞行滑板！"
+    ],
+    "deep pocket": [
+        "luckily, a rich talking beaver with a {WORD_TAG} showed up and bought giant pizzas for everyone in {PLACE}!",
+        "幸好一只拥有“{MEANING_TAG}”的土豪海狸现身了，给{PLACE_CN}里的每个人都买了超大披萨！"
+    ],
+    "demure": [
+        "the giant spiky monster tried to look shy and {WORD_TAG} while wearing a tiny pink bow!",
+        "那只长满尖刺的巨兽戴着一个迷你粉红蝴蝶结，努力装出一副害羞又“{MEANING_TAG}”的样子！"
+    ],
+    "despondent": [
+        "{SIDEKICK} looked super {WORD_TAG} after dropping its favorite sandwich right into {PROP}.",
+        "{SIDEKICK_CN}把最爱的三明治掉进{PROP_CN}里后，整个人变得超级“{MEANING_TAG}”。"
+    ],
+    "detestable": [
+        "everyone agreed that the evil homework-eating slime had a truly {WORD_TAG} habit of burping garlic.",
+        "大家一致认为，那团爱吃作业的邪恶史莱姆有个实在“{MEANING_TAG}”的毛病——老爱打大蒜味的嗝。"
+    ],
+    "dialogue": [
+        "we watched a hilarious {WORD_TAG} between {HERO} and a stubborn sandwich that refused to be eaten!",
+        "我们围观了一场{HERO_CN}和一块死活不肯被吃掉的倔强三明治之间的爆笑“{MEANING_TAG}”！"
+    ],
+    "dilapidated": [
+        "we spotted a creaky, {WORD_TAG} treehouse floating in the middle of {PLACE} with a neon sign on it.",
+        "我们在{PLACE_CN}正中央发现了一座咯吱作响、破破烂烂的“{MEANING_TAG}”树屋，上面还挂着霓虹灯牌。"
+    ],
+    "dismantle": [
+        "{SIDEKICK} used a tiny plastic fork to {WORD_TAG} the evil alarm clock into twenty bouncing springs!",
+        "{SIDEKICK_CN}拿一把小塑料叉，几下就把邪恶闹钟“{MEANING_TAG}”成了二十个乱蹦的弹簧！"
+    ],
+    "down": [
+        "the giant balloon suddenly zoomed {WORD_TAG} toward {PLACE} and bounced like a huge basketball!",
+        "那个巨型气球突然猛地朝“{MEANING_TAG}”俯冲向{PLACE_CN}，像个大篮球一样弹了起来！"
+    ],
+    "downtrodden": [
+        "{HERO} stood up for the {WORD_TAG} classroom erasers that had been bossed around by giant markers all year.",
+        "{HERO_CN}挺身而出，替一整年都被巨型马克笔欺负的“{MEANING_TAG}”橡皮擦们打抱不平。"
+    ],
+    "draw the line": [
+        "we laughed at the flying cows, but {HERO} had to {WORD_TAG} when a goat tried to eat {PROP}!",
+        "飞天奶牛我们还能笑出来，但当一只山羊试图啃掉{PROP_CN}时，{HERO_CN}必须“{MEANING_TAG}”了！"
+    ],
+    "duplicity": [
+        "we uncovered {SIDEKICK}'s sneaky {WORD_TAG} when it pretended to sleep while secretly stealing {PROP}!",
+        "{SIDEKICK_CN}一边装睡一边偷拿{PROP_CN}，大家当场拆穿了它鬼鬼祟祟的“{MEANING_TAG}”！"
+    ],
+    "embargo": [
+        "{HERO} declared a strict {WORD_TAG} on broccoli inside {PLACE}—not a single green piece could enter!",
+        "{HERO_CN}在{PLACE_CN}里宣布对西兰花实施严格的“{MEANING_TAG}”——连一朵绿菜花都不准进来！"
+    ],
+    "embezzle": [
+        "we caught {SIDEKICK} trying to {WORD_TAG} all the snack coins and hide them inside {PROP}!",
+        "我们当场抓到{SIDEKICK_CN}企图“{MEANING_TAG}”全班的零食硬币，还想藏进{PROP_CN}里！"
+    ],
+    "emblem": [
+        "a shiny golden potato was painted on the wall of {PLACE} as our silly secret {WORD_TAG}.",
+        "{PLACE_CN}的墙上画着一颗闪闪发光的黄金土豆，当成我们搞笑的秘密“{MEANING_TAG}”。"
+    ],
+    "enterprising": [
+        "an {WORD_TAG} little squirrel set up a tiny stand inside {PLACE} selling invisible umbrellas for two shiny coins!",
+        "一只极具头脑、十分“{MEANING_TAG}”的小松鼠在{PLACE_CN}里支了个小摊，两枚亮币卖一把隐形雨伞！"
+    ],
+    "entice": [
+        "{HERO} waved a warm cheesy pizza to {WORD_TAG} the giant grumpy monster out of its hiding spot!",
+        "{HERO_CN}晃动着一块热乎乎的芝士披萨，成功“{MEANING_TAG}”那只暴躁巨兽走出藏身处！"
+    ],
+    "erode": [
+        "the fizzy rainbow soda began to {WORD_TAG} the chocolate floor of {PLACE} until our shoes sank in!",
+        "冒泡泡的彩虹汽水开始“{MEANING_TAG}”{PLACE_CN}的巧克力地板，把我们的鞋都陷了进去！"
+    ],
+    "farce": [
+        "the serious talent show turned into a total {WORD_TAG} when ten ducks marched across the stage wearing socks!",
+        "十只穿着袜子的鸭子排着队走过舞台时，严肃的才艺表演瞬间变成了一场彻底的“{MEANING_TAG}”！"
+    ],
+    "fling out": [
+        "{SIDEKICK} got so excited that it started to {WORD_TAG} handfuls of glitter and {PROP} into the air!",
+        "{SIDEKICK_CN}激动得忘乎所以，开始往半空中一把把“{MEANING_TAG}”亮片和{PROP_CN}！"
+    ],
+    "flounder": [
+        "{SIDEKICK} tried to skate on melted butter and began to {WORD_TAG} wildly like a floppy pancake!",
+        "{SIDEKICK_CN}试图在融化的黄油上溜冰，结果像张软趴趴的煎饼一样原地拼命“{MEANING_TAG}”！"
+    ],
+    "forte": [
+        "juggling five pineapples while humming a cartoon tune turned out to be {HERO}'s secret {WORD_TAG}!",
+        "一边哼动画片主题曲一边杂耍五个大菠萝，居然是{HERO_CN}深藏不露的“{MEANING_TAG}”！"
+    ],
+    "futile": [
+        "chasing a soap bubble with a giant broom was totally {WORD_TAG}, because it just bounced off {HERO}'s nose!",
+        "拿着大扫帚追肥皂泡简直是白费力气的“{MEANING_TAG}”，因为它直接在{HERO_CN}鼻尖上弹飞了！"
+    ],
+    "get bogged down": [
+        "we did not want to {WORD_TAG} in a giant puddle of sticky marshmallow goo right outside {PLACE}!",
+        "我们可不想在{PLACE_CN}门口那摊黏糊糊的巨型棉花糖泥潭里“{MEANING_TAG}”！"
+    ],
+    "gigantic": [
+        "a {WORD_TAG} rubber duck taller than the school bus squeezed right through the door of {PLACE}!",
+        "一只比校车还高的“{MEANING_TAG}”橡皮鸭硬生生挤进了{PLACE_CN}的大门！"
+    ],
+    "graphic": [
+        "{SIDEKICK} drew a super {WORD_TAG} comic on the wall showing a giant taco chasing our math teacher!",
+        "{SIDEKICK_CN}在墙上画了一幅超级“{MEANING_TAG}”的漫画——一个巨型玉米卷正满街追着数学老师跑！"
+    ],
+    "grueling": [
+        "climbing a hundred stairs made of bouncy jelly was a truly {WORD_TAG} workout for our tired legs!",
+        "爬上一百级会弹跳的果冻楼梯，对我们发酸的双腿来说真是一场“{MEANING_TAG}”魔鬼训练！"
+    ],
+    "gruesome": [
+        "someone opened a lunchbox from last year and saw a {WORD_TAG} green sandwich that actually hissed at us!",
+        "有人打开一个去年的旧饭盒，里面那块“{MEANING_TAG}”的绿色三明治居然还冲我们哈气！"
+    ],
+    "guesstimate": [
+        "{HERO} took a wild {WORD_TAG} and yelled that there were exactly nine million jellybeans inside {PROP}!",
+        "{HERO_CN}胡乱做了个“{MEANING_TAG}”，大喊{PROP_CN}里正好装着九百万颗糖豆！"
+    ],
+    "harbinger": [
+        "a single flying waffle spinning in circles was a sure {WORD_TAG} that weird magic was starting in {PLACE}!",
+        "一片在半空打转的飞天华夫饼，绝对是{PLACE_CN}即将发生离奇魔法的明显“{MEANING_TAG}”！"
+    ],
+    "hasty generalization": [
+        "{SIDEKICK} ate one sour grape and made a {WORD_TAG}, shouting that every purple thing in the universe is evil!",
+        "{SIDEKICK_CN}只吃了一颗酸葡萄就犯了“{MEANING_TAG}”，大喊全宇宙所有紫色的东西都是坏蛋！"
+    ],
+    "havoc": [
+        "a runaway lawnmower zipped through {PLACE} and caused total {WORD_TAG} with flying pillows everywhere!",
+        "一台失控的割草机冲进{PLACE_CN}，枕头满天飞，造成了彻头彻尾的“{MEANING_TAG}”！"
+    ],
+    "hazard": [
+        "a giant banana peel glowing in the dark was a major {WORD_TAG} right in the middle of {PLACE}!",
+        "一块在黑暗中发着光的巨型香蕉皮横在{PLACE_CN}正中央，成了头号“{MEANING_TAG}”！"
+    ],
+    "hearth": [
+        "we huddled around a glowing magic {WORD_TAG} where marshmallows toasted themselves and sang little songs.",
+        "我们围坐在一个发光的魔法“{MEANING_TAG}”旁，棉花糖们居然自己烤熟还哼起了小曲。"
+    ],
+    "heartrending": [
+        "{SIDEKICK} sang a {WORD_TAG} goodbye song to a cold slice of pizza until even the robots started crying!",
+        "{SIDEKICK_CN}对着一片凉掉的披萨唱了一首“{MEANING_TAG}”的告别情歌，连机器人都听哭了！"
+    ],
+    "horrid": [
+        "a {WORD_TAG} smell of burnt socks and fish ice cream drifted out from behind {PROP}!",
+        "一阵烤焦袜子混着鱼味冰淇淋的“{MEANING_TAG}”怪味从{PROP_CN}后面飘了出来！"
+    ],
+    "hospitable": [
+        "the purple alien was surprisingly {WORD_TAG}, welcoming us to {PLACE} with warm cocoa and fuzzy slippers!",
+        "那只紫色外星人出奇地“{MEANING_TAG}”，端着热可可和毛绒拖鞋欢迎我们来到{PLACE_CN}！"
+    ],
+    "implore": [
+        "we dropped to our knees to {WORD_TAG} {HERO} not to press the giant shiny 'CHAOS' button!",
+        "我们扑通一声跪下来“{MEANING_TAG}”{HERO_CN}千万别按那个闪闪发光的“大混乱”按钮！"
+    ],
+    "infamous": [
+        "everyone knew the {WORD_TAG} story of the sneaky goat that ate the entire school band's sheet music!",
+        "人人都听过那个“{MEANING_TAG}”的传说——有只鬼鬼祟祟的山羊一口气吃光了校乐队所有乐谱！"
+    ],
+    "innumerable": [
+        "when we opened the locker in {PLACE}, {WORD_TAG} tiny paper airplanes zoomed out like a tornado!",
+        "我们一打开{PLACE_CN}里的储物柜，“{MEANING_TAG}”迷你纸飞机像龙卷风一样呼啸着飞了出来！"
+    ],
+    "kernel": [
+        "inside {SIDEKICK}'s goofy ten-minute speech about cheese, there was actually one smart {WORD_TAG} of truth!",
+        "在{SIDEKICK_CN}长达十分钟的胡说八道芝士演讲里，居然藏着一颗机智的真相“{MEANING_TAG}”！"
+    ],
+    "lair": [
+        "we tiptoed behind the giant washing machine and discovered the secret {WORD_TAG} of the sock-stealing monster!",
+        "我们踮脚绕到巨型洗衣机后面，发现了偷袜子怪兽的秘密“{MEANING_TAG}”！"
+    ],
+    "lavish": [
+        "{HERO} threw a {WORD_TAG} midnight party in {PLACE} with a chocolate fountain and ten dancing llamas!",
+        "{HERO_CN}在{PLACE_CN}里办了一场超级“{MEANING_TAG}”的午夜派对，有巧克力喷泉和十只跳舞羊驼！"
+    ],
+    "lax": [
+        "because the guard cat was super {WORD_TAG} and took naps all day, twenty ducks sneaked into {PLACE}!",
+        "因为门卫大猫管得太“{MEANING_TAG}”了、整天呼呼大睡，二十只鸭子大摇大摆溜进了{PLACE_CN}！"
+    ],
+    "left": [
+        "turning {WORD_TAG} past the singing refrigerator, we found a secret slide going straight into {PLACE}!",
+        "绕过会唱歌的冰箱往“{MEANING_TAG}”一拐，我们发现了一条直通{PLACE_CN}的秘密滑梯！"
+    ],
+    "leisurely": [
+        "while everyone screamed and ran, {HERO} took a {WORD_TAG} ride on a giant turtle holding {PROP}!",
+        "就在大家尖叫着四处逃跑时，{HERO_CN}抱着{PROP_CN}骑在巨型乌龟背上来了一场“{MEANING_TAG}”慢游！"
+    ],
+    "lethargic": [
+        "after eating five giant bowls of {PROP}, the fierce dragon turned totally {WORD_TAG} and snored on the rug!",
+        "一口气吃下五大碗{PROP_CN}后，凶猛的巨龙彻底变得“{MEANING_TAG}”，趴在地毯上呼呼大睡！"
+    ],
+    "lionize": [
+        "the crowd began to {WORD_TAG} a tiny puppy simply because it caught a flying pancake in mid-air!",
+        "全场观众疯狂“{MEANING_TAG}”一只小奶狗，仅仅因为它在半空中精准接住了一张飞天煎饼！"
+    ],
+    "make a clean breast of": [
+        "with chocolate all over its face, {SIDEKICK} finally decided to {WORD_TAG} eating {PROP}!",
+        "{SIDEKICK_CN}满脸沾着巧克力，终于决定老老实实“{MEANING_TAG}”，承认自己偷吃了{PROP_CN}！"
+    ],
+    "malady": [
+        "the funny doctor said {SIDEKICK} caught a weird {WORD_TAG} that made it speak only in rhyme!",
+        "怪医生说{SIDEKICK_CN}得了一种离奇的“{MEANING_TAG}”，害得它张嘴只能说押韵的打油诗！"
+    ],
+    "mar": [
+        "a giant splat of purple jam flew across {PLACE} and threatened to {WORD_TAG} our shiny trophy!",
+        "一大坨紫色果酱横穿{PLACE_CN}飞了过来，差点“{MEANING_TAG}”我们闪亮的奖杯！"
+    ],
+    "mass merchandiser": [
+        "a giant space {WORD_TAG} parked outside {PLACE}, selling one million glow-in-the-dark toothbrushes on sale!",
+        "一家巨型太空“{MEANING_TAG}”停在{PLACE_CN}外头，正在大甩卖一百万支夜光牙刷！"
+    ],
+    "melancholy": [
+        "a funny wave of {WORD_TAG} hit {SIDEKICK} when its favorite floating balloon drifted up to the moon.",
+        "看着最爱的气球一路飘向月球，{SIDEKICK_CN}突然涌起一阵搞笑的“{MEANING_TAG}”。"
+    ],
+    "mellifluous": [
+        "to everyone's shock, the grumpy giant toad sang in a sweet, {WORD_TAG} voice like an opera star!",
+        "令所有人惊掉下巴的是，那只暴躁巨型蟾蜍竟然唱出了歌剧明星般甜美“{MEANING_TAG}”的歌声！"
+    ],
+    "mellow": [
+        "after eating three magic pickles, the roaring monster turned super {WORD_TAG} and started hugging {PROP}!",
+        "吃下三根魔法酸黄瓜后，咆哮的怪兽瞬间变得超级“{MEANING_TAG}”，抱住{PROP_CN}温柔蹭了起来！"
+    ],
+    "meticulously": [
+        "a tiny mouse with glasses {WORD_TAG} stacked fifty tiny cheese cubes into a tower inside {PLACE}!",
+        "一只戴眼镜的小老鼠在{PLACE_CN}里“{MEANING_TAG}”把五十块迷你芝士丁叠成了一座高塔！"
+    ],
+    "misdemeanor": [
+        "the cat police said juggling tomatoes in {PLACE} was only a tiny {WORD_TAG}, not a big crime!",
+        "猫咪警察说在{PLACE_CN}里抛番茄玩只算轻微的“{MEANING_TAG}”，不算什么大罪！"
+    ],
+    "morbid": [
+        "{SIDEKICK} had a weird, {WORD_TAG} habit of naming every spider in {PLACE} after famous kings!",
+        "{SIDEKICK_CN}有个古怪又“{MEANING_TAG}”的癖好——总爱用历史名王的名字给{PLACE_CN}里的每只蜘蛛起名！"
+    ],
+    "mull": [
+        "{HERO} sat upside down in a beanbag chair to {WORD_TAG} over whether to trade {PROP} for a flying pig.",
+        "{HERO_CN}倒挂在懒人沙发里仔细“{MEANING_TAG}”，纠结要不要拿{PROP_CN}去换一头会飞的小猪。"
+    ],
+    "narrative": [
+        "nobody believed our wild {WORD_TAG} until a glowing alien duck walked right behind us and waved!",
+        "起初没人相信我们离谱的“{MEANING_TAG}”，直到一只发光的外星鸭子从我们身后走过还挥了挥翅膀！"
+    ],
+    "nautical mile": [
+        "our giant bathtub boat floated one whole {WORD_TAG} across the indoor soup sea in {PLACE}!",
+        "我们的巨型浴缸小船在{PLACE_CN}的室内浓汤大海里整整漂了一“{MEANING_TAG}”！"
+    ],
+    "nepotism": [
+        "everyone laughed at the obvious {WORD_TAG} when {HERO} gave the 'Best Dancer' prize to its own pet hamster!",
+        "{HERO_CN}把“最佳舞者奖”直接颁给了自家宠物仓鼠，大家都被这种明目张胆的“{MEANING_TAG}”逗笑了！"
+    ],
+    "nomadic": [
+        "a silly {WORD_TAG} tribe of walking armchairs kept moving from room to room across {PLACE}!",
+        "一群搞笑的“{MEANING_TAG}”会走路扶手椅部落，在{PLACE_CN}里不停地从一个房间搬家到另一个房间！"
+    ],
+    "non-sequitur": [
+        "when asked who broke the lamp, {SIDEKICK} blurted out a total {WORD_TAG}: 'Bananas wear pajamas on Tuesdays!'",
+        "被问到谁打碎了台灯时，{SIDEKICK_CN}脱口而出一个彻底的“{MEANING_TAG}”：“香蕉星期二穿睡衣！”"
+    ],
+    "notorious": [
+        "a {WORD_TAG} raccoon wearing a tiny cape was famous all over {PLACE} for stealing homework and leaving pickles!",
+        "一只披着小斗篷、在{PLACE_CN}里“{MEANING_TAG}”的浣熊专门偷作业本，还会原地留下一根酸黄瓜！"
+    ],
+    "of one's own accord": [
+        "nobody even asked, yet the guilty toaster walked into {PLACE} {WORD_TAG} and returned ten socks!",
+        "根本没人催它，那台心虚的烤面包机竟然“{MEANING_TAG}”走进{PLACE_CN}，交出了十只袜子！"
+    ],
+    "on the warpath": [
+        "after someone hid its favorite spoon, {HERO} went totally {WORD_TAG}, stomping around {PLACE} like Godzilla!",
+        "有人藏起它最爱的汤勺后，{HERO_CN}彻底“{MEANING_TAG}”，像哥斯拉一样在{PLACE_CN}里怒气冲冲地踏步！"
+    ],
+    "ordeal": [
+        "getting stuck inside a giant bouncy castle with three angry geese was a truly funny {WORD_TAG}!",
+        "和三只暴躁大鹅一起被困在巨型充气城堡里，真是一场让人哭笑不得的“{MEANING_TAG}”！"
+    ],
+    "overbearing": [
+        "a tiny bossy chihuahua acted so {WORD_TAG} that even the giant T-Rex obeyed its orders in {PLACE}!",
+        "一只霸道的小吉娃娃表现得太“{MEANING_TAG}”了，连巨型霸王龙在{PLACE_CN}里都乖乖听它指挥！"
+    ],
+    "overture": [
+        "as a friendly {WORD_TAG}, the alien offered {HERO} a shiny blue cupcake that glowed like a flashlight!",
+        "作为友好的“{MEANING_TAG}”，外星人递给{HERO_CN}一个像手电筒一样发着蓝光的杯子蛋糕！"
+    ],
+    "pact": [
+        "{HERO} and {SIDEKICK} made a pinky-promise {WORD_TAG} never to wake the snoring bear in {PLACE}!",
+        "{HERO_CN}和{SIDEKICK_CN}拉钩立下“{MEANING_TAG}”，发誓绝不吵醒{PLACE_CN}里打呼噜的大熊！"
+    ],
+    "pamper": [
+        "we watched ten tiny robots {WORD_TAG} a spoiled fat cat with warm towels and endless {PROP}!",
+        "我们亲眼看见十个小机器人用热毛巾和源源不断的{PROP_CN}拼命“{MEANING_TAG}”一只被宠坏的大胖猫！"
+    ],
+    "parasite": [
+        "a sneaky little gremlin clung to {HERO}'s backpack like a {WORD_TAG}, eating snacks without doing any work!",
+        "一只鬼鬼祟祟的小精灵像“{MEANING_TAG}”一样死死扒在{HERO_CN}书包上，只蹭零食绝不干活！"
+    ],
+    "parch": [
+        "eating a mountain of super salty crackers started to {WORD_TAG} {SIDEKICK}'s throat until it croaked like a frog!",
+        "狂炫了一座超咸饼干山后，{SIDEKICK_CN}的嗓子被彻底“{MEANING_TAG}”，发出了青蛙般的呱呱声！"
+    ],
+    "pawn shop": [
+        "{SIDEKICK} ran into a glowing midnight {WORD_TAG} and tried to trade a smelly shoe for {PROP}!",
+        "{SIDEKICK_CN}冲进一家发光的午夜“{MEANING_TAG}”，试图拿一只臭鞋去换{PROP_CN}！"
+    ],
+    "persist": [
+        "even when rainbow rain poured inside {PLACE}, {HERO} chose to {WORD_TAG} and finish the crazy treasure hunt!",
+        "就算{PLACE_CN}里下起了彩虹大雨，{HERO_CN}依然决定“{MEANING_TAG}”完成这场离奇寻宝！"
+    ],
+    "pester": [
+        "a tiny talking fly followed {HERO} everywhere to {WORD_TAG} it with silly knock-knock jokes!",
+        "一只会说话的小苍蝇寸步不离跟着{HERO_CN}，不停拿冷笑话“{MEANING_TAG}”它！"
+    ],
+    "piecemeal": [
+        "we rebuilt the exploded robot {WORD_TAG}, accidentally putting a teapot where its left ear should be!",
+        "我们“{MEANING_TAG}”重新拼装那台炸开的机器人，一不小心把茶壶装在了它左耳朵的位置！"
+    ],
+    "pontificate": [
+        "a pompous frog wearing a tiny crown started to {WORD_TAG} for twenty minutes about why mud is delicious!",
+        "一只戴迷你皇冠的傲慢青蛙站在桌子上，装模作样地“{MEANING_TAG}”了二十分钟泥巴为什么美味！"
+    ],
+    "prescribed": [
+        "the silly robot nurse {WORD_TAG} three giggles and one giant bowl of {PROP} as our magic medicine!",
+        "搞笑的机器人护士给我们“{MEANING_TAG}”了神奇药方：大笑三声，再配一大碗{PROP_CN}！"
+    ],
+    "puny": [
+        "next to the giant moose in {PLACE}, the shouting monster looked so {WORD_TAG} it could fit in a teacup!",
+        "站在{PLACE_CN}里那头巨型驼鹿旁边，狂吼的小怪兽显得超级“{MEANING_TAG}”，小得都能塞进茶杯里！"
+    ],
+    "quest": [
+        "{HERO} grabbed a broomstick and began a wild {WORD_TAG} across {PLACE} to rescue the missing golden donut!",
+        "{HERO_CN}抓起一把扫帚，在{PLACE_CN}里踏上了拯救失踪黄金甜甜圈的离奇“{MEANING_TAG}”！"
+    ],
+    "quibble": [
+        "while the floor was turning into lava-flavored jelly, {SIDEKICK} stopped to {WORD_TAG} over who got the bigger spoon!",
+        "地板都快变成岩浆味果冻了，{SIDEKICK_CN}居然停下来为了谁的勺子更大而“{MEANING_TAG}”！"
+    ],
+    "random": [
+        "{HERO} pressed a {WORD_TAG} red button, and suddenly it rained squeaky rubber ducks inside {PLACE}!",
+        "{HERO_CN}顺手按了一个“{MEANING_TAG}”红按钮，{PLACE_CN}里立刻下起了惨叫橡皮鸭大雨！"
+    ],
+    "rant": [
+        "{SIDEKICK} stood on a trash can and started to {WORD_TAG} wildly because its ice cream cone had no sprinkles!",
+        "{SIDEKICK_CN}踩在垃圾桶上疯狂“{MEANING_TAG}”，只因为它的冰淇淋蛋筒上没撒彩色糖针！"
+    ],
+    "ratify": [
+        "all fifty talking pigeons stamped their tiny feet in cheese to {WORD_TAG} the new 'No Homework on Fridays' law!",
+        "五十只会说话的鸽子把小爪子沾满芝士按在纸上，正式“{MEANING_TAG}”了“周五零作业”新法！"
+    ],
+    "rationing": [
+        "with only one giant pizza left in {PLACE}, {HERO} started strict {WORD_TAG}—one tiny crumb per monster!",
+        "{PLACE_CN}里只剩最后一张大披萨了，{HERO_CN}只好实行严格“{MEANING_TAG}”——每只怪兽分一丁点面包屑！"
+    ],
+    "red herring": [
+        "the glowing purple footprint turned out to be a sneaky {WORD_TAG} planted by a giggling duck!",
+        "地上那个发光的紫色脚印原来是只偷笑的鸭子故意留下的“{MEANING_TAG}”！"
+    ],
+    "redouble": [
+        "hearing the giant alarm clock tick faster, we had to {WORD_TAG} our speed and sprint out of {PLACE}!",
+        "听见巨型闹钟滴答声越来越快，我们只好“{MEANING_TAG}”速度，拼命冲出{PLACE_CN}！"
+    ],
+    "regal": [
+        "a fat orange tabby walked into {PLACE} wearing a sparkling cape, looking super proud and {WORD_TAG}!",
+        "一只胖橘猫披着闪亮披风踱步走进{PLACE_CN}，那架势骄傲又“{MEANING_TAG}”！"
+    ],
+    "reinforce": [
+        "we used giant waffles and duct tape to {WORD_TAG} our pillow fort before the meatball storm hit!",
+        "在肉丸风暴袭来之前，我们用巨型华夫饼和胶带拼命“{MEANING_TAG}”我们的枕头堡垒！"
+    ],
+    "resourceful": [
+        "our {WORD_TAG} friend turned two lunch trays and {PROP} into a working hoverboard in ten seconds!",
+        "我们超“{MEANING_TAG}”的小伙伴仅用十秒钟，就把两个餐盘和{PROP_CN}改造成了悬浮滑板！"
+    ],
+    "rife": [
+        "rumors were {WORD_TAG} around {PLACE} that the school flagpole turns into a giant candy cane at midnight!",
+        "{PLACE_CN}里关于“学校旗杆半夜会变成巨型拐杖糖”的离奇传闻四处“{MEANING_TAG}”！"
+    ],
+    "right": [
+        "we jumped {WORD_TAG} over a sleeping hippo and landed softly on a giant pile of {PROP}!",
+        "我们往“{MEANING_TAG}”一跃跳过一头打呼噜的河马，稳稳落在一大堆{PROP_CN}上！"
+    ],
+    "scrimp": [
+        "{SIDEKICK} tried to {WORD_TAG} on snacks all week just so it could buy a tiny jetpack for its pet turtle!",
+        "{SIDEKICK_CN}整整一周在零食上拼命“{MEANING_TAG}”，只为了给自家宠物乌龟买个迷你喷气背包！"
+    ],
+    "seclusion": [
+        "a shy wizard hid in total {WORD_TAG} inside a giant empty cereal box in the corner of {PLACE}.",
+        "一位害羞的魔法师躲在{PLACE_CN}角落一个巨型空麦片盒里，享受彻底的“{MEANING_TAG}”。"
+    ],
+    "see the punishment through": [
+        "caught painting mustaches on every clock, {SIDEKICK} had to {WORD_TAG} by washing a hundred sticky spoons!",
+        "给每面挂钟画小胡子被当场抓包后，{SIDEKICK_CN}只好乖乖“{MEANING_TAG}”，洗完一百把黏糊糊的汤勺！"
+    ],
+    "shirk": [
+        "whenever it was time to clean up {PROP}, {SIDEKICK} tried to {WORD_TAG} its duty by pretending to be a lamp!",
+        "每次轮到收拾{PROP_CN}，{SIDEKICK_CN}就假装自己是一盏台灯，企图“{MEANING_TAG}”干活！"
+    ],
+    "single out": [
+        "a giant glowing spotlight dropped from the roof to {WORD_TAG} {HERO} as the surprise karaoke champion!",
+        "天花板上射下一束巨型聚光灯，一眼就“{MEANING_TAG}”了{HERO_CN}当今晚的惊喜K歌冠军！"
+    ],
+    "sophisticated": [
+        "a penguin in a tiny bow tie acted super {WORD_TAG} while sipping fizzy soda with its pinky up!",
+        "一只系着小领结的企鹅翘着兰花指喝汽水，装出一副超级“{MEANING_TAG}”的优雅模样！"
+    ],
+    "spare no trouble to": [
+        "{HERO} decided to {WORD_TAG} build a giant cheese trap and catch the giggling sock thief in {PLACE}!",
+        "{HERO_CN}决定“{MEANING_TAG}”搭一个巨型芝士陷阱，抓住{PLACE_CN}里那个偷笑的袜子大盗！"
+    ],
+    "speak up for": [
+        "when the bossy toaster blamed a tiny muffin, {HERO} stepped forward to {WORD_TAG} the innocent cake!",
+        "霸道的烤面包机冤枉小马芬蛋糕时，{HERO_CN}挺身而出，大声“{MEANING_TAG}”这块无辜的小蛋糕！"
+    ],
+    "stalemate": [
+        "the staring contest between {HERO} and a giant owl reached a total {WORD_TAG} because neither one blinked!",
+        "{HERO_CN}和巨型猫头鹰的瞪眼大赛陷入了彻底的“{MEANING_TAG}”，因为俩人谁也不肯眨眼！"
+    ],
+    "status": [
+        "wearing a shiny plastic crown gave {SIDEKICK} instant celebrity {WORD_TAG} among all the ducks in {PLACE}!",
+        "头顶一顶闪亮塑料皇冠，瞬间让{SIDEKICK_CN}在{PLACE_CN}的鸭子群里获得了明星般的“{MEANING_TAG}”！"
+    ],
+    "stifle": [
+        "we bit our lips trying to {WORD_TAG} our loud giggles when {HERO}'s hat suddenly sneezed!",
+        "{HERO_CN}头上的帽子突然自己打了个大喷嚏，我们咬紧嘴唇拼命“{MEANING_TAG}”快憋不住的大笑！"
+    ],
+    "strawman argument": [
+        "when we asked for less homework, {SIDEKICK} used a {WORD_TAG}, yelling 'So you want to throw all books into space?!'",
+        "我们只是想少点作业，{SIDEKICK_CN}却使出“{MEANING_TAG}”，大喊“所以你们想把所有书都扔进太空吗？！”"
+    ],
+    "surplus": [
+        "a magic machine glitched in {PLACE} and created a wild {WORD_TAG} of three thousand squeaky rubber ducks!",
+        "{PLACE_CN}里的魔法机器出了故障，一口气制造出三千只惨叫橡皮鸭的离谱“{MEANING_TAG}”！"
+    ],
+    "timidity": [
+        "even though the purple bear was huge, it showed funny {WORD_TAG} and hid behind {HERO} when a tiny mouse squeaked!",
+        "虽然紫毛大熊体型巨大，却露出搞笑的“{MEANING_TAG}”，小老鼠一吱吱叫它就躲到了{HERO_CN}身后！"
+    ],
+    "touch and go": [
+        "balancing ten bowls of soup on one skateboard was super {WORD_TAG}, wobbling wildly all across {PLACE}!",
+        "踩着一块滑板端着十碗汤在{PLACE_CN}里左摇右晃，场面简直惊险到“{MEANING_TAG}”！"
+    ],
+    "trifle with": [
+        "a neon sign warned us never to {WORD_TAG} the grumpy fridge, or it would freeze our shoes solid!",
+        "一块霓虹灯牌警告我们千万别“{MEANING_TAG}”那台暴躁冰箱，否则它会把我们的鞋冻成冰坨！"
+    ],
+    "turmoil": [
+        "total {WORD_TAG} broke out inside {PLACE} when {PROP} suddenly began floating up to the ceiling!",
+        "当{PROP_CN}突然漂浮着飞向天花板时，整个{PLACE_CN}瞬间爆发了彻底的“{MEANING_TAG}”！"
+    ],
+    "up": [
+        "the glowing elevator shot straight {WORD_TAG} through the roof of {PLACE} like a giant soda rocket!",
+        "发光电梯像一枚巨型汽水火箭一样，笔直向“{MEANING_TAG}”冲破了{PLACE_CN}的屋顶！"
+    ],
+    "upbraid": [
+        "an angry granny duck waddled over to {WORD_TAG} {SIDEKICK} for tracking mud all over {PROP}!",
+        "一只暴躁的鸭奶奶摇摇摆摆走过来，狠狠“{MEANING_TAG}”了把泥巴踩满{PROP_CN}的{SIDEKICK_CN}！"
+    ],
+    "veto": [
+        "{HERO} slammed a giant red rubber stamp down to {WORD_TAG} the crazy plan of putting anchovies in milkshakes!",
+        "{HERO_CN}啪地拍下巨型红印章，当场“{MEANING_TAG}”了往奶昔里加咸鱼的疯狂提议！"
+    ],
+    "vindictive": [
+        "a {WORD_TAG} squirrel remembered who took its acorn and dropped twenty pine cones right onto {SIDEKICK}'s head!",
+        "一只超级“{MEANING_TAG}”的松鼠记仇谁拿了它的橡果，从树上朝{SIDEKICK_CN}脑袋扔了二十个松果！"
+    ],
+    "visual display": [
+        "the sky inside {PLACE} lit up with a wild {WORD_TAG} of neon dancing tacos and fireworks!",
+        "{PLACE_CN}的半空中亮起了一场疯狂的霓虹跳舞玉米卷烟花“{MEANING_TAG}”！"
+    ],
+    "vital": [
+        "holding onto {PROP} was super {WORD_TAG}—without it, we would float all the way to Mars!",
+        "死死抱紧{PROP_CN}简直太“{MEANING_TAG}”了——没了它，我们就会一路飘到火星上去！"
+    ],
+    "voracity": [
+        "a tiny fluffy hamster ate a sandwich three times its own size with scary {WORD_TAG}!",
+        "一只毛茸茸的小仓鼠以惊人的“{MEANING_TAG}”，一口气吞下了比自己大三倍的三明治！"
+    ],
+    "ware": [
+        "a friendly goblin opened its giant coat in {PLACE} to show off weird glowing {WORD_TAG} like invisible socks!",
+        "一只友好的小哥布林在{PLACE_CN}里敞开大衣，炫耀它那些奇怪发光的“{MEANING_TAG}”，比如隐形袜子！"
+    ],
+    "well-meaning": [
+        "a {WORD_TAG} robot tried to help {HERO} get ready for school, but accidentally poured orange juice into its shoes!",
+        "一个“{MEANING_TAG}”的机器人想帮{HERO_CN}准备上学，却好心办坏事，把橙汁倒进了它的鞋里！"
+    ],
+    "wild guess": [
+        "when the magic door asked for a secret password, {HERO} took a {WORD_TAG} and yelled 'CHEESY WAFFLES!'—and it opened!",
+        "魔法大门要口令时，{HERO_CN}随口来了个“{MEANING_TAG}”，大喊一声“芝士华夫饼！”——门居然真开了！"
+    ],
+    "wilt": [
+        "the giant talking sunflowers in {PLACE} started to {WORD_TAG} dramatically whenever someone told a bad pun!",
+        "只要有人讲冷笑话，{PLACE_CN}里那些会说话的巨型向日葵就会戏精般地瞬间“{MEANING_TAG}”！"
+    ],
+    "with the highest intensity": [
+        "the hamster DJ cranked up the disco music {WORD_TAG} until every chair in {PLACE} started jumping!",
+        "仓鼠DJ把迪斯科音乐开到“{MEANING_TAG}”，震得{PLACE_CN}里每把椅子都跟着蹦了起来！"
+    ],
+    "yellow-page": [
+        "{HERO} flipped through a giant glowing space {WORD_TAG} book to call an emergency alien plumber!",
+        "{HERO_CN}翻开一本巨型发光太空“{MEANING_TAG}”，紧急呼叫外星水管工来救场！"
+    ],
+    "zenith": [
+        "the crazy party reached its {WORD_TAG} when a giant cake exploded into flying confetti and {PROP}!",
+        "当一块巨型蛋糕炸出漫天彩纸和{PROP_CN}时，这场离奇派对彻底达到了“{MEANING_TAG}”！"
+    ],
+    "zero in on": [
+        "using giant cardboard binoculars, {HERO} managed to {WORD_TAG} the runaway sandwich hiding behind {PROP}!",
+        "{HERO_CN}举起巨型纸板望远镜，一眼就“{MEANING_TAG}”了躲在{PROP_CN}后面逃跑的三明治！"
+    ]
 }
 
-# Clean, classroom-safe fallback templates for any custom user-added words outside the 137 EC list
-FALLBACK_TEMPLATES_BY_POS = {
-    "infinitive_to": [
-        ("determined to uphold high standards, the team promised to {WORD_TAG} verify every detail before publication.",
-         "为了坚持高标准，团队承诺在发布前一定“{MEANING_TAG}”核实每一处细节。"),
-    ],
-    "prep_verb": [
-        ("during the afternoon seminar, the group paused to {WORD_TAG} the most urgent issue on the agenda.",
-         "在下午的研讨会上，小组专门停下来“{MEANING_TAG}”议程中最紧迫的问题。"),
-    ],
-    "verb_plan": [
-        ("working together calmly, the students figured out how to {WORD_TAG} the proposal before the deadline.",
-         "学生们沉着协作，赶在截止日期前设法“{MEANING_TAG}”了这项方案。"),
-    ],
-    "verb_intrans": [
-        ("faced with unexpected scrutiny, the experienced speaker chose to {WORD_TAG} with steady composure.",
-         "面对意料之外的审视，经验丰富的发言者依然从容地选择“{MEANING_TAG}”。"),
-    ],
-    "adj_thing": [
-        ("everyone on the review board noticed how unexpectedly {WORD_TAG} the final draft turned out to be.",
-         "评审委员会的每个人都注意到，最终定稿竟显得如此“{MEANING_TAG}”。"),
-    ],
-    "adverb": [
-        ("checking each reference twice, the researcher proceeded {WORD_TAG} through the archived files.",
-         "反复核对每一条引文后，研究员“{MEANING_TAG}”推进着档案梳理工作。"),
-    ],
-    "noun_a_an": [
-        ("those who knew her work best agreed that she was truly {WORD_TAG}.",
-         "最熟悉她工作的人都一致认为，她确实是“{MEANING_TAG}”。"),
-    ],
-    "noun_countable": [
-        ("reviewing the records carefully, they recognized {ART} {WORD_TAG} that reshaped how they understood the case.",
-         "仔细翻阅档案后，他们辨认出一个重塑整件事认知的“{MEANING_TAG}”。"),
-    ],
-    "noun_uncountable": [
-        ("the quiet conversation soon revealed a deeper sense of {WORD_TAG} beneath the surface.",
-         "这场平静的谈话很快揭示了表象之下更深层的“{MEANING_TAG}”。"),
-    ],
-    "fallback": [
-        ("writing the term {WORD_TAG} at the top of her margin notes, she underscored its relevance to the whole discussion.",
-         "她在页边笔记的顶部写下“{MEANING_TAG}”，着重标出它与整场讨论的紧密联系。"),
-    ],
-}
+DEFAULT_FALLBACK_BEATS = [
+    ("right in the middle of {PLACE}, {HERO} shouted '{WORD_TAG}' while juggling {PROP}!",
+     "就在{PLACE_CN}正中央，{HERO_CN}一边杂耍{PROP_CN}一边大喊着“{MEANING_TAG}”！"),
+    ("{SIDEKICK} tried to explain {WORD_TAG} to a confused duck holding {PROP}!",
+     "{SIDEKICK_CN}正努力向一只抱着{PROP_CN}的懵圈鸭子解释什么叫“{MEANING_TAG}”！"),
+    ("a giant neon sign flashed {WORD_TAG} across {PLACE} as {PROP} started bouncing!",
+     "{PROP_CN}开始乱蹦时，一块巨型霓虹牌在{PLACE_CN}里疯狂闪烁着“{MEANING_TAG}”！"),
+]
 
 
-def clean_cn_gloss(meaning):
-    """Extract a clean, natural Chinese gloss for inline story embedding."""
-    text = (meaning or "").strip()
-    if not text:
-        return ""
-    text = re.sub(
-        r"^(?:\(?\b(?:n|v|vt|vi|adj|adv|prep|conj|idiom|phrasal verb)\b\.?\)?[\s:：]*)",
-        "", text, flags=re.IGNORECASE
-    )
-    cleaned = re.sub(r"[（\(][^）\)]*[）\)]", "", text).strip()
-    if not cleaned:
-        cleaned = text
-    primary = re.split(r"[；;/]", cleaned)[0].strip(" ，,。.")
-    primary = re.sub(r"(?:做某事|某人|某物)+$", "", primary).strip(" ，,。.")
-    return primary or text
+def _pick_theme(theme_id=None):
+    if theme_id:
+        for t in STORY_THEMES:
+            if t["id"] == theme_id:
+                return t
+    return random.choice(STORY_THEMES)
 
 
-def infer_pos(word, meaning):
-    """Fallback POS classifier for custom user-added words not in WORD_STORY_BEATS."""
-    w_lower = (word or "").strip().lower()
-    m_raw = (meaning or "").strip()
-    m_lower = m_raw.lower()
-
-    if w_lower.endswith(" to") and " " in w_lower:
-        return "infinitive_to"
-    if w_lower.startswith(("a ", "an ")):
-        return "noun_a_an"
-    if re.search(r"\b(with|of|on|at|in|for|from|into|about)$", w_lower) and " " in w_lower:
-        return "prep_verb"
-    if re.match(r"^(\(?adv\.?\)?)\b", m_lower) or (m_raw.endswith("地") and not m_raw.endswith("土地")):
-        return "adverb"
-    if re.match(r"^(\(?adj\.?\)?)\b", m_lower) or m_raw.endswith("的"):
-        return "adj_thing"
-    if re.match(r"^(\(?vt\.?\)?)\b", m_lower):
-        return "verb_plan"
-    if re.match(r"^(\(?vi\.?\)?)\b", m_lower):
-        return "verb_intrans"
-    if re.match(r"^(\(?v\.?\)?)\b", m_lower):
-        return "verb_plan" if " " not in w_lower else "verb_intrans"
-    if re.match(r"^(\(?n\.?\)?)\b", m_lower):
-        return "noun_countable"
-    if " " not in w_lower:
-        if w_lower.endswith("ly"):
-            return "adverb"
-        if w_lower.endswith(("tion", "sion", "ment", "ness", "ity", "ism", "ance", "ence", "ship", "logy")):
-            return "noun_countable"
-        if w_lower.endswith(("ous", "ful", "less", "able", "ible", "ive", "al", "ic", "ish")):
-            return "adj_thing"
-    return "fallback"
-
-
-def pick_article(word):
-    w = (word or "").strip().lower()
-    if not w:
-        return "a"
-    return "an" if w[0] in "aeiou" else "a"
-
-
-def _capitalize_first(s):
+def _cap_first(s):
+    s = s.strip()
     if not s:
         return s
     return s[0].upper() + s[1:]
 
 
-def get_story_themes():
-    return [{"id": t["id"], "label": t["label"], "title": t["title"]} for t in STORY_THEMES]
+def _render_beat(word_item, theme, idx, use_connector=False):
+    word = (word_item.get("word") or "").strip()
+    meaning = (word_item.get("meaning") or "").strip()
+    short_m = meaning.split("；")[0].split(";")[0].strip() or meaning
+    key = word.lower()
+
+    hero_en, hero_cn = theme["actors"][idx % len(theme["actors"])]
+    side_en, side_cn = theme["sidekicks"][idx % len(theme["sidekicks"])]
+    prop_en, prop_cn = theme["props"][idx % len(theme["props"])]
+    place_en, place_cn = theme["places"][idx % len(theme["places"])]
+
+    tpl_en, tpl_cn = WORD_STORY_BEATS.get(key, DEFAULT_FALLBACK_BEATS[idx % len(DEFAULT_FALLBACK_BEATS)])
+
+    rep_en = (
+        tpl_en
+        .replace("{HERO}", hero_en)
+        .replace("{SIDEKICK}", side_en)
+        .replace("{PROP}", prop_en)
+        .replace("{PLACE}", place_en)
+    )
+    rep_cn = (
+        tpl_cn
+        .replace("{HERO_CN}", hero_cn)
+        .replace("{SIDEKICK_CN}", side_cn)
+        .replace("{PROP_CN}", prop_cn)
+        .replace("{PLACE_CN}", place_cn)
+    )
+
+    conn_en, conn_cn = ("", "")
+    if use_connector and theme.get("connectors"):
+        conn_en, conn_cn = theme["connectors"][idx % len(theme["connectors"])]
+
+    plain_en = (conn_en + rep_en).replace("{WORD_TAG}", f"{word} ({short_m})")
+    if not conn_en:
+        plain_en = _cap_first(plain_en)
+    plain_cn = (conn_cn + rep_cn).replace("{MEANING_TAG}", short_m)
+
+    word_html = f'<span class="story-word-highlight"><strong>{html.escape(word)}</strong> ({html.escape(short_m)})</span>'
+    meaning_html = f'<span class="story-cn-highlight">{html.escape(short_m)}</span>'
+
+    html_en_base = html.escape(conn_en + rep_en)
+    if not conn_en and html_en_base:
+        html_en_base = html_en_base[0].upper() + html_en_base[1:]
+    html_en = html_en_base.replace(html.escape("{WORD_TAG}"), word_html)
+    html_cn = html.escape(conn_cn + rep_cn).replace(html.escape("{MEANING_TAG}"), meaning_html)
+
+    return {
+        "word": word,
+        "en": plain_en,
+        "cn": plain_cn,
+        "html_en": html_en,
+        "html_cn": html_cn,
+    }
 
 
-def generate_story(error_words, theme_id=None):
-    """
-    Generate a grammatically natural, classroom-ready bilingual story
-    weaving every target vocabulary word into authentic English collocations.
-    """
-    if not error_words:
-        return None
-
+def generate_absurd_story(error_words, theme_id=None):
     seen = set()
     unique_words = []
-    for item in error_words:
+    for item in (error_words or []):
         w = (item.get("word") or "").strip()
         m = (item.get("meaning") or "").strip()
-        w_lower = w.lower()
-        if w and w_lower not in seen:
-            seen.add(w_lower)
+        if w and w.lower() not in seen:
+            seen.add(w.lower())
             unique_words.append({"word": w, "meaning": m})
 
+    theme = _pick_theme(theme_id)
     if not unique_words:
-        return None
-
-    theme = None
-    if theme_id:
-        for t in STORY_THEMES:
-            if t["id"] == theme_id:
-                theme = t
-                break
-    if not theme:
-        theme = random.choice(STORY_THEMES)
+        return {
+            "title": theme["title"],
+            "theme_id": theme["id"],
+            "themes": [{"id": t["id"], "label": t["label"], "title": t["title"]} for t in STORY_THEMES],
+            "engine": "bizarre_instant",
+            "engine_label": "离奇脑洞记忆引擎 · 0秒即时生成",
+            "paragraphs": [{
+                "en": theme["intro_en"],
+                "cn": theme["intro_cn"],
+                "html_en": html.escape(theme["intro_en"]),
+                "html_cn": html.escape(theme["intro_cn"]),
+                "words_used": [],
+            }],
+            "words": [],
+        }
 
     paragraphs = [{
         "en": theme["intro_en"],
@@ -868,52 +1212,7 @@ def generate_story(error_words, theme_id=None):
         "words_used": [],
     }]
 
-    # Build curated beats and group 2 sentences per cohesive body paragraph
-    beats = []
-    for idx, w_item in enumerate(unique_words):
-        w_key = w_item["word"].lower()
-        gloss_cn = clean_cn_gloss(w_item["meaning"])
-        art = pick_article(w_item["word"])
-
-        if w_key in WORD_STORY_BEATS:
-            tpl_en, tpl_cn = WORD_STORY_BEATS[w_key]
-        else:
-            pos = infer_pos(w_item["word"], w_item["meaning"])
-            candidates = FALLBACK_TEMPLATES_BY_POS.get(pos, FALLBACK_TEMPLATES_BY_POS["fallback"])
-            tpl_en, tpl_cn = candidates[idx % len(candidates)]
-
-        use_conn = (idx > 0) and (not _has_leading_clause(tpl_en))
-        if use_conn:
-            conn_en, conn_cn = SAFE_CONNECTORS[idx % len(SAFE_CONNECTORS)]
-            raw_tpl_en = conn_en + tpl_en
-            raw_tpl_cn = conn_cn + tpl_cn
-        else:
-            raw_tpl_en = _capitalize_first(tpl_en)
-            raw_tpl_cn = tpl_cn
-
-        en_text = raw_tpl_en.replace("{ART}", art).replace("{WORD_TAG}", w_item["word"])
-        cn_text = raw_tpl_cn.replace("{MEANING_TAG}", gloss_cn)
-
-        pill_html = (
-            f'<span class="story-vocab-pill" data-word="{html.escape(w_item["word"])}" '
-            f'data-meaning="{html.escape(w_item["meaning"])}">'
-            f'<b class="en-w">{html.escape(w_item["word"])}</b> '
-            f'<small class="cn-m">({html.escape(gloss_cn)})</small></span>'
-        )
-        html_en = html.escape(raw_tpl_en).replace("{ART}", art).replace("{WORD_TAG}", pill_html)
-        html_cn = html.escape(raw_tpl_cn).replace(
-            "{MEANING_TAG}",
-            f'<span class="story-meaning-pill">{html.escape(gloss_cn)}</span>'
-        )
-        beats.append({
-            "en": en_text,
-            "cn": cn_text,
-            "html_en": html_en,
-            "html_cn": html_cn,
-            "word": w_item["word"],
-        })
-
-    # Group into cohesive 2-sentence paragraphs
+    beats = [_render_beat(w, theme, i, use_connector=(i % 2 == 1)) for i, w in enumerate(unique_words)]
     for i in range(0, len(beats), 2):
         chunk = beats[i:i + 2]
         paragraphs.append({
@@ -935,13 +1234,9 @@ def generate_story(error_words, theme_id=None):
     return {
         "title": theme["title"],
         "theme_id": theme["id"],
-        "themes": get_story_themes(),
-        "engine": "curated",
+        "themes": [{"id": t["id"], "label": t["label"], "title": t["title"]} for t in STORY_THEMES],
+        "engine": "bizarre_instant",
+        "engine_label": "离奇脑洞记忆引擎 · 0秒即时生成",
         "paragraphs": paragraphs,
         "words": unique_words,
     }
-
-
-# Backward-compatible alias
-def generate_absurd_story(error_words, theme_id=None):
-    return generate_story(error_words, theme_id=theme_id)
