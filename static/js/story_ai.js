@@ -459,6 +459,916 @@
                 "就在这时，一条发光的大鲸鱼从车窗外游过，"
             ]
         ]
+    },
+    {
+        "id": "dino_gym",
+        "label": "🦖 恐龙体育馆大乱斗 (Dino Gym Chaos)",
+        "title": "Dodgeball with Dinosaurs in the Gym · 恐龙体育馆大乱斗",
+        "intro_en": "When we opened the gym doors for PE class, three giant dinosaurs in neon sweatbands challenged our class to a dodgeball match.",
+        "intro_cn": "体育课推开体育馆大门时，三只戴着霓虹发带的巨型恐龙突然向我们全班发起躲避球挑战！",
+        "ending_en": "After the final whistle blew, the T-Rex signed our sneakers with a giant marker and stomped happily back into the locker room.",
+        "ending_cn": "终场哨响后，霸王龙拿巨型马克笔在我们的运动鞋上签完名，心满意足地迈着大步回了更衣室。",
+        "actors": [
+            [
+                "Coach Rex in neon sweatbands",
+                "戴霓虹发带的霸王龙教练"
+            ],
+            [
+                "a stretchy giraffe referee",
+                "脖子超长的长颈鹿裁判"
+            ],
+            [
+                "a super fast velociraptor goalie",
+                "飞毛腿迅猛龙守门员"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a bouncing basketball with tiny eyes",
+                "一颗长着小眼睛的弹跳篮球"
+            ],
+            [
+                "a tiny triceratops carrying water bottles",
+                "扛着水壶的迷你三角龙"
+            ],
+            [
+                "a loud whistle that talks back",
+                "一只会顶嘴的大嗓门哨子"
+            ]
+        ],
+        "props": [
+            [
+                "a glowing giant dodgeball",
+                "一颗发光巨型躲避球"
+            ],
+            [
+                "a stack of giant dino sneakers",
+                "一摞超大号恐龙运动鞋"
+            ],
+            [
+                "a bucket of fizzy sports punch",
+                "一桶冒泡泡的运动果汁"
+            ]
+        ],
+        "places": [
+            [
+                "the dino-packed school gym",
+                "挤满恐龙的学校体育馆"
+            ],
+            [
+                "the bouncy trampoline basketball court",
+                "弹簧蹦床篮球场"
+            ],
+            [
+                "the giant trophy locker room",
+                "巨型奖杯更衣室"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, Coach Rex blew a foghorn whistle and ",
+                "突然，霸王龙教练吹响雾笛哨子，"
+            ],
+            [
+                "Right then, a glowing dodgeball bounced off the scoreboard and ",
+                "就在这时，发光躲避球弹在记分牌上，"
+            ],
+            [
+                "Out of nowhere, the gym mats started hopping like frogs and ",
+                "莫名其妙地，体操垫像青蛙一样蹦了起来，"
+            ],
+            [
+                "Next, a pterodactyl swooped down from the rafters and ",
+                "紧接着，一只翼龙从屋梁俯冲下来，"
+            ],
+            [
+                "Before we could dodge, the basketball hoop ran away and ",
+                "我们还没来得及躲，篮球架自己长腿跑了，"
+            ],
+            [
+                "Just then, the scoreboard flashed a silly emoji and ",
+                "就在这时，记分牌闪出一个滑稽表情，"
+            ]
+        ]
+    },
+    {
+        "id": "ghost_dorm",
+        "label": "👻 幽灵宿舍睡衣派对 (Ghost Pajama Party)",
+        "title": "Midnight Pajama Party with Friendly Ghosts · 幽灵宿舍睡衣派对",
+        "intro_en": "At midnight, five goofy ghosts wearing striped pajamas floated out of the dorm wall and invited us to a pillow-fight championship.",
+        "intro_cn": "半夜十二点，五只穿着条纹睡衣的搞笑小幽灵从宿舍墙里飘了出来，邀请我们参加枕头大战总决赛！",
+        "ending_en": "Before the morning bell rang, the ghosts tucked everyone back into bed and left glowing glow-stick stars on every pillow.",
+        "ending_cn": "早起铃响前，小幽灵们把大家都塞回被窝，还在每个枕头上留了一颗发光荧光星。",
+        "actors": [
+            [
+                "Captain Boo in striped pajamas",
+                "穿条纹睡衣的幽灵队长阿呜"
+            ],
+            [
+                "a giggling skeleton DJ",
+                "爱笑的骷髅DJ"
+            ],
+            [
+                "a floating teddy bear king",
+                "飘在半空的泰迪熊国王"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a nervous glowing nightlight",
+                "一盏紧张兮兮的发光小夜灯"
+            ],
+            [
+                "a flying feather pillow",
+                "一只会飞的羽毛枕头"
+            ],
+            [
+                "a sneaky ghost puppy",
+                "一只调皮的幽灵小奶狗"
+            ]
+        ],
+        "props": [
+            [
+                "a glowing marshmallow pillow",
+                "一只发光棉花糖枕头"
+            ],
+            [
+                "a jar of giggling starlight",
+                "一罐咯咯笑的星光"
+            ],
+            [
+                "a pair of floating fuzzy slippers",
+                "一双浮空毛绒拖鞋"
+            ]
+        ],
+        "places": [
+            [
+                "the floating bunk-bed dorm",
+                "飘在半空的上下铺宿舍"
+            ],
+            [
+                "the glowing midnight hallway",
+                "发着荧光的午夜走廊"
+            ],
+            [
+                "the secret attic pillow fort",
+                "阁楼里秘密的枕头堡垒"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, a blanket floated up like a magic carpet and ",
+                "突然，一床被子像魔毯一样飘了起来，"
+            ],
+            [
+                "Out of nowhere, feathers exploded like snow and ",
+                "莫名其妙地，枕头羽毛像雪花一样炸开，"
+            ],
+            [
+                "Right then, the bunk beds started spinning slowly and ",
+                "就在这时，上下铺缓缓转起了圈，"
+            ],
+            [
+                "Next, a ghost puppy barked rainbow bubbles and ",
+                "紧接着，幽灵小狗汪汪吐出一串彩虹泡，"
+            ],
+            [
+                "Just then, the alarm clock started beatboxing and ",
+                "就在这时，床头闹钟开始打起B-box，"
+            ],
+            [
+                "Before anyone yawned, the closet door sang a lullaby and ",
+                "大家还没打哈欠，衣柜门唱起了摇篮曲，"
+            ]
+        ]
+    },
+    {
+        "id": "pirate_pool",
+        "label": "🏴‍☠️ 泳池海盗寻宝记 (Pirate Pool Adventure)",
+        "title": "Rubber-Duck Pirates in the School Pool · 泳池海盗寻宝记",
+        "intro_en": "Someone dropped a magic treasure map into the school swimming pool, and a pirate ship made of giant pool floats sailed right out of the deep end!",
+        "intro_cn": "不知谁把一张魔法藏宝图掉进了学校泳池，一艘用巨型泳圈拼成的海盗船立刻从深水区开了出来！",
+        "ending_en": "We finally opened the sunken treasure chest at the bottom of Lane 4 and found two hundred gold chocolate coins and a giant rubber duck.",
+        "ending_cn": "我们终于在第四泳道池底打开了宝箱，里面装着两百枚金币巧克力和一只巨型橡皮鸭！",
+        "actors": [
+            [
+                "Captain Quack, the pirate parrot",
+                "海盗鹦鹉船长嘎嘎"
+            ],
+            [
+                "a surfing octopus captain",
+                "会冲浪的章鱼船长"
+            ],
+            [
+                "a tiny crab with a giant eyepatch",
+                "戴超大眼罩的小螃蟹"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a squeaky lifeguard seagull",
+                "一只惨叫海鸥救生员"
+            ],
+            [
+                "a floating flamingo raft",
+                "一只火烈鸟浮排"
+            ],
+            [
+                "a diving dog in swimming goggles",
+                "戴泳镜的潜水小狗"
+            ]
+        ],
+        "props": [
+            [
+                "a chest of gold chocolate coins",
+                "一箱金币巧克力"
+            ],
+            [
+                "a giant foam pool noodle sword",
+                "一根巨型泡沫泳池宝剑"
+            ],
+            [
+                "a leaky plastic treasure map",
+                "一张漏水的塑料藏宝图"
+            ]
+        ],
+        "places": [
+            [
+                "the pirate swimming pool",
+                "变成海盗湾的学校泳池"
+            ],
+            [
+                "the giant inflatable pirate deck",
+                "巨型充气海盗船甲板"
+            ],
+            [
+                "the bubbly diving-board island",
+                "冒泡泡的跳水台孤岛"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, a giant splash soaked the bleachers and ",
+                "突然，一道巨浪浇湿了看台，"
+            ],
+            [
+                "Right then, a rubber-duck cannon fired foam balls and ",
+                "就在这时，橡皮鸭大炮射出一串泡沫球，"
+            ],
+            [
+                "Out of nowhere, the pool water turned bright turquoise and ",
+                "莫名其妙地，池水变成了荧光蓝绿色，"
+            ],
+            [
+                "Next, a pirate parrot yelled 'Ahoy!' through a megaphone and ",
+                "紧接着，海盗鹦鹉拿着喇叭大喊“起航啦！”，"
+            ],
+            [
+                "Just then, a giant wave lifted the diving board and ",
+                "就在这时，巨浪托起了跳水板，"
+            ],
+            [
+                "Before anyone grabbed a towel, a flamingo float zoomed past and ",
+                "大家还没抓毛巾，一只火烈鸟泳圈呼啸而过，"
+            ]
+        ]
+    },
+    {
+        "id": "robot_bakery",
+        "label": "🤖 失控机器人面包房 (Runaway Robot Bakery)",
+        "title": "The Runaway Robot Bakery Explosion · 失控机器人面包房",
+        "intro_en": "Our science club's baking robot accidentally pressed 'MAX SUGAR', turning the kitchen into a wild frosting volcano with dancing donuts!",
+        "intro_cn": "科学社的烘焙机器人不小心按了“糖分拉满”键，整个厨房瞬间变成糖霜火山，甜甜圈满屋子乱跳！",
+        "ending_en": "After we finally unplugged the robot's disco switch, every student walked home wearing a frosting mustache and carrying warm cupcakes.",
+        "ending_cn": "好不容易拔掉机器人的迪斯科开关后，每个同学都顶着一嘴糖霜胡子，抱着热乎乎的纸杯蛋糕回家了。",
+        "actors": [
+            [
+                "Chef Bot 9000 in a tall baker hat",
+                "戴高厨师帽的 9000 号烘焙机器人"
+            ],
+            [
+                "a giant talking gingerbread man",
+                "巨型会说话的姜饼人"
+            ],
+            [
+                "a speedy toaster on roller wheels",
+                "装了轮子的极速烤面包机"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a bouncing cinnamon roll",
+                "一只弹跳肉桂卷"
+            ],
+            [
+                "a tiny whisk spinning like a helicopter",
+                "像直升机一样旋转的打蛋器"
+            ],
+            [
+                "a giggling waffle maker",
+                "一台爱笑的华夫饼机"
+            ]
+        ],
+        "props": [
+            [
+                "a rocket-powered cupcake tray",
+                "一盘火箭动力纸杯蛋糕"
+            ],
+            [
+                "a giant rainbow frosting cannon",
+                "一门巨型彩虹糖霜炮"
+            ],
+            [
+                "a tower of wobbly jelly donuts",
+                "一座摇摇晃晃的果酱甜甜圈塔"
+            ]
+        ],
+        "places": [
+            [
+                "the runaway robot bakery",
+                "彻底失控的机器人面包房"
+            ],
+            [
+                "the sticky frosting mountain",
+                "黏糊糊的糖霜大山"
+            ],
+            [
+                "the giant glowing oven room",
+                "巨型发光烤箱大厅"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, the oven dinged like a rocket launch and ",
+                "突然，烤箱像火箭发射一样叮咚作响，"
+            ],
+            [
+                "Out of nowhere, pink sprinkles rained from the fan and ",
+                "莫名其妙地，吊扇撒下一场粉色糖针雨，"
+            ],
+            [
+                "Right then, a giant croissant rolled across the counter and ",
+                "就在这时，一个巨型牛角包滚过柜台，"
+            ],
+            [
+                "Next, the frosting cannon hiccuped loudly and ",
+                "紧接着，糖霜大炮大声打了个嗝，"
+            ],
+            [
+                "Just then, twenty tiny muffins formed a conga line and ",
+                "就在这时，二十个小马芬蛋糕排起了长龙舞，"
+            ],
+            [
+                "Before we grabbed an apron, the flour bag popped open and ",
+                "我们还没系上围裙，面粉袋啪地炸开了，"
+            ]
+        ]
+    },
+    {
+        "id": "cheese_moon",
+        "label": "🧀 月球芝士太空站 (Cheese Moon Station)",
+        "title": "Field Trip to the Cheese Moon Station · 月球芝士太空站",
+        "intro_en": "Our school bus took a wrong turn, flew straight into space, and landed on a bouncy moon actually made of warm melted cheddar cheese!",
+        "intro_cn": "校车拐错了一个弯，居然一头冲进太空，降落在了一颗真的用热乎乎融化芝士做成的月球上！",
+        "ending_en": "When the space bus zoomed back to Earth, our sneakers still squeaked with moon cheese and everyone brought home a glowing crater snack.",
+        "ending_cn": "太空校车冲回地球后，我们的鞋底还沾着嘎吱响的月球芝士，每人兜里都揣着一块发光芝士陨石。",
+        "actors": [
+            [
+                "Astronaut Cow in a shiny space helmet",
+                "戴闪亮太空头盔的宇航员奶牛"
+            ],
+            [
+                "a bouncing moon-mouse commander",
+                "一蹦三尺高的月球老鼠指挥官"
+            ],
+            [
+                "a floating satellite with goofy eyes",
+                "一颗长着滑稽大眼睛的卫星"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a tiny rocket-powered hamster",
+                "一只背着小火箭的仓鼠"
+            ],
+            [
+                "a glowing moon rock that giggles",
+                "一块会咯咯笑的发光月球石"
+            ],
+            [
+                "a bouncy alien space dog",
+                "一只弹跳外星太空狗"
+            ]
+        ],
+        "props": [
+            [
+                "a giant slice of glowing moon cheese",
+                "一大块发光月球芝士"
+            ],
+            [
+                "a jetpack filled with fizzy soda",
+                "一个装满汽水的喷气背包"
+            ],
+            [
+                "a shiny silver space lunchbox",
+                "一个亮晶晶的银色太空饭盒"
+            ]
+        ],
+        "places": [
+            [
+                "the bouncy Cheese Moon Station",
+                "软弹弹的月球芝士太空站"
+            ],
+            [
+                "the zero-gravity crater playground",
+                "失重陨石坑游乐场"
+            ],
+            [
+                "the glowing Milky Way snack deck",
+                "发光银河零食甲板"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, everyone bounced ten feet into space and ",
+                "突然，所有人一脚弹到了三米高的半空，"
+            ],
+            [
+                "Out of nowhere, a cheese meteor bounced past like a beach ball and ",
+                "莫名其妙地，一颗芝士流星像沙滩球一样弹过，"
+            ],
+            [
+                "Right then, the space helmet radio played silly polka music and ",
+                "就在这时，太空头盔对讲机放起了搞笑舞曲，"
+            ],
+            [
+                "Next, a herd of space sheep floated past the window and ",
+                "紧接着，一群太空小羊从舷窗外飘过，"
+            ],
+            [
+                "Just then, our boots stuck to a giant cheese puddle and ",
+                "就在这时，我们的靴子粘进了一滩巨型芝士里，"
+            ],
+            [
+                "Before mission control could call, a glowing comet honked like a goose and ",
+                "地面指挥还没来得及呼叫，一颗彗星像大鹅一样鸣笛飞过，"
+            ]
+        ]
+    },
+    {
+        "id": "ninja_hamster",
+        "label": "🐹 忍者仓鼠秘密基地 (Ninja Hamster HQ)",
+        "title": "Secret Mission at Ninja Hamster HQ · 忍者仓鼠秘密基地",
+        "intro_en": "Behind the classroom bookshelf, I found a tiny glowing tunnel leading straight into the secret underground headquarters of twelve ninja hamsters!",
+        "intro_cn": "教室书架后面藏着一条发光小地道，钻进去居然是十二只忍者仓鼠的地下秘密总部！",
+        "ending_en": "Master Whiskers awarded me a tiny black ninja headband and sent me back through the bookshelf with a pocketful of sunflower seeds.",
+        "ending_cn": "胡须大师授予我一条迷你黑色忍者头带，还塞给我满口袋葵花籽，护送我钻回了教室书架。",
+        "actors": [
+            [
+                "Master Whiskers, the ninja hamster boss",
+                "忍者仓鼠老大胡须大师"
+            ],
+            [
+                "a stealthy guinea pig spy",
+                "潜行豚鼠特工"
+            ],
+            [
+                "a karate-chopping chinchilla",
+                "会空手道的龙猫大师"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a tiny mouse carrying a smoke bomb",
+                "拎着烟雾弹的小老鼠"
+            ],
+            [
+                "a spinning hamster wheel drone",
+                "高速旋转的仓鼠滚轮无人机"
+            ],
+            [
+                "a chubby squirrel ninja rookie",
+                "胖嘟嘟的松鼠忍者菜鸟"
+            ]
+        ],
+        "props": [
+            [
+                "a pouch of super-fast sunflower seeds",
+                "一袋极速葵花籽"
+            ],
+            [
+                "a glowing cardboard ninja star",
+                "一枚发光纸板手里剑"
+            ],
+            [
+                "a tiny grappling hook made of spaghetti",
+                "一副意大利面做的抓钩"
+            ]
+        ],
+        "places": [
+            [
+                "the secret Ninja Hamster HQ",
+                "神秘的忍者仓鼠秘密基地"
+            ],
+            [
+                "the giant spinning hamster-wheel room",
+                "巨型仓鼠滚轮训练室"
+            ],
+            [
+                "the underground snack tunnel",
+                "地下零食秘密通道"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, a tiny smoke bomb popped with cinnamon smell and ",
+                "突然，一颗小烟雾弹啪地炸出肉桂香味，"
+            ],
+            [
+                "Right then, three ninja hamsters backflipped off the lamp and ",
+                "就在这时，三只忍者仓鼠从台灯上后空翻落地，"
+            ],
+            [
+                "Out of nowhere, a giant hamster wheel spun at turbo speed and ",
+                "莫名其妙地，巨型滚轮开启涡轮加速，"
+            ],
+            [
+                "Next, a tiny bamboo gong rang across the tunnel and ",
+                "紧接着，地道里响起一声迷你竹锣，"
+            ],
+            [
+                "Just then, sunflower seeds rained from a hidden trapdoor and ",
+                "就在这时，暗门打开下起一阵葵花籽雨，"
+            ],
+            [
+                "Before I could blink, a ninja guinea pig slid down a rope and ",
+                "我还没眨眼，一只豚鼠特工顺着绳子滑了下来，"
+            ]
+        ]
+    },
+    {
+        "id": "wizard_dentist",
+        "label": "🪄 巫师牙医魔法诊所 (Wizard Dentist Clinic)",
+        "title": "Chaos at the Wizard Dentist's Clinic · 巫师牙医魔法诊所",
+        "intro_en": "Instead of a normal checkup, my new dentist wore a starry wizard hat and used a glowing magic wand that made toothbrushes fly around the room!",
+        "intro_cn": "我的新牙医头戴星空巫师帽，手里挥的不是小镜子而是发光魔杖，满屋子牙刷全在天花板上乱飞！",
+        "ending_en": "When the spell wore off, my teeth sparkled like tiny flashlights and the wizard gave me a sticker that actually sang opera!",
+        "ending_cn": "魔法散去后，我的牙齿亮得像小手电筒，巫师牙医还送了我一张真会唱歌剧的贴纸！",
+        "actors": [
+            [
+                "Dr. Sparkle, the wizard dentist",
+                "巫师牙医闪亮博士"
+            ],
+            [
+                "a giant singing molar statue",
+                "一座会唱歌的巨型臼齿雕像"
+            ],
+            [
+                "a flying broomstick nurse",
+                "骑扫帚的飞天护士"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a dancing electric toothbrush",
+                "一支跳踢踏舞的电动牙刷"
+            ],
+            [
+                "a bubbling mint toothpaste cloud",
+                "一团冒泡泡的薄荷牙膏云"
+            ],
+            [
+                "a tiny dragon blowing minty frost",
+                "一只喷薄荷冷气的小龙"
+            ]
+        ],
+        "props": [
+            [
+                "a glowing mint-flavored magic wand",
+                "一根发光薄荷味魔杖"
+            ],
+            [
+                "a giant bottle of sparkling bubble rinse",
+                "一大瓶闪亮泡泡漱口水"
+            ],
+            [
+                "a rainbow floss lasso",
+                "一根彩虹牙线套索"
+            ]
+        ],
+        "places": [
+            [
+                "the Wizard Dentist's floating clinic",
+                "浮空巫师牙医魔法诊所"
+            ],
+            [
+                "the giant spinning dental chair",
+                "巨型旋转魔法牙医椅"
+            ],
+            [
+                "the minty bubble waiting room",
+                "薄荷泡泡候诊大厅"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, a magic toothbrush zoomed by like a jet and ",
+                "突然，一支魔法牙刷像喷气机一样呼啸而过，"
+            ],
+            [
+                "Out of nowhere, purple mint bubbles popped everywhere and ",
+                "莫名其妙地，紫色薄荷泡泡满屋子乱炸，"
+            ],
+            [
+                "Right then, the wizard chair spun three times in the air and ",
+                "就在这时，魔法牙医椅在半空转了三圈，"
+            ],
+            [
+                "Next, a tiny dragon sneezed glittery toothpaste and ",
+                "紧接着，小龙打了个喷嚏喷出闪粉牙膏，"
+            ],
+            [
+                "Just then, the waiting-room fish tank started glowing neon green and ",
+                "就在这时，候诊鱼缸亮起了霓虹绿光，"
+            ],
+            [
+                "Before I could open my mouth, a wand shot out rubber stars and ",
+                "我还没张嘴，魔杖射出一串橡皮小星星，"
+            ]
+        ]
+    },
+    {
+        "id": "shark_library",
+        "label": "🦈 鲨鱼馆长的海底图书馆 (Shark Underwater Library)",
+        "title": "Quiet Please! The Shark's Underwater Library · 鲨鱼馆长的海底图书馆",
+        "intro_en": "At the bottom of a giant glass aquarium, a polite great white shark wearing tiny reading glasses ran the world's strangest waterproof library!",
+        "intro_cn": "在一座巨型玻璃水族箱底，一条戴着迷你老花镜的礼貌大白鲨，居然经营着全世界最离奇的防水图书馆！",
+        "ending_en": "Before we swam back to the surface, Librarian Shark stamped our hands with glowing jellyfish ink and reminded us to return our books on time.",
+        "ending_cn": "游回水面前，鲨鱼馆长用发光水母印泥在我们手背盖了章，温柔提醒大家千万别逾期还书。",
+        "actors": [
+            [
+                "Librarian Shark in reading glasses",
+                "戴老花镜的大白鲨馆长"
+            ],
+            [
+                "a wise giant sea turtle",
+                "博学的巨型大海龟"
+            ],
+            [
+                "an octopus shelving eight books at once",
+                "同时整理八本书的章鱼管理员"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a glowing lanternfish reading lamp",
+                "一条发光灯笼鱼台灯"
+            ],
+            [
+                "a noisy crab whispering 'SHHH!'",
+                "一只拼命嘘声的大螃蟹"
+            ],
+            [
+                "a seahorse pushing a tiny book cart",
+                "推着迷你还书车的小海马"
+            ]
+        ],
+        "props": [
+            [
+                "a waterproof comic book made of kelp",
+                "一本海带做的防水漫画书"
+            ],
+            [
+                "a giant glowing pearl bookmark",
+                "一枚巨型发光珍珠书签"
+            ],
+            [
+                "a bubble-powered library stamp",
+                "一枚泡泡动力借书印章"
+            ]
+        ],
+        "places": [
+            [
+                "the Shark's underwater library",
+                "鲨鱼馆长的海底图书馆"
+            ],
+            [
+                "the sunken coral reading room",
+                "沉船珊瑚阅览室"
+            ],
+            [
+                "the giant glass bubble study dome",
+                "巨型玻璃泡泡自习穹顶"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, a giant bubble floated up carrying ten books and ",
+                "突然，一个巨型泡泡托着十本书飘了上去，"
+            ],
+            [
+                "Right then, Librarian Shark whispered 'Shhh!' so loudly that ",
+                "就在这时，鲨鱼馆长大声嘘了一声，"
+            ],
+            [
+                "Out of nowhere, a school of neon fish formed an arrow and ",
+                "莫名其妙地，一群霓虹小鱼排成箭头，"
+            ],
+            [
+                "Next, an octopus accidentally tossed five encyclopedias and ",
+                "紧接着，章鱼手一滑抛飞了五本百科全书，"
+            ],
+            [
+                "Just then, a friendly whale pressed its nose against the glass and ",
+                "就在这时，一条友好大鲸鱼把鼻子贴在玻璃上，"
+            ],
+            [
+                "Before anyone turned a page, a crab rang the overdue bell and ",
+                "大家还没翻页，螃蟹敲响了逾期还书铃，"
+            ]
+        ]
+    },
+    {
+        "id": "time_toilet",
+        "label": "🚽 时空穿梭校园洗手间 (Time-Travel Restroom)",
+        "title": "Flush to the Future: The Time-Travel Restroom · 时空穿梭校园洗手间",
+        "intro_en": "Stall #3 in the third-floor school restroom had a golden handle—pulling it flashed rainbow lightning and sent us zooming through time!",
+        "intro_cn": "教学楼三楼洗手间三号隔间里有个黄金冲水把手——一拉下去闪电四射，直接把我们送进了时空隧道！",
+        "ending_en": "With one last dramatic flush, we popped right back into the hallway five minutes before the bell, holding a medieval knight's rubber duck.",
+        "ending_cn": "随着最后一声轰鸣，我们准时回到上课前五分钟的走廊，手里还莫名多了一只中世纪骑士的橡皮鸭。",
+        "actors": [
+            [
+                "a confused medieval knight in shiny armor",
+                "一脸懵圈的中世纪铁甲骑士"
+            ],
+            [
+                "a futuristic robot janitor from year 3099",
+                "来自 3099 年的未来机器人保洁员"
+            ],
+            [
+                "a time-traveling caveman with a smartphone",
+                "拿着智能手机的穿越原始人"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a talking golden toilet-paper roll",
+                "一卷会说话的黄金卫生纸"
+            ],
+            [
+                "a flying soap dispenser",
+                "一个会飞的洗手液瓶"
+            ],
+            [
+                "a super loud electric hand dryer",
+                "一台超大声的魔法烘手机"
+            ]
+        ],
+        "props": [
+            [
+                "a glowing golden plunger of destiny",
+                "一根发光命运黄金马桶搋"
+            ],
+            [
+                "a waterproof time-travel pass",
+                "一张防水时空通行证"
+            ],
+            [
+                "a sparkling bubble soap bar",
+                "一块闪闪发光的泡泡肥皂"
+            ]
+        ],
+        "places": [
+            [
+                "the Time-Travel Restroom Stall #3",
+                "三号时空穿梭隔间"
+            ],
+            [
+                "the swirling rainbow time-vortex",
+                "旋转的彩虹时空漩涡"
+            ],
+            [
+                "the futuristic year-3099 hallway",
+                "3099 年的未来教学楼走廊"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, the hand dryer blasted a time whirlwind and ",
+                "突然，烘手机吹出一股时空龙卷风，"
+            ],
+            [
+                "Out of nowhere, the mirror opened like a glowing portal and ",
+                "莫名其妙地，洗手镜像传送门一样打开，"
+            ],
+            [
+                "Right then, a caveman popped out wearing neon sneakers and ",
+                "就在这时，一个穿着霓虹球鞋的原始人蹦了出来，"
+            ],
+            [
+                "Next, giant soap bubbles lifted everyone off the tiles and ",
+                "紧接着，巨型肥皂泡把所有人都托离了瓷砖，"
+            ],
+            [
+                "Just then, a golden clock spun backwards at lightning speed and ",
+                "就在这时，黄金挂钟以闪电速度倒转起来，"
+            ],
+            [
+                "Before anyone washed their hands, a robot knight saluted and ",
+                "大家还没来得及洗手，一位机器人骑士敬了个礼，"
+            ]
+        ]
+    },
+    {
+        "id": "unicorn_bus",
+        "label": "🦄 独角兽校车飞天记 (Flying Unicorn Bus)",
+        "title": "Airborne on the Flying Unicorn School Bus · 独角兽校车飞天记",
+        "intro_en": "Instead of our regular yellow bus, a giant sparkling unicorn with rainbow wings pulled up to the curb and honked a musical horn!",
+        "intro_cn": "今天停在路边的不是普通黄校车，而是一辆长着彩虹翅膀的巨型独角兽校车，喇叭按出来还是交响乐！",
+        "ending_en": "After looping around three puffy clouds, the unicorn bus parachuted smoothly onto the school driveway right before morning homeroom.",
+        "ending_cn": "绕着三朵蓬松白云翻完筋斗后，独角兽校车打开彩虹降落伞，卡着早自习的铃声稳稳降落在校门口。",
+        "actors": [
+            [
+                "Captain Sparkle, the unicorn bus driver",
+                "独角兽校车司机闪亮船长"
+            ],
+            [
+                "a singing cloud dragon",
+                "会唱歌的云朵小龙"
+            ],
+            [
+                "a tiny fairy crossing guard",
+                "拿着荧光指挥棒的小仙女交警"
+            ]
+        ],
+        "sidekicks": [
+            [
+                "a giggling rainbow seat belt",
+                "一条会咯咯笑的彩虹安全带"
+            ],
+            [
+                "a flying backpack with mini wings",
+                "一个长着小翅膀的飞天书包"
+            ],
+            [
+                "a fluffy poodle wearing aviator goggles",
+                "戴飞行员护目镜的毛绒贵宾犬"
+            ]
+        ],
+        "props": [
+            [
+                "a bucket of edible rainbow glitter",
+                "一桶能吃的彩虹亮片糖"
+            ],
+            [
+                "a giant marshmallow parachute",
+                "一顶巨型棉花糖降落伞"
+            ],
+            [
+                "a musical cloud horn",
+                "一只音乐云朵大喇叭"
+            ]
+        ],
+        "places": [
+            [
+                "the Flying Unicorn School Bus",
+                "飞在天上的独角兽校车"
+            ],
+            [
+                "the cotton-candy sky highway",
+                "棉花糖天空高速公路"
+            ],
+            [
+                "the rainbow cloud parking lot",
+                "彩虹云朵空中停车场"
+            ]
+        ],
+        "connectors": [
+            [
+                "Suddenly, the bus sprouted giant rainbow wings and ",
+                "突然，校车展开一对巨型彩虹翅膀，"
+            ],
+            [
+                "Right then, glitter fireworks popped out of the exhaust pipe and ",
+                "就在这时，排气管喷出了一串亮片烟花，"
+            ],
+            [
+                "Out of nowhere, we flew upside down through a double rainbow and ",
+                "莫名其妙地，我们倒着穿过了双彩虹，"
+            ],
+            [
+                "Next, a flock of singing geese flew right beside our seats and ",
+                "紧接着，一群爱唱歌的大鹅和我们并排齐飞，"
+            ],
+            [
+                "Just then, the bus horn played a rock-and-roll solo and ",
+                "就在这时，校车喇叭飙起一段摇滚独奏，"
+            ],
+            [
+                "Before we reached the clouds, a flying backpack sneezed confetti and ",
+                "还没飞进云层，飞天书包打了个喷嚏喷出漫天彩纸，"
+            ]
+        ]
     }
 ];
 
@@ -1139,12 +2049,16 @@
         return out;
     }
 
+    let _lastAutoThemeId = '';
     function pickTheme(themeId) {
         if (themeId) {
             const found = STORY_THEMES.find(t => t.id === themeId);
             if (found) return found;
         }
-        return STORY_THEMES[0];
+        const pool = STORY_THEMES.filter(t => t.id !== _lastAutoThemeId);
+        const chosen = pool[Math.floor(Math.random() * pool.length)] || STORY_THEMES[0];
+        _lastAutoThemeId = chosen.id;
+        return chosen;
     }
 
     function buildBeat(wordItem, theme, idx, useConnector, seedOffset = 0) {
