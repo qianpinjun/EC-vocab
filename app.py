@@ -642,12 +642,14 @@ def api_next_round():
             item.setdefault('antonyms', db_w.get('antonyms', ''))
 
     mistakes_count = len(deduped_errors)
-    needed_extra_count = mistakes_count * 2
+    # Round 1 mistakes do NOT trigger +2 penalty; Round 2 only retests Round 1 mistakes.
+    # +2 random extra words per mistake only applies from Round 2 mistakes onward (Round 3+).
+    needed_extra_count = 0 if round_number <= 2 else mistakes_count * 2
 
     exclude_set = {w['word'].strip().lower() for w in deduped_errors}
-    extra_words = WordModel.get_extra_random_words(user_id, exclude_set, count=needed_extra_count)
+    extra_words = WordModel.get_extra_random_words(user_id, exclude_set, count=needed_extra_count) if needed_extra_count > 0 else []
 
-    if len(extra_words) < needed_extra_count:
+    if needed_extra_count > 0 and len(extra_words) < needed_extra_count:
         shuffled_defaults = list(DEFAULT_DISTRACTORS)
         random.shuffle(shuffled_defaults)
         existing_extra_lower = {ew['word'].strip().lower() for ew in extra_words}

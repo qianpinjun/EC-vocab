@@ -98,6 +98,7 @@ const QuizModule = {
                     clearTimeout(this.autoNextTimer);
                     this.autoNextTimer = null;
                 }
+                this.clearActiveQuizState();
                 document.getElementById('quizArena').style.display = 'none';
                 document.getElementById('quizResultCard').style.display = 'none';
                 document.getElementById('quizStartCard').style.display = 'block';
@@ -399,6 +400,76 @@ const QuizModule = {
         if (desc) desc.textContent = descText;
     },
 
+    saveActiveQuizState() {
+        try {
+            if (!this.questions || !this.questions.length || this.currentIndex >= this.questions.length) {
+                this.clearActiveQuizState();
+                return;
+            }
+            const user = window.EC_CURRENT_USER;
+            const payload = {
+                username: user ? String(user.username || '').toLowerCase() : '',
+                currentMode: this.currentMode,
+                currentListId: this.currentListId,
+                currentRound: this.currentRound,
+                roundBadge: document.getElementById('arenaRoundBadge')?.textContent || '',
+                roundDesc: document.getElementById('arenaRoundDesc')?.textContent || '',
+                questions: this.questions,
+                currentIndex: this.currentIndex,
+                roundMistakes: this.roundMistakes,
+                lastSelfTestConfig: this.lastSelfTestConfig,
+                savedAt: Date.now()
+            };
+            sessionStorage.setItem('ec_active_quiz_v1', JSON.stringify(payload));
+        } catch (e) {}
+    },
+
+    clearActiveQuizState() {
+        try {
+            sessionStorage.removeItem('ec_active_quiz_v1');
+        } catch (e) {}
+    },
+
+    tryRestoreActiveQuiz(user) {
+        try {
+            const raw = sessionStorage.getItem('ec_active_quiz_v1');
+            if (!raw) return false;
+            const st = JSON.parse(raw);
+            if (!st || !Array.isArray(st.questions) || !st.questions.length) return false;
+            const uname = user ? String(user.username || '').toLowerCase() : '';
+            if (st.username && uname && st.username !== uname) return false;
+            if (st.savedAt && Date.now() - Number(st.savedAt) > 6 * 60 * 60 * 1000) {
+                this.clearActiveQuizState();
+                return false;
+            }
+            const idx = Number(st.currentIndex) || 0;
+            if (idx < 0 || idx >= st.questions.length) {
+                this.clearActiveQuizState();
+                return false;
+            }
+            this.currentMode = st.currentMode || 'unit';
+            this.currentListId = st.currentListId ?? null;
+            this.currentRound = Number(st.currentRound) || 1;
+            this.questions = st.questions;
+            this.currentIndex = idx;
+            this.roundMistakes = Array.isArray(st.roundMistakes) ? st.roundMistakes : [];
+            this.lastSelfTestConfig = st.lastSelfTestConfig || null;
+
+            this.showArena();
+            this.updateRoundHeader(
+                st.roundBadge || (this.currentMode === 'selftest' ? '自主自测' : `第 ${this.currentRound} 轮`),
+                st.roundDesc || '已恢复刷新前进度'
+            );
+            this.loadQuestion(idx);
+            if (typeof showToast === 'function') {
+                showToast(`已自动恢复刷新前的测试进度（第 ${idx + 1} / ${this.questions.length} 题）`, 'info');
+            }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
     loadQuestion(index) {
         if (index >= this.questions.length) {
             this.finishCurrentRound();
@@ -407,6 +478,7 @@ const QuizModule = {
 
         this.currentIndex = index;
         this.isAnswering = false;
+        this.saveActiveQuizState();
 
         const q = this.questions[index];
 
@@ -525,6 +597,14 @@ const QuizModule = {
             document.getElementById('qMistakeCount').textContent = this.roundMistakes.length;
         }
 
+        // Persist progress right after answering (advance saved pointer to next question so refresh won't repeat this question)
+        try {
+            const origIdx = this.currentIndex;
+            this.currentIndex = origIdx + 1;
+            this.saveActiveQuizState();
+            this.currentIndex = origIdx;
+        } catch (e) {}
+
         // Report to backend
         try {
             await API.quiz.submitAnswer(
@@ -561,6 +641,7 @@ const QuizModule = {
     },
 
     async finishCurrentRound() {
+        this.clearActiveQuizState();
         document.getElementById('quizArena').style.display = 'none';
         const resultCard = document.getElementById('quizResultCard');
         resultCard.style.display = 'block';
@@ -652,12 +733,21 @@ const QuizModule = {
             this.renderStoryPayload(data.story);
         }
 
-        // 3. Render Penalty Next Round
+        // 3. Render Next Round (Round 1 has NO +2 penalty; +2 penalty only applies from Round 2 mistakes onward)
         penaltySection.style.display = 'block';
-        const neededPenaltyWords = mistakesCount * 2;
-        document.getElementById('penaltyExplain').innerHTML = 
-            `本轮答错 <strong>${mistakesCount}</strong> 个词。<br>` +
-            `根据规则，下一轮将把错词重新打乱考查，并<strong>额外加罚引入 ${neededPenaltyWords} 个随机词汇</strong>（每错1个加2个）继续强化，直到全对！`;
+        const btnPenalty = document.getElementById('btnEnterPenaltyRound');
+        if (this.currentRound === 1) {
+            document.getElementById('penaltyExplain').innerHTML =
+                `第 1 轮答错 <strong>${mistakesCount}</strong> 个词。<br>` +
+                `<strong>第 1 轮不触发加罚</strong>：第 2 轮将<strong>仅重测这 ${mistakesCount} 个错词</strong>（不额外加词），帮你结合上方离奇故事先彻底记住；若第 2 轮及以后仍有错题，才按“每错 1 题加罚 2 词”强化！`;
+            if (btnPenalty) btnPenalty.textContent = `进入第 2 轮错词重测（仅 ${mistakesCount} 题 · 不加罚）`;
+        } else {
+            const neededPenaltyWords = mistakesCount * 2;
+            document.getElementById('penaltyExplain').innerHTML =
+                `第 ${this.currentRound} 轮答错 <strong>${mistakesCount}</strong> 个词。<br>` +
+                `根据后续轮次规则，第 ${this.currentRound + 1} 轮将重测这 ${mistakesCount} 个错词，并<strong>额外加罚引入 ${neededPenaltyWords} 个随机词汇</strong>（每错 1 个加 2 个）继续强化，直到全对！`;
+            if (btnPenalty) btnPenalty.textContent = `进入第 ${this.currentRound + 1} 轮加罚强化训练`;
+        }
     },
 
     renderStoryPayload(story) {
@@ -750,14 +840,22 @@ const QuizModule = {
             this.roundMistakes = [];
 
             this.showArena();
+            const addedCount = Number(res.penalty_added_count || 0);
             this.updateRoundHeader(
                 `第 ${this.currentRound} 轮`,
-                `错词消灭战（原错词 ${res.base_error_count} + 加罚生词 ${res.penalty_added_count}）`
+                addedCount > 0
+                    ? `错词消灭战（原错词 ${res.base_error_count} + 加罚生词 ${addedCount}）`
+                    : `第 1 轮错词专项重测（共 ${res.base_error_count} 题 · 无加罚）`
             );
             this.currentIndex = 0;
             this.loadQuestion(0);
 
-            showToast(`第 ${this.currentRound} 轮强化开启（共 ${this.questions.length} 题）`, 'info');
+            showToast(
+                addedCount > 0
+                    ? `第 ${this.currentRound} 轮加罚强化开启（共 ${this.questions.length} 题）`
+                    : `第 ${this.currentRound} 轮错词重测开启（共 ${this.questions.length} 题 · 不加罚）`,
+                'info'
+            );
         } catch (e) {
             showToast(e.message, 'error');
         }

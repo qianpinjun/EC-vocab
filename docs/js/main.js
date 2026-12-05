@@ -148,6 +148,8 @@ function switchMode(mode, subTab = 'vocab') {
     if (adminWs) adminWs.style.display = mode === 'admin' ? 'block' : 'none';
     if (teacherWs) teacherWs.style.display = mode === 'teacher' ? 'block' : 'none';
 
+    saveActiveTab(mode, subTab);
+
     navButtons.forEach(b => {
         const bMode = b.getAttribute('data-mode');
         const bTab = b.getAttribute('data-tab');
@@ -275,6 +277,24 @@ window.switchMode = switchMode;
 
 const SWR_USER_KEY = 'ec_swr_user_v1';
 const SWR_BOOT_KEY = 'ec_swr_boot_v1';
+const ACTIVE_TAB_KEY = 'ec_active_tab_v1';
+
+function saveActiveTab(mode, subTab = 'vocab') {
+    try {
+        sessionStorage.setItem(ACTIVE_TAB_KEY, JSON.stringify({ mode, subTab }));
+    } catch (e) {}
+}
+
+function readActiveTab() {
+    try {
+        const raw = sessionStorage.getItem(ACTIVE_TAB_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && parsed.mode ? parsed : null;
+    } catch (e) {
+        return null;
+    }
+}
 
 function saveSwrSession(user) {
     try {
@@ -301,6 +321,8 @@ function clearSwrCache() {
         sessionStorage.removeItem(SWR_USER_KEY);
         sessionStorage.removeItem(SWR_BOOT_KEY);
         sessionStorage.removeItem('ec_session_hint_v1');
+        sessionStorage.removeItem(ACTIVE_TAB_KEY);
+        sessionStorage.removeItem('ec_active_quiz_v1');
     } catch (e) {}
 }
 
@@ -379,9 +401,31 @@ function setAuthenticatedUI(user) {
             LeaderboardModule.syncScopeControls(user);
         }
         startSessionWatchdog(user);
-        if (isAdmin) switchMode('admin');
-        else if (isTeacher) switchMode('teacher');
-        else switchMode('portal');
+        const resumedQuiz = window.QuizModule && typeof QuizModule.tryRestoreActiveQuiz === 'function'
+            ? QuizModule.tryRestoreActiveQuiz(user)
+            : false;
+        if (resumedQuiz) {
+            switchMode('vocab', 'quiz');
+        } else {
+            const savedTab = readActiveTab();
+            const canUseTab = savedTab && (
+                savedTab.mode === 'portal' ||
+                savedTab.mode === 'vocab' ||
+                savedTab.mode === 'grammar' ||
+                savedTab.mode === 'ranking' ||
+                (savedTab.mode === 'admin' && isAdmin) ||
+                (savedTab.mode === 'teacher' && isTeacher)
+            );
+            if (canUseTab) {
+                switchMode(savedTab.mode, savedTab.subTab || 'vocab');
+            } else if (isAdmin) {
+                switchMode('admin');
+            } else if (isTeacher) {
+                switchMode('teacher');
+            } else {
+                switchMode('portal');
+            }
+        }
     } else {
         stopSessionWatchdog();
         if (window.OnboardingModule) OnboardingModule.finish(false);

@@ -1317,26 +1317,30 @@ const API = {
                 }
             }
 
-            const neededExtra = deduped.length * 2;
+            // Round 1 mistakes do NOT trigger +2 penalty (Round 2 only retests Round 1 mistakes).
+            // +2 random extra words per mistake only starts from Round 2 mistakes onward (Round 3+).
+            const neededExtra = Number(roundNumber) <= 2 ? 0 : deduped.length * 2;
             const extraSeen = new Set();
             const extraWords = [];
-            for (const w of shuffleArray(store.words)) {
-                const lower = (w.word || '').trim().toLowerCase();
-                if (lower && !seen.has(lower) && !extraSeen.has(lower)) {
-                    extraSeen.add(lower);
-                    extraWords.push(w);
-                }
-                if (extraWords.length >= neededExtra) break;
-            }
-
-            if (extraWords.length < neededExtra) {
-                for (const d of shuffleArray(DEFAULT_DISTRACTORS)) {
-                    const lower = d.word.toLowerCase();
-                    if (!seen.has(lower) && !extraSeen.has(lower)) {
+            if (neededExtra > 0) {
+                for (const w of shuffleArray(store.words)) {
+                    const lower = (w.word || '').trim().toLowerCase();
+                    if (lower && !seen.has(lower) && !extraSeen.has(lower)) {
                         extraSeen.add(lower);
-                        extraWords.push({ id: null, word: d.word, meaning: d.meaning, example_en: '', example_cn: '' });
+                        extraWords.push(w);
                     }
                     if (extraWords.length >= neededExtra) break;
+                }
+
+                if (extraWords.length < neededExtra) {
+                    for (const d of shuffleArray(DEFAULT_DISTRACTORS)) {
+                        const lower = d.word.toLowerCase();
+                        if (!seen.has(lower) && !extraSeen.has(lower)) {
+                            extraSeen.add(lower);
+                            extraWords.push({ id: null, word: d.word, meaning: d.meaning, example_en: '', example_cn: '' });
+                        }
+                        if (extraWords.length >= neededExtra) break;
+                    }
                 }
             }
 
