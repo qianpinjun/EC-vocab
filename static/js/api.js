@@ -200,6 +200,16 @@ const API = {
                 body: JSON.stringify({ list_id: listId })
             });
         },
+        async startCustom(listIds, questionCount = 20, prioritizeWeak = false) {
+            return await fetchJson('/quiz/start_custom', {
+                method: 'POST',
+                body: JSON.stringify({
+                    list_ids: listIds,
+                    question_count: questionCount,
+                    prioritize_weak: Boolean(prioritizeWeak)
+                })
+            });
+        },
         async submitAnswer(wordId, isCorrect, chosenWord, chosenMeaning, context) {
             return await fetchJson('/quiz/submit_answer', {
                 method: 'POST',

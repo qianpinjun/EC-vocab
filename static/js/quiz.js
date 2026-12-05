@@ -2,6 +2,11 @@
 
 const QuizModule = {
     currentListId: null,
+    currentMode: 'unit', // 'unit' | 'selftest'
+    selfTestLists: [],
+    selfTestSelectedIds: new Set(),
+    selfTestCountMode: '20', // numeric string or 'all'
+    lastSelfTestConfig: null,
     currentRound: 1,
     questions: [],
     currentIndex: 0,
@@ -18,6 +23,104 @@ const QuizModule = {
     },
 
     bindEvents() {
+        // Mode Switch: Single Unit vs Self-Test
+        const modeBtns = document.querySelectorAll('#quizModeSwitch .quiz-mode-btn');
+        modeBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const mode = btn.getAttribute('data-quiz-mode') || 'unit';
+                this.setStartMode(mode);
+            });
+        });
+
+        // Self-Test Quick Pool Actions
+        const btnStAll = document.getElementById('btnStSelectAll');
+        if (btnStAll) {
+            btnStAll.addEventListener('click', () => {
+                this.selfTestSelectedIds = new Set(this.selfTestLists.filter(l => (l.word_count || 0) > 0).map(l => Number(l.id)));
+                this.renderSelfTestPool();
+            });
+        }
+        const btnStPackets = document.getElementById('btnStSelectPackets');
+        if (btnStPackets) {
+            btnStPackets.addEventListener('click', () => {
+                this.selfTestSelectedIds = new Set(
+                    this.selfTestLists
+                        .filter(l => /packet\s*[1-4]/i.test(l.name || '') && (l.word_count || 0) > 0)
+                        .map(l => Number(l.id))
+                );
+                this.renderSelfTestPool();
+            });
+        }
+        const btnStClear = document.getElementById('btnStClearPool');
+        if (btnStClear) {
+            btnStClear.addEventListener('click', () => {
+                this.selfTestSelectedIds.clear();
+                this.renderSelfTestPool();
+            });
+        }
+
+        // Self-Test Question Count Presets & Custom Numeric Input
+        const countInput = document.getElementById('selfTestCountInput');
+        const presetBtns = document.querySelectorAll('#selfTestCountPresets .st-count-pill');
+        presetBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const val = btn.getAttribute('data-st-count') || '20';
+                this.selfTestCountMode = val;
+                presetBtns.forEach(b => b.classList.toggle('active', b === btn));
+                if (countInput && val !== 'all') {
+                    countInput.value = val;
+                }
+                this.updateSelfTestSummary();
+            });
+        });
+        if (countInput) {
+            countInput.addEventListener('input', () => {
+                const raw = parseInt(countInput.value, 10);
+                this.selfTestCountMode = Number.isFinite(raw) && raw > 0 ? String(raw) : '1';
+                presetBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-st-count') === this.selfTestCountMode));
+                this.updateSelfTestSummary();
+            });
+        }
+
+        // Launch Self-Test
+        const btnLaunchSelfTest = document.getElementById('btnLaunchSelfTest');
+        if (btnLaunchSelfTest) {
+            btnLaunchSelfTest.addEventListener('click', () => {
+                this.startSelfTest();
+            });
+        }
+
+        // Exit Arena back to Start/Self-Test Panel
+        const btnExitArena = document.getElementById('btnQuizExitToStart');
+        if (btnExitArena) {
+            btnExitArena.addEventListener('click', () => {
+                if (this.autoNextTimer) {
+                    clearTimeout(this.autoNextTimer);
+                    this.autoNextTimer = null;
+                }
+                document.getElementById('quizArena').style.display = 'none';
+                document.getElementById('quizResultCard').style.display = 'none';
+                document.getElementById('quizStartCard').style.display = 'block';
+            });
+        }
+
+        // Self-Test Result Actions
+        const btnStAgain = document.getElementById('btnSelfTestAgain');
+        if (btnStAgain) {
+            btnStAgain.addEventListener('click', () => {
+                this.startSelfTest(this.lastSelfTestConfig);
+            });
+        }
+        const btnStBackConfig = document.getElementById('btnSelfTestBackConfig');
+        if (btnStBackConfig) {
+            btnStBackConfig.addEventListener('click', () => {
+                document.getElementById('quizResultCard').style.display = 'none';
+                document.getElementById('quizArena').style.display = 'none';
+                document.getElementById('quizStartCard').style.display = 'block';
+                this.setStartMode('selftest');
+            });
+        }
+
         // Launch Quiz
         const btnLaunch = document.getElementById('btnLaunchQuiz');
         if (btnLaunch) {
@@ -115,11 +218,153 @@ const QuizModule = {
         }
     },
 
+    setStartMode(mode = 'unit') {
+        const isSelf = mode === 'selftest';
+        document.querySelectorAll('#quizModeSwitch .quiz-mode-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-quiz-mode') === (isSelf ? 'selftest' : 'unit'));
+        });
+        const unitPanel = document.getElementById('quizUnitModePanel');
+        const stPanel = document.getElementById('quizSelfTestPanel');
+        if (unitPanel) unitPanel.style.display = isSelf ? 'none' : 'block';
+        if (stPanel) stPanel.style.display = isSelf ? 'block' : 'none';
+        if (isSelf) this.renderSelfTestPool();
+    },
+
+    syncSelfTestLists(lists, preferredId = null) {
+        this.selfTestLists = Array.isArray(lists) ? lists : [];
+        const validIds = new Set(this.selfTestLists.map(l => Number(l.id)));
+        // Drop deleted IDs
+        this.selfTestSelectedIds = new Set(
+            Array.from(this.selfTestSelectedIds).filter(id => validIds.has(id))
+        );
+        // Default initial selection: Packet 4 if present, else preferredId / first non-empty list
+        if (this.selfTestSelectedIds.size === 0 && this.selfTestLists.length > 0) {
+            const p4 = this.selfTestLists.find(l => /packet\s*4/i.test(l.name || '') && (l.word_count || 0) > 0);
+            if (p4) {
+                this.selfTestSelectedIds.add(Number(p4.id));
+            } else if (preferredId && validIds.has(Number(preferredId))) {
+                this.selfTestSelectedIds.add(Number(preferredId));
+            } else {
+                const firstNonEmpty = this.selfTestLists.find(l => (l.word_count || 0) > 0) || this.selfTestLists[0];
+                if (firstNonEmpty) this.selfTestSelectedIds.add(Number(firstNonEmpty.id));
+            }
+        }
+        this.renderSelfTestPool();
+    },
+
+    renderSelfTestPool() {
+        const grid = document.getElementById('selfTestPoolGrid');
+        if (!grid) return;
+        if (!this.selfTestLists.length) {
+            grid.innerHTML = '<div style="font-size:0.84rem; color:var(--text-muted); padding:0.5rem 0;">暂无可用词库，请先在「词汇库」中录入单词。</div>';
+            this.updateSelfTestSummary();
+            return;
+        }
+        grid.innerHTML = this.selfTestLists.map(l => {
+            const lid = Number(l.id);
+            const selected = this.selfTestSelectedIds.has(lid);
+            const wc = l.word_count || 0;
+            return `
+                <button type="button" class="st-pool-chip ${selected ? 'selected' : ''}" data-st-lid="${lid}" title="${escapeHtml(l.name)}">
+                    <span class="st-pool-chip-left">
+                        <span class="st-pool-check"><i class="fa-solid fa-check"></i></span>
+                        <span class="st-pool-name">${escapeHtml(l.name)}</span>
+                    </span>
+                    <span class="st-pool-count">${wc} 词</span>
+                </button>
+            `;
+        }).join('');
+
+        grid.querySelectorAll('[data-st-lid]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const lid = Number(btn.getAttribute('data-st-lid'));
+                if (this.selfTestSelectedIds.has(lid)) this.selfTestSelectedIds.delete(lid);
+                else this.selfTestSelectedIds.add(lid);
+                this.renderSelfTestPool();
+            });
+        });
+
+        this.updateSelfTestSummary();
+    },
+
+    updateSelfTestSummary() {
+        const summaryEl = document.getElementById('selfTestPoolSummary');
+        const launchBtn = document.getElementById('btnLaunchSelfTest');
+        const selectedLists = this.selfTestLists.filter(l => this.selfTestSelectedIds.has(Number(l.id)));
+        const rawTotal = selectedLists.reduce((acc, l) => acc + (Number(l.word_count) || 0), 0);
+        const countInput = document.getElementById('selfTestCountInput');
+
+        let requestedLabel = '全部';
+        if (this.selfTestCountMode !== 'all') {
+            const n = Math.max(1, parseInt(countInput ? countInput.value : this.selfTestCountMode, 10) || 20);
+            const effective = rawTotal > 0 ? Math.min(n, rawTotal) : n;
+            requestedLabel = rawTotal > 0 && n > rawTotal ? `${effective} 题（已按词池上限调整）` : `${effective} 题`;
+        } else if (rawTotal > 0) {
+            requestedLabel = `全部 ${rawTotal} 词`;
+        }
+
+        if (summaryEl) {
+            summaryEl.textContent = selectedLists.length
+                ? `已选 ${selectedLists.length} 个单元 · 词池约 ${rawTotal} 词`
+                : '请至少勾选 1 个词库单元';
+        }
+        if (launchBtn) {
+            launchBtn.disabled = selectedLists.length === 0 || rawTotal === 0;
+            launchBtn.innerHTML = selectedLists.length && rawTotal > 0
+                ? `<i class="fa-solid fa-bolt"></i> 开始自主自测（${requestedLabel}）`
+                : '<i class="fa-solid fa-bolt"></i> 请先选择有词的单元';
+        }
+    },
+
+    async startSelfTest(overrideConfig = null) {
+        if (this.autoNextTimer) {
+            clearTimeout(this.autoNextTimer);
+            this.autoNextTimer = null;
+        }
+        const listIds = overrideConfig
+            ? overrideConfig.listIds
+            : Array.from(this.selfTestSelectedIds);
+        if (!listIds || !listIds.length) {
+            showToast('请至少勾选 1 个考查词库单元', 'warning');
+            return;
+        }
+        const countInput = document.getElementById('selfTestCountInput');
+        const questionCount = overrideConfig
+            ? overrideConfig.questionCount
+            : (this.selfTestCountMode === 'all' ? 'all' : Math.max(1, parseInt(countInput ? countInput.value : this.selfTestCountMode, 10) || 20));
+        const prioritizeWeak = overrideConfig
+            ? overrideConfig.prioritizeWeak
+            : Boolean(document.getElementById('selfTestPrioritizeWeak')?.checked);
+
+        this.lastSelfTestConfig = { listIds: listIds.slice(), questionCount, prioritizeWeak };
+        this.currentMode = 'selftest';
+        this.currentListId = listIds[0];
+        this.currentRound = 1;
+        this.roundMistakes = [];
+
+        try {
+            const res = await API.quiz.startCustom(listIds, questionCount, prioritizeWeak);
+            this.questions = res.questions || [];
+            if (!this.questions.length) {
+                showToast('所选词池中暂无可用词汇', 'warning');
+                return;
+            }
+            this.showArena();
+            const poolSize = res.pool_size || this.questions.length;
+            this.updateRoundHeader('自主自测', `词池 ${poolSize} 词 · 随机抽取 ${this.questions.length} 题`);
+            this.currentIndex = 0;
+            this.loadQuestion(0);
+        } catch (e) {
+            showToast(e.message, 'error');
+        }
+    },
+
     async startRound1(listId) {
         if (this.autoNextTimer) {
             clearTimeout(this.autoNextTimer);
             this.autoNextTimer = null;
         }
+        this.currentMode = 'unit';
         this.currentListId = listId;
         this.currentRound = 1;
         this.roundMistakes = [];
@@ -354,22 +599,33 @@ const QuizModule = {
         const storySection = document.getElementById('absurdStorySection');
         const penaltySection = document.getElementById('penaltySection');
         const victorySection = document.getElementById('victorySection');
+        const selfTestActions = document.getElementById('selfTestResultActions');
 
         // Reset visibility
         mistakeSection.style.display = 'none';
         storySection.style.display = 'none';
         penaltySection.style.display = 'none';
         victorySection.style.display = 'none';
+        if (selfTestActions) {
+            selfTestActions.style.display = this.currentMode === 'selftest' ? 'flex' : 'none';
+        }
+
+        const totalQ = this.questions.length || 1;
+        const accPct = Math.round(((totalQ - mistakesCount) / totalQ) * 100);
 
         if (allCorrect) {
-            titleElem.textContent = `第 ${this.currentRound} 轮：全对通过`;
-            subElem.textContent = '恭喜！本轮所有考查词汇均已准确掌握。';
+            titleElem.textContent = this.currentMode === 'selftest'
+                ? '自主自测：100% 全对通过！'
+                : `第 ${this.currentRound} 轮：全对通过`;
+            subElem.textContent = `恭喜！本轮共测 ${this.questions.length} 题，正确率 100%。`;
             victorySection.style.display = 'block';
             return;
         }
 
         // If mistakes exist:
-        titleElem.textContent = `第 ${this.currentRound} 轮训练完成`;
+        titleElem.textContent = this.currentMode === 'selftest'
+            ? `自主自测完成 · 正确率 ${accPct}%`
+            : `第 ${this.currentRound} 轮训练完成`;
         subElem.textContent = `共测试 ${this.questions.length} 词，发现 ${mistakesCount} 个需攻克的弱项词汇。`;
 
         // 1. Render Mistake List

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EC Vocabulary Studio - 情境词汇研习系统</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=20261204a">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261205b">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
@@ -367,19 +367,84 @@ dialogue 对话，对白"></textarea>
                 <div id="quizStartCard" class="start-panel">
                     <div class="start-content">
                         <h2>情境选择题训练</h2>
-                        <p class="start-desc">
-                            系统会将所选单元的所有词汇置入真实句式中进行情境盲测。<br>
-                            第 1 轮做错的单词将自动去重并编织为一篇<strong>反差情节记忆故事</strong>；后续轮次中，<strong>每错 1 题将在下一轮加罚 2 个随机词汇</strong>，直至全部答对通关。
-                        </p>
-
-                        <div class="quiz-select-wrap">
-                            <label><i class="fa-solid fa-folder-tree"></i> 选择训练单元：</label>
-                            <select id="quizListSelect" class="form-select select-wide"></select>
+                        <div class="quiz-mode-switch" id="quizModeSwitch">
+                            <button type="button" class="quiz-mode-btn active" data-quiz-mode="unit">
+                                <i class="fa-solid fa-layer-group"></i> 单单元通关
+                            </button>
+                            <button type="button" class="quiz-mode-btn" data-quiz-mode="selftest">
+                                <i class="fa-solid fa-sliders"></i> 自主组卷自测 (Self-Test)
+                            </button>
                         </div>
 
-                        <button class="btn btn-primary btn-large" id="btnLaunchQuiz">
-                            开始第 1 轮情境训练
-                        </button>
+                        <!-- Mode A: Original Single-Unit Practice -->
+                        <div id="quizUnitModePanel">
+                            <p class="start-desc">
+                                系统会将所选单元的所有词汇置入真实句式中进行情境盲测。<br>
+                                第 1 轮做错的单词将自动去重并编织为一篇<strong>反差情节记忆故事</strong>；后续轮次中，<strong>每错 1 题将在下一轮加罚 2 个随机词汇</strong>，直至全部答对通关。
+                            </p>
+
+                            <div class="quiz-select-wrap">
+                                <label><i class="fa-solid fa-folder-tree"></i> 选择训练单元：</label>
+                                <select id="quizListSelect" class="form-select select-wide"></select>
+                            </div>
+
+                            <button class="btn btn-primary btn-large" id="btnLaunchQuiz">
+                                开始第 1 轮情境训练
+                            </button>
+                        </div>
+
+                        <!-- Mode B: Custom Self-Test (Multi-Unit Pool + Custom Question Count) -->
+                        <div id="quizSelfTestPanel" style="display: none;">
+                            <p class="start-desc">
+                                自由勾选任意一个或多个词库组成专属考查词池，并自定义出题数量，随时进行随机抽测与错题复盘。
+                            </p>
+
+                            <div class="st-builder">
+                                <div class="st-section">
+                                    <div class="st-section-head">
+                                        <label><i class="fa-solid fa-cubes"></i> 1. 选择考查词池（可多选单元）</label>
+                                        <div class="st-quick-actions">
+                                            <button type="button" class="st-quick-btn" id="btnStSelectAll">全选</button>
+                                            <button type="button" class="st-quick-btn" id="btnStSelectPackets">Packet 1–4</button>
+                                            <button type="button" class="st-quick-btn" id="btnStClearPool">清空</button>
+                                        </div>
+                                    </div>
+                                    <div class="st-pool-grid" id="selfTestPoolGrid"></div>
+                                    <div class="st-pool-footer">
+                                        <span class="st-pool-summary" id="selfTestPoolSummary">请勾选至少 1 个词库单元</span>
+                                        <label class="st-weak-toggle">
+                                            <input type="checkbox" id="selfTestPrioritizeWeak">
+                                            <span>优先抽选错题 / 未掌握词</span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="st-section">
+                                    <div class="st-section-head">
+                                        <label for="selfTestCountInput"><i class="fa-solid fa-list-ol"></i> 2. 选择自测题目数量</label>
+                                    </div>
+                                    <div class="st-count-row">
+                                        <div class="st-count-presets" id="selfTestCountPresets">
+                                            <button type="button" class="st-count-pill" data-st-count="5">5 题</button>
+                                            <button type="button" class="st-count-pill" data-st-count="10">10 题</button>
+                                            <button type="button" class="st-count-pill active" data-st-count="20">20 题</button>
+                                            <button type="button" class="st-count-pill" data-st-count="30">30 题</button>
+                                            <button type="button" class="st-count-pill" data-st-count="50">50 题</button>
+                                            <button type="button" class="st-count-pill" data-st-count="all">全部</button>
+                                        </div>
+                                        <div class="st-custom-input-wrap">
+                                            <span>自定义</span>
+                                            <input type="number" id="selfTestCountInput" class="form-input st-count-input" min="1" max="300" value="20">
+                                            <span>题</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button type="button" class="btn btn-primary btn-large" id="btnLaunchSelfTest" style="margin-top: 1.15rem;">
+                                <i class="fa-solid fa-bolt"></i> 开始自主自测
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -399,6 +464,7 @@ dialogue 对话，对白"></textarea>
                                 <div class="progress-track" id="qProgressFill" style="width: 0%;"></div>
                             </div>
                         </div>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnQuizExitToStart">退出</button>
                     </div>
 
                     <!-- Question Card -->
@@ -555,6 +621,16 @@ dialogue 对话，对白"></textarea>
                                 <button class="btn btn-primary" id="btnBackToVocab">返回词汇库</button>
                             </div>
                         </div>
+                    </div>
+
+                    <!-- Self-Test Quick Repeat & Reconfigure Actions -->
+                    <div class="st-result-actions" id="selfTestResultActions" style="display: none;">
+                        <button type="button" class="btn btn-primary" id="btnSelfTestAgain">
+                            <i class="fa-solid fa-shuffle"></i> 再来一组随机自测
+                        </button>
+                        <button type="button" class="btn btn-secondary" id="btnSelfTestBackConfig">
+                            <i class="fa-solid fa-sliders"></i> 调整词池与题量
+                        </button>
                     </div>
                 </div>
             </section>
@@ -1467,9 +1543,9 @@ dialogue 对话，对白"></textarea>
     <!-- Scripts (Deferred for non-blocking parallel download & exact execution order) -->
     <script defer src="/static/js/question_bank.js?v=20261129a"></script>
     <script defer src="/static/js/story_ai.js?v=20261129a"></script>
-    <script defer src="/static/js/api.js?v=20261205a"></script>
-    <script defer src="/static/js/vocab.js?v=20261205a"></script>
-    <script defer src="/static/js/quiz.js?v=20261205a"></script>
+    <script defer src="/static/js/api.js?v=20261205b"></script>
+    <script defer src="/static/js/vocab.js?v=20261205b"></script>
+    <script defer src="/static/js/quiz.js?v=20261205b"></script>
     <script defer src="/static/js/grammar_data.js?v=20261127a"></script>
     <script defer src="/static/js/grammar.js?v=20261202b"></script>
     <script defer src="/static/js/leaderboard.js?v=20261201a"></script>

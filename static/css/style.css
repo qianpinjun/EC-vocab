@@ -5052,3 +5052,275 @@ html.ec-auth-checking #ecBootSplash {
         padding: 1.1rem;
     }
 }
+
+/* ============================================================================
+   VOCAB SELF-TEST BUILDER (Multi-Unit Pool + Custom Question Count)
+   ============================================================================ */
+
+.quiz-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem;
+    background: #f3efe6;
+    border: 1px solid var(--border-color, #dcd6c8);
+    border-radius: 10px;
+    margin: 0.5rem auto 1.15rem;
+}
+
+.quiz-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.5rem 1.05rem;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary, #57534e);
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.quiz-mode-btn:hover {
+    color: var(--text-primary, #1c1917);
+}
+
+.quiz-mode-btn.active {
+    background: var(--accent-primary, #1f4b3c);
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(31, 75, 60, 0.18);
+}
+
+.st-builder {
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    margin-top: 0.75rem;
+}
+
+.st-section {
+    background: #faf9f5;
+    border: 1px solid var(--border-color, #e2dcd0);
+    border-radius: 12px;
+    padding: 1rem 1.15rem;
+}
+
+.st-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.75rem;
+}
+
+.st-section-head label {
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: var(--text-primary, #1c1917);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+}
+
+.st-quick-actions {
+    display: inline-flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.st-quick-btn {
+    padding: 0.24rem 0.62rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    border-radius: 6px;
+    border: 1px solid var(--border-color, #d6cfc2);
+    background: #ffffff;
+    color: var(--text-secondary, #57534e);
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+
+.st-quick-btn:hover {
+    border-color: var(--accent-primary, #1f4b3c);
+    color: var(--accent-primary, #1f4b3c);
+}
+
+.st-pool-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.55rem;
+}
+
+.st-pool-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.56rem 0.78rem;
+    border-radius: 9px;
+    border: 1.5px solid var(--border-color, #dcd6c8);
+    background: #ffffff;
+    color: var(--text-primary, #1c1917);
+    font-size: 0.84rem;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.15s ease;
+}
+
+.st-pool-chip:hover {
+    border-color: var(--accent-primary, #1f4b3c);
+}
+
+.st-pool-chip.selected {
+    background: #eef6f2;
+    border-color: var(--accent-primary, #1f4b3c);
+    color: var(--accent-primary, #1f4b3c);
+}
+
+.st-pool-chip-left {
+    display: flex;
+    align-items: center;
+    gap: 0.48rem;
+    min-width: 0;
+}
+
+.st-pool-check {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1.5px solid #c4bdb0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.68rem;
+    flex-shrink: 0;
+    background: #ffffff;
+    color: transparent;
+}
+
+.st-pool-chip.selected .st-pool-check {
+    background: var(--accent-primary, #1f4b3c);
+    border-color: var(--accent-primary, #1f4b3c);
+    color: #ffffff;
+}
+
+.st-pool-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.st-pool-count {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--text-muted, #78716c);
+    background: #f5f2ea;
+    padding: 0.12rem 0.46rem;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+
+.st-pool-chip.selected .st-pool-count {
+    background: #d8ebe2;
+    color: #153c2e;
+}
+
+.st-pool-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-top: 0.75rem;
+    padding-top: 0.68rem;
+    border-top: 1px dashed var(--border-color, #dcd6c8);
+}
+
+.st-pool-summary {
+    font-size: 0.83rem;
+    font-weight: 600;
+    color: var(--accent-primary, #1f4b3c);
+}
+
+.st-weak-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.82rem;
+    color: var(--text-secondary, #57534e);
+    cursor: pointer;
+    user-select: none;
+}
+
+.st-weak-toggle input {
+    accent-color: var(--accent-primary, #1f4b3c);
+}
+
+.st-count-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.st-count-presets {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.st-count-pill {
+    padding: 0.42rem 0.82rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color, #dcd6c8);
+    background: #ffffff;
+    color: var(--text-secondary, #57534e);
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+
+.st-count-pill:hover {
+    border-color: var(--accent-primary, #1f4b3c);
+    color: var(--accent-primary, #1f4b3c);
+}
+
+.st-count-pill.active {
+    background: var(--accent-primary, #1f4b3c);
+    border-color: var(--accent-primary, #1f4b3c);
+    color: #ffffff;
+}
+
+.st-custom-input-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    font-size: 0.84rem;
+    color: var(--text-secondary, #57534e);
+    font-weight: 600;
+}
+
+.st-count-input {
+    width: 78px;
+    padding: 0.38rem 0.55rem;
+    text-align: center;
+    font-weight: 700;
+}
+
+.st-result-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-top: 1.15rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color, #e7e2d7);
+}

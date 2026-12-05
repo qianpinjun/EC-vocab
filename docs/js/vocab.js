@@ -170,6 +170,9 @@ const VocabModule = {
             }
 
             if (quizSelect) quizSelect.value = this.currentListId;
+            if (window.QuizModule && typeof QuizModule.syncSelfTestLists === 'function') {
+                QuizModule.syncSelfTestLists(this.lists, this.currentListId);
+            }
 
             await this.loadWords();
         } catch (e) {

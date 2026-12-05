@@ -492,6 +492,71 @@ def api_quiz_start():
     })
 
 
+@app.route('/api/quiz/start_custom', methods=['POST'])
+@login_required
+def api_quiz_start_custom():
+    user_id = session['user_id']
+    data = request.get_json() or {}
+    raw_ids = data.get('list_ids') or []
+    clean_ids = []
+    for x in raw_ids:
+        try:
+            cid = int(x)
+            if cid > 0 and cid not in clean_ids:
+                clean_ids.append(cid)
+        except (TypeError, ValueError):
+            continue
+    if not clean_ids:
+        return jsonify({'success': False, 'error': '请至少勾选 1 个考查词库单元'}), 400
+
+    # Aggregate & deduplicate words across selected lists strictly owned by current user
+    dedup_map = {}
+    for cid in clean_ids:
+        for w in WordModel.get_words_by_list(user_id, cid):
+            key = (w.get('word') or '').strip().lower()
+            if not key:
+                continue
+            prev = dedup_map.get(key)
+            if not prev or int(w.get('wrong_count') or 0) > int(prev.get('wrong_count') or 0):
+                dedup_map[key] = w
+
+    pool = list(dedup_map.values())
+    if not pool:
+        return jsonify({'success': False, 'error': '所选词池中暂无单词，请先录入或选择其他单元'}), 400
+
+    prioritize_weak = bool(data.get('prioritize_weak', False))
+    raw_count = data.get('question_count')
+    if raw_count in (None, '', 'all', 0, '0'):
+        target_count = len(pool)
+    else:
+        try:
+            target_count = max(1, min(int(raw_count), len(pool)))
+        except (TypeError, ValueError):
+            target_count = min(20, len(pool))
+
+    if prioritize_weak:
+        weak = [w for w in pool if int(w.get('wrong_count') or 0) > 0 or not int(w.get('mastered') or 0)]
+        strong = [w for w in pool if w not in weak]
+        random.shuffle(weak)
+        random.shuffle(strong)
+        weak.sort(key=lambda w: -int(w.get('wrong_count') or 0))
+        chosen = (weak + strong)[:target_count]
+    else:
+        random.shuffle(pool)
+        chosen = pool[:target_count]
+
+    all_words = WordModel.get_extra_random_words(user_id, exclude_words=[], count=120)
+    questions = generate_quiz_round(chosen, all_words, user_key=user_id)
+    return jsonify({
+        'success': True,
+        'mode': 'selftest',
+        'round_number': 1,
+        'pool_size': len(pool),
+        'total_questions': len(questions),
+        'questions': questions
+    })
+
+
 @app.route('/api/quiz/submit_answer', methods=['POST'])
 @login_required
 def api_quiz_submit_answer():

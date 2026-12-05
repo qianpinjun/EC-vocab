@@ -1210,6 +1210,52 @@ const API = {
             const questions = generateQuizRound(words, store.words);
             return { success: true, round_number: 1, total_questions: questions.length, questions };
         },
+        async startCustom(listIds, questionCount = 20, prioritizeWeak = false) {
+            const cleanIds = Array.from(new Set((listIds || []).map(x => Number(x)).filter(n => Number.isFinite(n) && n > 0)));
+            if (!cleanIds.length) throw new Error('请至少勾选 1 个考查词库单元');
+            const idSet = new Set(cleanIds);
+            const store = loadUserStore();
+            const dedupMap = new Map();
+            for (const w of store.words) {
+                if (!idSet.has(Number(w.list_id))) continue;
+                const key = String(w.word || '').trim().toLowerCase();
+                if (!key) continue;
+                const prev = dedupMap.get(key);
+                if (!prev || (w.wrong_count || 0) > (prev.wrong_count || 0)) {
+                    dedupMap.set(key, w);
+                }
+            }
+            const pool = Array.from(dedupMap.values());
+            if (!pool.length) throw new Error('所选词池中暂无单词，请先录入或选择其他单元');
+
+            let targetCount = pool.length;
+            if (questionCount !== 'all' && questionCount !== null && questionCount !== undefined && questionCount !== '') {
+                const parsed = parseInt(questionCount, 10);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                    targetCount = Math.min(parsed, pool.length);
+                }
+            }
+
+            let chosen;
+            if (prioritizeWeak) {
+                const weak = shuffleArray(pool.filter(w => (w.wrong_count || 0) > 0 || !w.mastered))
+                    .sort((a, b) => (b.wrong_count || 0) - (a.wrong_count || 0));
+                const strong = shuffleArray(pool.filter(w => !((w.wrong_count || 0) > 0 || !w.mastered)));
+                chosen = [...weak, ...strong].slice(0, targetCount);
+            } else {
+                chosen = shuffleArray(pool).slice(0, targetCount);
+            }
+
+            const questions = generateQuizRound(chosen, store.words);
+            return {
+                success: true,
+                mode: 'selftest',
+                round_number: 1,
+                pool_size: pool.length,
+                total_questions: questions.length,
+                questions
+            };
+        },
         async submitAnswer(wordId, isCorrect) {
             const store = loadUserStore();
             if (wordId) {
