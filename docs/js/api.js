@@ -2119,11 +2119,23 @@ const API = {
                 if (!getEdgeUrl() || !getEdgeToken()) throw new Error('九年级寒假作业平台需连接服务端 API');
                 return await edgeFetch('/admin/g9/state', { method: 'GET' });
             },
-            async createClass(name) {
+            async createClass(name, teacherName = '') {
                 requireAdminSession();
                 return await edgeFetch('/admin/g9/classes', {
                     method: 'POST',
-                    body: JSON.stringify({ name })
+                    body: JSON.stringify({ name, teacher_name: teacherName || '' })
+                });
+            },
+            async setClassTeacherName(classId, name, teacherName) {
+                requireAdminSession();
+                return await edgeFetch('/admin/g9/classes', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'set_teacher_name',
+                        class_id: classId || null,
+                        name: name || '',
+                        teacher_name: teacherName || ''
+                    })
                 });
             },
             async deleteClass(classId) {

@@ -417,10 +417,21 @@ const API = {
             async getState() {
                 return await fetchJson('/admin/g9/state');
             },
-            async createClass(name) {
+            async createClass(name, teacherName = '') {
                 return await fetchJson('/admin/g9/classes', {
                     method: 'POST',
-                    body: JSON.stringify({ name })
+                    body: JSON.stringify({ name, teacher_name: teacherName || '' })
+                });
+            },
+            async setClassTeacherName(classId, name, teacherName) {
+                return await fetchJson('/admin/g9/classes', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        action: 'set_teacher_name',
+                        class_id: classId || null,
+                        name: name || '',
+                        teacher_name: teacherName || ''
+                    })
                 });
             },
             async deleteClass(classId) {

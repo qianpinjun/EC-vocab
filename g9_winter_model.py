@@ -10,14 +10,16 @@ VALID_CATEGORIES = {
     'sat_vocab_read_lang': 'SAT（词汇、阅读、语用）',
     'zhongkao': '中考英语',
 }
-VALID_TIERS = {'S', 'S+', 'H'}
+VALID_TIERS = {'S', 'S+1', 'S+2', 'H'}
 VALID_TARGET_MODES = {'all', 'classes', 'tiers'}
 
 
 def _norm_tier(raw):
-    t = str(raw or '').strip().upper().replace('＋', '+').replace(' ', '')
-    if t in ('S+', 'SPLUS', 'S_PLUS'):
-        return 'S+'
+    t = str(raw or '').strip().upper().replace('＋', '+').replace('班', '').replace(' ', '')
+    if t in ('S+2', 'SPLUS2', 'S_PLUS_2', 'S+2CLASS'):
+        return 'S+2'
+    if t in ('S+1', 'SPLUS1', 'S_PLUS_1', 'S+1CLASS', 'S+', 'SPLUS', 'S_PLUS'):
+        return 'S+1'
     if t == 'H':
         return 'H'
     return 'S'
@@ -291,17 +293,39 @@ class G9WinterModel:
         }
 
     @staticmethod
-    def create_class(name):
+    def create_class(name, teacher_name=''):
         cname = str(name or '').strip()[:60]
+        tname = str(teacher_name or '').strip()[:60]
         if not cname:
             raise ValueError("班级名称不能为空")
         with db_cursor() as cur:
             cur.execute("SELECT id FROM g9_classes WHERE LOWER(name) = LOWER(?)", (cname,))
             if cur.fetchone():
                 raise ValueError("该九年级班级名称已存在")
-            cur.execute("INSERT INTO g9_classes (name) VALUES (?)", (cname,))
+            cur.execute("INSERT INTO g9_classes (name, teacher_username) VALUES (?, ?)", (cname, tname))
             cid = cur.lastrowid
         return cid
+
+    @staticmethod
+    def set_class_teacher_name(class_id=None, class_name='', teacher_name=''):
+        tname = str(teacher_name or '').strip()[:60]
+        cname = str(class_name or '').strip()[:60]
+        with db_cursor() as cur:
+            if class_id not in (None, '', 0, '0'):
+                cid = int(class_id)
+                cur.execute("UPDATE g9_classes SET teacher_username = ? WHERE id = ?", (tname, cid))
+                if cur.rowcount == 0:
+                    raise ValueError("班级不存在")
+                return cid
+            if not cname:
+                raise ValueError("班级名称不能为空")
+            cur.execute("SELECT id FROM g9_classes WHERE LOWER(name) = LOWER(?)", (cname,))
+            row = cur.fetchone()
+            if row:
+                cur.execute("UPDATE g9_classes SET teacher_username = ? WHERE id = ?", (tname, row['id']))
+                return row['id']
+            cur.execute("INSERT INTO g9_classes (name, teacher_username) VALUES (?, ?)", (cname, tname))
+            return cur.lastrowid
 
     @staticmethod
     def delete_class(class_id):

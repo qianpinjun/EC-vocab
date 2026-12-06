@@ -1852,9 +1852,10 @@ Deno.serve(async (req: Request) => {
         sat_vocab_read_lang: 'SAT（词汇、阅读、语用）',
         zhongkao: '中考英语',
       };
-      const normG9Tier = (raw: unknown): 'S' | 'S+' | 'H' => {
-        const t = String(raw ?? '').trim().toUpperCase().replace(/＋/g, '+').replace(/\s+/g, '');
-        if (t === 'S+' || t === 'SPLUS' || t === 'S_PLUS') return 'S+';
+      const normG9Tier = (raw: unknown): 'S' | 'S+1' | 'S+2' | 'H' => {
+        const t = String(raw ?? '').trim().toUpperCase().replace(/＋/g, '+').replace(/班/g, '').replace(/\s+/g, '');
+        if (t === 'S+2' || t === 'SPLUS2' || t === 'S_PLUS_2' || t === 'S+2CLASS') return 'S+2';
+        if (t === 'S+1' || t === 'SPLUS1' || t === 'S_PLUS_1' || t === 'S+1CLASS' || t === 'S+' || t === 'SPLUS' || t === 'S_PLUS') return 'S+1';
         if (t === 'H') return 'H';
         return 'S';
       };
@@ -2005,11 +2006,31 @@ Deno.serve(async (req: Request) => {
 
       if (req.method === 'POST' && path === '/admin/g9/classes') {
         const body = await req.json().catch(() => ({}));
+        const action = String(body.action || 'create').trim().toLowerCase();
+        if (action === 'set_teacher_name') {
+          const cid = body.class_id ? Number(body.class_id) : 0;
+          const cname = String(body.name || '').trim().slice(0, 60);
+          const tname = String(body.teacher_name || '').trim().slice(0, 60);
+          if (cid > 0) {
+            const { error } = await supabase.from('g9_classes').update({ teacher_username: tname }).eq('id', cid);
+            if (error) return jsonResp(req, { success: false, error: '更新教师姓名失败' }, 400);
+          } else {
+            if (!cname) return jsonResp(req, { success: false, error: '班级名称不能为空' }, 400);
+            const { data: ex } = await supabase.from('g9_classes').select('id').ilike('name', cname).maybeSingle();
+            if (ex) {
+              await supabase.from('g9_classes').update({ teacher_username: tname }).eq('id', ex.id);
+            } else {
+              await supabase.from('g9_classes').insert({ name: cname, teacher_username: tname });
+            }
+          }
+          return jsonResp(req, { success: true, message: `已保存「${cname || '班级'}」任课教师：${tname || '未填写'}`, ...(await buildG9State()) });
+        }
         const cname = String(body.name || '').trim().slice(0, 60);
+        const tname = String(body.teacher_name || '').trim().slice(0, 60);
         if (!cname) return jsonResp(req, { success: false, error: '班级名称不能为空' }, 400);
         const { data: ex } = await supabase.from('g9_classes').select('id').ilike('name', cname).maybeSingle();
         if (ex) return jsonResp(req, { success: false, error: '该九年级班级名称已存在' }, 400);
-        const { error } = await supabase.from('g9_classes').insert({ name: cname });
+        const { error } = await supabase.from('g9_classes').insert({ name: cname, teacher_username: tname });
         if (error) return jsonResp(req, { success: false, error: '创建班级失败' }, 400);
         return jsonResp(req, { success: true, message: `已创建「${cname}」`, ...(await buildG9State()) });
       }

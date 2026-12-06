@@ -1053,8 +1053,16 @@ def api_admin_g9_state():
 def api_admin_g9_create_class():
     data = request.get_json(silent=True) or {}
     try:
+        action = str(data.get('action') or 'create').strip().lower()
+        if action == 'set_teacher_name':
+            cname = str(data.get('name') or '').strip()
+            tname = str(data.get('teacher_name') or '').strip()
+            G9WinterModel.set_class_teacher_name(data.get('class_id'), cname, tname)
+            label = cname or f"班级 #{data.get('class_id')}"
+            return jsonify({'success': True, 'message': f'已保存「{label}」任课教师：{tname or "未填写"}', **G9WinterModel.get_full_state()})
         cname = str(data.get('name') or '').strip()
-        G9WinterModel.create_class(cname)
+        tname = str(data.get('teacher_name') or '').strip()
+        G9WinterModel.create_class(cname, tname)
         return jsonify({'success': True, 'message': f'已创建「{cname}」', **G9WinterModel.get_full_state()})
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 400

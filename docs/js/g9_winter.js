@@ -244,16 +244,29 @@
         },
 
         normTier(raw) {
-            const t = String(raw || '').trim().toUpperCase().replace(/＋/g, '+').replace(/\s+/g, '');
-            if (t === 'S+' || t === 'SPLUS' || t === 'S_PLUS') return 'S+';
+            const t = String(raw || '').trim().toUpperCase().replace(/＋/g, '+').replace(/班/g, '').replace(/\s+/g, '');
+            if (t === 'S+2' || t === 'SPLUS2' || t === 'S_PLUS_2' || t === 'S+2CLASS') return 'S+2';
+            if (t === 'S+1' || t === 'SPLUS1' || t === 'S_PLUS_1' || t === 'S+1CLASS' || t === 'S+' || t === 'SPLUS' || t === 'S_PLUS') return 'S+1';
             if (t === 'H') return 'H';
             return 'S';
         },
 
+        getTierTeacherName(tier) {
+            const t = this.normTier(tier);
+            const cls = (this.state.classes || []).find(c => String(c.name || '').trim().toUpperCase().replace(/＋/g, '+').replace(/\s+/g, '') === t);
+            return cls && cls.teacher_username ? String(cls.teacher_username).trim() : '';
+        },
+
+        tierLabel(tier) {
+            const t = this.normTier(tier);
+            const tn = this.getTierTeacherName(t);
+            return tn ? `${t}（${tn}）` : t;
+        },
+
         tierBadgeHtml(tier) {
             const t = this.normTier(tier);
-            const cls = t === 'S+' ? 'tier-sp' : (t === 'H' ? 'tier-h' : 'tier-s');
-            return `<span class="g9-tier-badge ${cls}">${this.esc(t)}</span>`;
+            const cls = t === 'S+1' ? 'tier-sp' : (t === 'S+2' ? 'tier-sp2' : (t === 'H' ? 'tier-h' : 'tier-s'));
+            return `<span class="g9-tier-badge ${cls}">${this.esc(this.tierLabel(t))}</span>`;
         },
 
         catBadgeHtml(cat) {
@@ -352,9 +365,10 @@
             const clsCount = this.state.classes.length;
             const tCount = this.state.teachers.length;
             const sCount = this.state.students.length;
-            const tierCounts = { S: 0, 'S+': 0, H: 0 };
+            const tierCounts = { S: 0, 'S+1': 0, 'S+2': 0, H: 0 };
             for (const s of this.state.students) {
-                tierCounts[this.normTier(s.tier)] = (tierCounts[this.normTier(s.tier)] || 0) + 1;
+                const nt = this.normTier(s.tier);
+                tierCounts[nt] = (tierCounts[nt] || 0) + 1;
             }
             const aCount = this.state.assignments.length;
             const subSubmitted = this.state.submissions.filter(s => s.status === 'submitted').length;
@@ -390,7 +404,7 @@
                     <div class="g9-kpi-cell">
                         <span class="g9-kpi-label">九年级学生（学号）</span>
                         <strong class="g9-kpi-val">${sCount}</strong>
-                        <span class="g9-kpi-sub">S:${tierCounts.S} · S+:${tierCounts['S+']} · H:${tierCounts.H}</span>
+                        <span class="g9-kpi-sub">S:${tierCounts.S} · S+1:${tierCounts['S+1']} · S+2:${tierCounts['S+2']} · H:${tierCounts.H}</span>
                     </div>
                     <div class="g9-kpi-cell">
                         <span class="g9-kpi-label">已发布寒假作业</span>
@@ -439,6 +453,9 @@
         // MODULE 1: ACCOUNT MANAGEMENT (Ms. Monica: Classes, Teachers, Excel Import)
         // =========================================================================
         renderAccountsModule(stage) {
+            const sp1Teacher = this.getTierTeacherName('S+1');
+            const sp2Teacher = this.getTierTeacherName('S+2');
+
             const clsChips = this.state.classes.length
                 ? this.state.classes.map(c => {
                     const count = this.state.students.filter(s => Number(s.class_id) === Number(c.id)).length;
@@ -446,13 +463,16 @@
                         <div class="g9-class-chip">
                             <div>
                                 <strong>${this.esc(c.name)}</strong>
-                                <span>${count} 人${c.teacher_username ? ' · 任课: ' + this.esc(c.teacher_username) : ' · 未分配老师'}</span>
+                                <span>${count} 人${c.teacher_username ? ' · 任课: ' + this.esc(c.teacher_username) : ' · 未填任课老师'}</span>
                             </div>
-                            <button type="button" class="g9-icon-btn danger" data-g9-del-cls="${c.id}" title="删除班级">&times;</button>
+                            <div style="display:flex; gap:0.35rem;">
+                                <button type="button" class="g9-icon-btn" data-g9-edit-cls-t="${c.id}" data-g9-cls-name="${this.esc(c.name)}" data-g9-cls-t="${this.esc(c.teacher_username || '')}" title="修改该班任课老师姓名"><i class="fa-solid fa-pen" style="font-size:0.72rem;"></i></button>
+                                <button type="button" class="g9-icon-btn danger" data-g9-del-cls="${c.id}" title="删除班级">&times;</button>
+                            </div>
                         </div>
                     `;
                 }).join('')
-                : `<div class="g9-empty-inline">暂未创建九年级班级（可直接新建，或导入 Excel 学生名单时自动创建班级）。</div>`;
+                : `<div class="g9-empty-inline">暂未创建九年级班级（可直接新建、在上方填写 S+1 / S+2 任课老师，或导入 Excel 自动创建）。</div>`;
 
             const classCheckboxesHtml = this.state.classes.length
                 ? this.state.classes.map(c => `
@@ -523,8 +543,8 @@
                             </select>
                         </td>
                         <td>
-                            <select class="form-input admin-inline-select" style="width:92px;" data-stu-tier-sel="${this.esc(s.student_no)}" data-stu-cid="${s.class_id || ''}">
-                                ${['S', 'S+', 'H'].map(tr => `<option value="${tr}" ${this.normTier(s.tier) === tr ? 'selected' : ''}>${tr} 层级</option>`).join('')}
+                            <select class="form-input admin-inline-select" style="width:136px;" data-stu-tier-sel="${this.esc(s.student_no)}" data-stu-cid="${s.class_id || ''}">
+                                ${['S', 'S+1', 'S+2', 'H'].map(tr => `<option value="${tr}" ${this.normTier(s.tier) === tr ? 'selected' : ''}>${this.esc(this.tierLabel(tr))}</option>`).join('')}
                             </select>
                         </td>
                         <td style="text-align:right;">
@@ -570,10 +590,32 @@
                     <div class="g9-stack">
                         <div class="content-card">
                             <div class="card-head">
-                                <h3><i class="fa-solid fa-school"></i> 九年级班级管理</h3>
+                                <h3><i class="fa-solid fa-school"></i> 星河湾九年级班级与 S+1 / S+2 任课老师配置</h3>
+                            </div>
+                            <div class="g9-splus-setup-grid">
+                                <div class="g9-splus-card">
+                                    <div class="g9-splus-card-head">
+                                        <span class="g9-tier-badge tier-sp">S+1</span>
+                                        <span>由 Ms. Monica 填写教师</span>
+                                    </div>
+                                    <div class="g9-splus-input-row">
+                                        <input type="text" id="g9InputSp1Teacher" class="form-input" value="${this.esc(sp1Teacher)}" placeholder="填写 S+1 任课老师姓名" style="padding:0.38rem 0.6rem; font-size:0.84rem;">
+                                        <button type="button" class="btn btn-primary btn-sm" data-save-tier-teacher="S+1">保存</button>
+                                    </div>
+                                </div>
+                                <div class="g9-splus-card">
+                                    <div class="g9-splus-card-head">
+                                        <span class="g9-tier-badge tier-sp2">S+2</span>
+                                        <span>由 Ms. Monica 填写教师</span>
+                                    </div>
+                                    <div class="g9-splus-input-row">
+                                        <input type="text" id="g9InputSp2Teacher" class="form-input" value="${this.esc(sp2Teacher)}" placeholder="填写 S+2 任课老师姓名" style="padding:0.38rem 0.6rem; font-size:0.84rem;">
+                                        <button type="button" class="btn btn-primary btn-sm" data-save-tier-teacher="S+2">保存</button>
+                                    </div>
+                                </div>
                             </div>
                             <form id="g9FormCreateClass" class="g9-inline-form">
-                                <input type="text" id="g9NewClassName" class="form-input" placeholder="例如：G9 Class 1 / 九(1)班" required maxlength="60">
+                                <input type="text" id="g9NewClassName" class="form-input" placeholder="新建其他班级，如：G9 S班 / G9 H班 / G9 Class 1" required maxlength="60">
                                 <button type="submit" class="btn btn-primary btn-sm">新建班级</button>
                             </form>
                             <div class="g9-class-chips">${clsChips}</div>
@@ -640,12 +682,34 @@
                                     <button type="button" class="btn btn-primary btn-sm" id="g9BtnPickExcel">
                                         <i class="fa-solid fa-file-arrow-up"></i> 选择 Excel / CSV 文件 (.xlsx / .csv)
                                     </button>
-                                    <span class="g9-upload-hint">表头支持：<code>学号</code>、<code>姓名</code>、<code>班级</code>、<code>层级(S / S+ / H)</code>；若班级不存在将自动创建。</span>
+                                    <span class="g9-upload-hint">支持 <code>.xlsx</code> / <code>.xls</code> / <code>.csv</code>；若表格中的班级尚未创建，系统将自动新建。</span>
                                 </div>
+                            </div>
+                            <div class="g9-format-box">
+                                <div class="g9-format-box-head">
+                                    <strong><i class="fa-solid fa-table-columns"></i> 类型一：学生名单 Excel 导入格式说明（第 1 行为表头）</strong>
+                                    <span style="font-size:0.75rem; color:var(--text-muted);">层级支持：<code>S</code> / <code>S+1</code> / <code>S+2</code> / <code>H</code></span>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="g9-format-table">
+                                        <thead>
+                                            <tr><th>学号 (必填)</th><th>姓名 (必填)</th><th>班级 (选填)</th><th>层级 (必填)</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr><td>20260901</td><td>张明</td><td>S+1</td><td>S+1</td></tr>
+                                            <tr><td>20260902</td><td>李思涵</td><td>S+2</td><td>S+2</td></tr>
+                                            <tr><td>20260903</td><td>王宇辰</td><td>G9 S班</td><td>S</td></tr>
+                                            <tr><td>20260904</td><td>陈佳怡</td><td>G9 H班</td><td>H</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="g9-format-note">
+                                    • 英文表头 <code>student_no / name / class / tier</code> 同样自动识别；重复导入同一学号会自动更新姓名、班级与层级。
+                                </p>
                             </div>
                             <details class="g9-paste-details">
                                 <summary>或直接从 Excel 复制粘贴学生名单（每行：学号, 姓名, 班级, 层级）</summary>
-                                <textarea id="g9PasteStudentsText" class="form-textarea" rows="4" placeholder="20260901, 张明, G9 Class 1, S+&#10;20260902, 李思涵, G9 Class 1, S&#10;20260903, 王宇辰, G9 Class 2, H"></textarea>
+                                <textarea id="g9PasteStudentsText" class="form-textarea" rows="4" placeholder="20260901, 张明, S+1, S+1&#10;20260902, 李思涵, S+2, S+2&#10;20260903, 王宇辰, G9 S班, S&#10;20260904, 陈佳怡, G9 H班, H"></textarea>
                                 <div style="margin-top:0.5rem; display:flex; justify-content:flex-end;">
                                     <button type="button" class="btn btn-secondary btn-sm" id="g9BtnParsePaste">解析粘贴名单</button>
                                 </div>
@@ -659,7 +723,7 @@
                 <div class="content-card lb-table-card" style="margin-top:1.15rem;">
                     <div class="admin-table-bar" style="flex-wrap:wrap; gap:0.65rem;">
                         <div class="admin-log-title-wrap">
-                            <strong>九年级学生总花名册（学号登录 · 支持随时调整班级与 S / S+ / H 层级）</strong>
+                            <strong>九年级学生总花名册（学号登录 · 支持随时调整班级与 S / S+1 / S+2 / H 层级）</strong>
                             <span class="admin-log-count">${filteredStudents.length} / ${this.state.students.length} 人</span>
                         </div>
                         <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
@@ -667,9 +731,9 @@
                                 <option value="all">全部班级</option>
                                 ${this.state.classes.map(c => `<option value="${c.id}" ${String(this.studentClassFilter) === String(c.id) ? 'selected' : ''}>${this.esc(c.name)}</option>`).join('')}
                             </select>
-                            <select id="g9FilterStuTier" class="form-input admin-inline-select" style="width:110px;">
+                            <select id="g9FilterStuTier" class="form-input admin-inline-select" style="width:142px;">
                                 <option value="all">全部层级</option>
-                                ${['S', 'S+', 'H'].map(tr => `<option value="${tr}" ${this.studentTierFilter === tr ? 'selected' : ''}>${tr} 层级</option>`).join('')}
+                                ${['S', 'S+1', 'S+2', 'H'].map(tr => `<option value="${tr}" ${this.studentTierFilter === tr ? 'selected' : ''}>${this.esc(this.tierLabel(tr))}</option>`).join('')}
                             </select>
                             <input type="text" id="g9SearchStu" class="form-input" value="${this.esc(this.studentSearch)}" placeholder="按学号或姓名搜索..." style="width:200px; padding:0.38rem 0.65rem;">
                         </div>
@@ -695,6 +759,38 @@
         },
 
         bindAccountsEvents(stage) {
+            stage.querySelectorAll('[data-save-tier-teacher]').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const tierName = btn.getAttribute('data-save-tier-teacher');
+                    const inputId = tierName === 'S+1' ? '#g9InputSp1Teacher' : '#g9InputSp2Teacher';
+                    const tname = (stage.querySelector(inputId)?.value || '').trim();
+                    try {
+                        const res = await API.admin.g9.setClassTeacherName(null, tierName, tname);
+                        showToast(res.message || `已保存 ${tierName} 任课教师`, 'success');
+                        this.applyState(res);
+                    } catch (err) {
+                        showToast(err.message, 'error');
+                    }
+                });
+            });
+
+            stage.querySelectorAll('[data-g9-edit-cls-t]').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const cid = Number(btn.getAttribute('data-g9-edit-cls-t'));
+                    const cname = btn.getAttribute('data-g9-cls-name') || '';
+                    const curT = btn.getAttribute('data-g9-cls-t') || '';
+                    const nextT = prompt(`请填写「${cname}」的任课老师姓名（由 Ms. Monica 设置）：`, curT);
+                    if (nextT === null) return;
+                    try {
+                        const res = await API.admin.g9.setClassTeacherName(cid, cname, nextT.trim());
+                        showToast(res.message || '任课老师姓名已更新', 'success');
+                        this.applyState(res);
+                    } catch (err) {
+                        showToast(err.message, 'error');
+                    }
+                });
+            });
+
             stage.querySelector('#g9FormCreateClass')?.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const name = stage.querySelector('#g9NewClassName')?.value.trim();
@@ -802,22 +898,23 @@
             stage.querySelector('#g9BtnDownloadStuTpl')?.addEventListener('click', async () => {
                 const sample = [
                     ['学号', '姓名', '班级', '层级'],
-                    ['20260901', '张明', 'G9 Class 1', 'S+'],
-                    ['20260902', '李思涵', 'G9 Class 1', 'S'],
-                    ['20260903', '王宇辰', 'G9 Class 2', 'H']
+                    ['20260901', '张明', 'S+1', 'S+1'],
+                    ['20260902', '李思涵', 'S+2', 'S+2'],
+                    ['20260903', '王宇辰', 'G9 S班', 'S'],
+                    ['20260904', '陈佳怡', 'G9 H班', 'H']
                 ];
                 const XLSX = await this.ensureSheetJS();
                 if (XLSX) {
                     const wb = XLSX.utils.book_new();
                     const ws = XLSX.utils.aoa_to_sheet(sample);
-                    ws['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 10 }];
+                    ws['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 12 }];
                     XLSX.utils.book_append_sheet(wb, ws, 'G9学生名单模板');
                     XLSX.writeFile(wb, 'G9_英语寒假作业_学生名单模板.xlsx');
                 } else {
                     const csv = '\uFEFF' + sample.map(r => r.join(',')).join('\r\n');
                     this.triggerDownload(csv, 'G9_英语寒假作业_学生名单模板.csv', 'text/csv;charset=utf-8');
                 }
-                showToast('学生名单模板已开始下载', 'success');
+                showToast('学生名单模板（含 S / S+1 / S+2 / H）已开始下载', 'success');
             });
 
             const fileInput = stage.querySelector('#g9ExcelFileInput');
@@ -1019,7 +1116,7 @@
             const formInstr = editingAsgn ? editingAsgn.instructions : '';
             const formMode = editingAsgn ? editingAsgn.target_mode : 'all';
             const formClasses = editingAsgn ? (editingAsgn.target_classes || []) : [];
-            const formTiers = editingAsgn ? (editingAsgn.target_tiers || []) : ['S', 'S+', 'H'];
+            const formTiers = editingAsgn ? (editingAsgn.target_tiers || []).map(t => this.normTier(t)) : ['S', 'S+1', 'S+2', 'H'];
 
             if (!this.draftQuestions.length && editingAsgn && Array.isArray(editingAsgn.questions)) {
                 this.draftQuestions = JSON.parse(JSON.stringify(editingAsgn.questions));
@@ -1108,7 +1205,7 @@
                                     <label>分配对象模式</label>
                                     <select id="g9AsgnTargetMode" class="form-input">
                                         <option value="all" ${formMode === 'all' ? 'selected' : ''}>全部九年级学生</option>
-                                        <option value="tiers" ${formMode === 'tiers' ? 'selected' : ''}>按层级分配（S / S+ / H）</option>
+                                        <option value="tiers" ${formMode === 'tiers' ? 'selected' : ''}>按层级分配（S / S+1 / S+2 / H）</option>
                                         <option value="classes" ${formMode === 'classes' ? 'selected' : ''}>按班级分配（多选班级）</option>
                                     </select>
                                 </div>
@@ -1119,12 +1216,12 @@
                             </div>
 
                             <div class="field-group" id="g9TargetTiersWrap" style="display:${formMode === 'tiers' ? 'block' : 'none'};">
-                                <label>选择目标层级（S / S+ / H）</label>
+                                <label>选择目标层级（S / S+1 / S+2 / H）</label>
                                 <div class="g9-check-pills-wrap">
-                                    ${['S', 'S+', 'H'].map(t => `
+                                    ${['S', 'S+1', 'S+2', 'H'].map(t => `
                                         <label class="g9-check-pill">
                                             <input type="checkbox" name="g9TargetTier" value="${t}" ${formTiers.includes(t) ? 'checked' : ''}>
-                                            <span>${t} 层级</span>
+                                            <span>${this.esc(this.tierLabel(t))}</span>
                                         </label>
                                     `).join('')}
                                 </div>
@@ -1154,6 +1251,9 @@
                                 <strong>题目列表（当前 ${this.draftQuestions.length} 题）</strong>
                                 <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
                                     <input type="file" id="g9QImportFile" accept=".xlsx,.xls,.csv,.json" style="display:none;">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="g9BtnDownloadQTpl">
+                                        <i class="fa-solid fa-download"></i> 下载导题 Excel 模板
+                                    </button>
                                     <button type="button" class="btn btn-secondary btn-sm" id="g9BtnImportQFile">
                                         <i class="fa-solid fa-file-import"></i> Excel / JSON 导题
                                     </button>
@@ -1161,6 +1261,48 @@
                                         <i class="fa-solid fa-plus"></i> 新增 1 题
                                     </button>
                                 </div>
+                            </div>
+
+                            <div class="g9-format-box" style="margin-top:0; margin-bottom:0.85rem;">
+                                <div class="g9-format-box-head">
+                                    <strong><i class="fa-solid fa-file-excel"></i> 类型二：题目 Excel / JSON 批量导入格式说明</strong>
+                                    <span style="font-size:0.75rem; color:var(--text-muted);">题型支持：<code>mcq</code>(单选) / <code>multi</code>(多选) / <code>fill</code>(填空) / <code>short</code>(简答)</span>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="g9-format-table">
+                                        <thead>
+                                            <tr>
+                                                <th>题型</th><th>阅读材料(选填)</th><th>题干(必填)</th><th>选项A</th><th>选项B</th><th>选项C</th><th>选项D</th><th>答案</th><th>分值</th><th>解析</th><th>考点标签</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td>mcq</td><td>(可放原文段落)</td><td>Which word fits best?</td><td>deliberate</td><td>arbitrary</td><td>negligent</td><td>redundant</td><td>A</td><td>10</td><td>上下文转折选A</td><td>SAT词汇</td>
+                                            </tr>
+                                            <tr>
+                                                <td>fill</td><td>(可留空)</td><td>Check answers ___ (immediate).</td><td></td><td></td><td></td><td></td><td>immediately</td><td>10</td><td>修饰动词用副词</td><td>中考词形</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                                <p class="g9-format-note">
+                                    • <code>multi</code> 多选题答案用英文逗号分隔（如 <code>A,C</code>）；<code>fill</code> 填空题若有多个等价答案可用 <code>|</code> 分隔（如 <code>colour|color</code>，自动忽略大小写）。
+                                </p>
+                                <details style="margin-top:0.4rem; font-size:0.76rem;">
+                                    <summary style="cursor:pointer; color:#1f4b3c; font-weight:600;">查看 JSON 导题格式示例</summary>
+                                    <pre class="g9-format-json">[
+  {
+    "type": "mcq",
+    "passage": "Optional reading passage...",
+    "stem": "Question stem text...",
+    "options": [{"key":"A","text":"..."},{"key":"B","text":"..."},{"key":"C","text":"..."},{"key":"D","text":"..."}],
+    "answer": "A",
+    "score": 10,
+    "explanation": "答案解析...",
+    "tag": "SAT 词汇"
+  }
+]</pre>
+                                </details>
                             </div>
 
                             <div id="g9QuestionsEditorList" class="g9-q-editor-list">${qCardsHtml}</div>
@@ -1348,6 +1490,28 @@
                 this.renderAll();
             });
 
+            // Download Question Excel template
+            stage.querySelector('#g9BtnDownloadQTpl')?.addEventListener('click', async () => {
+                const sample = [
+                    ['题型', '阅读材料', '题干', '选项A', '选项B', '选项C', '选项D', '答案', '分值', '解析', '考点标签'],
+                    ['mcq', 'Although early critics dismissed the ceramic bowls as careless mistakes, museum curators later praised those irregularities as _______ choices.', 'Which choice completes the text with the most logical and precise word?', 'deliberate', 'arbitrary', 'negligent', 'redundant', 'A', 10, '由 Although 引导转折，与 careless mistakes 相对，应选 deliberate（刻意为之的）。', 'SAT 词汇'],
+                    ['multi', '', 'Which TWO sentences use semicolons correctly?', 'The bell rang; students stood up.', 'Although it rained; we walked.', 'She studied hard; therefore, she succeeded.', 'He bought apples; and pears.', 'A,C', 10, '分号连接两个独立分句，B 和 D 结构错误。', 'MAP 语用'],
+                    ['fill', '', 'Students can check their answers _______ (immediate) after submitting.', '', '', '', '', 'immediately', 10, '修饰动词 check 需用副词 immediately。', '中考词形']
+                ];
+                const XLSX = await this.ensureSheetJS();
+                if (XLSX) {
+                    const wb = XLSX.utils.book_new();
+                    const ws = XLSX.utils.aoa_to_sheet(sample);
+                    ws['!cols'] = [{ wch: 10 }, { wch: 30 }, { wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 14 }, { wch: 8 }, { wch: 30 }, { wch: 14 }];
+                    XLSX.utils.book_append_sheet(wb, ws, 'G9导题模板');
+                    XLSX.writeFile(wb, 'G9_英语寒假作业_导题模板.xlsx');
+                } else {
+                    const csv = '\uFEFF' + sample.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+                    this.triggerDownload(csv, 'G9_英语寒假作业_导题模板.csv', 'text/csv;charset=utf-8');
+                }
+                showToast('题目导入 Excel 模板已开始下载', 'success');
+            });
+
             // Import questions from JSON / CSV / Excel
             const qFileInp = stage.querySelector('#g9QImportFile');
             stage.querySelector('#g9BtnImportQFile')?.addEventListener('click', () => qFileInp?.click());
@@ -1376,7 +1540,7 @@
                     return;
                 }
                 if (target_mode === 'tiers' && !target_tiers.length) {
-                    showToast('按层级分配时，请至少勾选 1 个层级（S / S+ / H）', 'warning');
+                    showToast('按层级分配时，请至少勾选 1 个层级（S / S+1 / S+2 / H）', 'warning');
                     return;
                 }
                 if (target_mode === 'classes' && !target_classes.length) {
@@ -1485,33 +1649,57 @@
                 }
                 if (aoa.length < 2) throw new Error('表格至少需要 1 行表头 + 1 行题目');
                 const hdr = aoa[0].map(x => String(x || '').trim().toLowerCase());
-                const col = (keys, def) => {
-                    const idx = hdr.findIndex(h => keys.some(k => h.includes(k)));
-                    return idx >= 0 ? idx : def;
+                const col = (exactKeys, subKeys, def) => {
+                    const ex = hdr.findIndex(h => exactKeys.includes(h));
+                    if (ex >= 0) return ex;
+                    const sub = hdr.findIndex(h => subKeys.some(k => h.includes(k)));
+                    return sub >= 0 ? sub : def;
                 };
+                const mapQType = (raw) => {
+                    const t = String(raw || 'mcq').trim().toLowerCase();
+                    if (t === 'multi' || t.includes('多选')) return 'multi';
+                    if (t === 'fill' || t.includes('填空')) return 'fill';
+                    if (t === 'short' || t.includes('简答') || t.includes('主观')) return 'short';
+                    return 'mcq';
+                };
+                const iType = col(['题型', 'type'], ['题型', 'type'], 0);
+                const iPassage = col(['阅读材料', '材料', 'passage'], ['材料', '阅读', 'passage'], 1);
+                const iStem = col(['题干', 'stem', 'question'], ['题干', 'stem', 'question'], 2);
+                const iOptA = col(['选项a', 'option a', 'option_a', 'a'], ['选项a', 'option a', 'option_a'], 3);
+                const iOptB = col(['选项b', 'option b', 'option_b', 'b'], ['选项b', 'option b', 'option_b'], 4);
+                const iOptC = col(['选项c', 'option c', 'option_c', 'c'], ['选项c', 'option c', 'option_c'], 5);
+                const iOptD = col(['选项d', 'option d', 'option_d', 'd'], ['选项d', 'option d', 'option_d'], 6);
+                const iAns = col(['答案', '标准答案', 'answer'], ['答案', 'answer'], 7);
+                const iScore = col(['分值', 'score'], ['分值', 'score'], 8);
+                const iExp = col(['解析', '答案解析', 'explanation'], ['解析', 'explanation'], 9);
+                const iTag = col(['考点标签', '标签', '考点', 'tag'], ['标签', '考点', 'tag'], 10);
+
                 const qs = [];
                 for (let i = 1; i < aoa.length; i++) {
                     const r = aoa[i] || [];
-                    const stem = String(r[col(['题干', 'stem', 'question'], 1)] || '').trim();
+                    const stem = String(r[iStem] ?? '').trim();
                     if (!stem) continue;
-                    const qtype = String(r[col(['题型', 'type'], 0)] || 'mcq').trim().toLowerCase();
-                    const optA = String(r[col(['选项a', 'a'], 2)] || '').trim();
-                    const optB = String(r[col(['选项b', 'b'], 3)] || '').trim();
-                    const optC = String(r[col(['选项c', 'c'], 4)] || '').trim();
-                    const optD = String(r[col(['选项d', 'd'], 5)] || '').trim();
+                    const qtype = mapQType(r[iType]);
+                    const optA = String(r[iOptA] ?? '').trim();
+                    const optB = String(r[iOptB] ?? '').trim();
+                    const optC = String(r[iOptC] ?? '').trim();
+                    const optD = String(r[iOptD] ?? '').trim();
+                    const rawAns = String(r[iAns] ?? '').trim();
                     qs.push({
                         id: `q${qs.length + 1}`,
-                        type: ['mcq', 'multi', 'fill', 'short'].includes(qtype) ? qtype : 'mcq',
-                        passage: String(r[col(['材料', '阅读', 'passage'], -1)] || '').trim(),
+                        type: qtype,
+                        passage: iPassage >= 0 ? String(r[iPassage] ?? '').trim() : '',
                         stem,
                         options: [
                             { key: 'A', text: optA }, { key: 'B', text: optB },
                             { key: 'C', text: optC }, { key: 'D', text: optD }
                         ].filter(o => o.text),
-                        answer: String(r[col(['答案', 'answer'], 6)] || '').trim(),
-                        score: Number(r[col(['分值', 'score'], 7)] || 10) || 10,
-                        explanation: String(r[col(['解析', 'explanation'], 8)] || '').trim(),
-                        tag: String(r[col(['标签', '考点', 'tag'], 9)] || '').trim()
+                        answer: qtype === 'multi'
+                            ? rawAns.split(/[,，;\s/]+/).map(x => x.trim().toUpperCase()).filter(Boolean)
+                            : rawAns,
+                        score: Number(r[iScore] || 10) || 10,
+                        explanation: String(r[iExp] ?? '').trim(),
+                        tag: String(r[iTag] ?? '').trim()
                     });
                 }
                 if (!qs.length) throw new Error('未解析到有效题干');
@@ -1568,7 +1756,7 @@
                     <div class="g9-student-empty">
                         <i class="fa-solid fa-user-graduate"></i>
                         <h4>请输入九年级学号登录</h4>
-                        <p>在上方输入或选择一个已导入的学生学号，即可查看系统按其班级与 S / S+ / H 层级精准分发的寒假作业。</p>
+                        <p>在上方输入或选择一个已导入的学生学号，即可查看系统按其班级与 S / S+1 / S+2 / H 层级精准分发的寒假作业。</p>
                     </div>
                 `;
             } else if (!activeAsgn) {
