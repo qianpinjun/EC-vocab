@@ -1852,12 +1852,25 @@ Deno.serve(async (req: Request) => {
         sat_vocab_read_lang: 'SAT（词汇、阅读、语用）',
         zhongkao: '中考英语',
       };
+      const G9_TIER_PREFIX = '__TIER__:';
       const normG9Tier = (raw: unknown): 'S' | 'S+1' | 'S+2' | 'H' => {
-        const t = String(raw ?? '').trim().toUpperCase().replace(/＋/g, '+').replace(/班/g, '').replace(/\s+/g, '');
+        const t = String(raw ?? '').trim().toUpperCase().replace(/＋/g, '+').replace(/班/g, '').replace(/[\(（][^\)）]*[\)）]/g, '').replace(/\s+/g, '');
         if (t === 'S+2' || t === 'SPLUS2' || t === 'S_PLUS_2' || t === 'S+2CLASS') return 'S+2';
         if (t === 'S+1' || t === 'SPLUS1' || t === 'S_PLUS_1' || t === 'S+1CLASS' || t === 'S+' || t === 'SPLUS' || t === 'S_PLUS') return 'S+1';
         if (t === 'H') return 'H';
         return 'S';
+      };
+      const splitG9ClassTier = (rawClass: unknown, rawTier: unknown): { className: string; tier: 'S' | 'S+1' | 'S+2' | 'H' } => {
+        let cClean = String(rawClass ?? '').trim().replace(/[\(（][^\)）]*[\)）]\s*$/, '').trim();
+        let tStr = String(rawTier ?? '').trim();
+        const m = cClean.match(/^((?:G?9[-\s]?\d+|九[\(（]?\d+[\)）]?班?))\s+(S\s*[+＋]\s*[12]|S\s*[+＋]|H|S)$/i);
+        if (m) {
+          cClean = m[1].replace(/\s+/g, '').toUpperCase().replace(/^G9/, '9');
+          if (!tStr) tStr = m[2];
+        }
+        const mNum = cClean.match(/^G?9[\s\-_]+(\d+)$/i);
+        if (mNum) cClean = `9-${mNum[1]}`;
+        return { className: cClean.slice(0, 60), tier: normG9Tier(tStr) };
       };
       const normG9Questions = (rawQs: unknown) => {
         if (!Array.isArray(rawQs)) return { questions: [], totalScore: 0 };
@@ -1955,10 +1968,24 @@ Deno.serve(async (req: Request) => {
           supabase.from('g9_assignments').select('id, title, category, category_sub, target_mode, target_classes, target_tiers, due_date, instructions, questions, total_score, status, created_by, created_at, updated_at').order('id', { ascending: false }),
           supabase.from('g9_submissions').select('id, assignment_id, student_no, answers, status, auto_score, max_score, accuracy_pct, grading, saved_at, submitted_at').order('id', { ascending: false }),
         ]);
-        const classes = (clsRows || []).map((c) => ({
+        const rawClasses = (clsRows || []).map((c) => ({
           id: Number(c.id), name: String(c.name || ''), teacher_username: String(c.teacher_username || ''), created_at: String(c.created_at || ''),
         }));
-        const clsMap = new Map<number, string>(classes.map((c) => [c.id, c.name]));
+        const tierTeachers: Record<string, string> = { 'S+1': '', 'S+2': '' };
+        const classes: typeof rawClasses = [];
+        for (const c of rawClasses) {
+          const nm = c.name.trim();
+          if (nm.startsWith(G9_TIER_PREFIX)) {
+            const tk = normG9Tier(nm.slice(G9_TIER_PREFIX.length));
+            tierTeachers[tk] = c.teacher_username.trim();
+          } else if (nm.toUpperCase() === 'S+1' || nm.toUpperCase() === 'S+2') {
+            const tk = normG9Tier(nm);
+            if (!tierTeachers[tk]) tierTeachers[tk] = c.teacher_username.trim();
+          } else {
+            classes.push(c);
+          }
+        }
+        const clsMap = new Map<number, string>(rawClasses.map((c) => [c.id, c.name]));
         const teachers = (tRows || []).map((t) => {
           const cids = Array.isArray(t.assigned_class_ids) ? t.assigned_class_ids.map((x: unknown) => Number(x)).filter(Number.isFinite) : [];
           return {
@@ -1997,7 +2024,7 @@ Deno.serve(async (req: Request) => {
           grading: Array.isArray(sub.grading) ? sub.grading : [],
           saved_at: String(sub.saved_at || ''), submitted_at: String(sub.submitted_at || ''),
         }));
-        return { visibility: 'admin_secret', admin_lead: 'Ms. Monica (xie) & qpj', classes, teachers, students, assignments, submissions };
+        return { visibility: 'admin_secret', admin_lead: 'Ms. Monica (xie) & qpj', classes, tier_teachers: tierTeachers, teachers, students, assignments, submissions };
       };
 
       if (req.method === 'GET' && path === '/admin/g9/state') {
@@ -2007,15 +2034,33 @@ Deno.serve(async (req: Request) => {
       if (req.method === 'POST' && path === '/admin/g9/classes') {
         const body = await req.json().catch(() => ({}));
         const action = String(body.action || 'create').trim().toLowerCase();
+        if (action === 'seed_defaults') {
+          const { data: exRows } = await supabase.from('g9_classes').select('name');
+          const exSet = new Set((exRows || []).map((r) => String(r.name || '').trim().toLowerCase()));
+          let created = 0;
+          for (let n = 1; n <= 6; n++) {
+            const cn = `9-${n}`;
+            if (!exSet.has(cn)) {
+              await supabase.from('g9_classes').insert({ name: cn, teacher_username: '' });
+              created++;
+            }
+          }
+          const msg = created ? `已一键初始化 9-1 ~ 9-6 行政班（新增 ${created} 个）` : '9-1 ~ 9-6 行政班已全部就绪';
+          return jsonResp(req, { success: true, message: msg, ...(await buildG9State()) });
+        }
         if (action === 'set_teacher_name') {
           const cid = body.class_id ? Number(body.class_id) : 0;
-          const cname = String(body.name || '').trim().slice(0, 60);
+          let cname = String(body.name || '').trim().slice(0, 60);
+          const displayLabel = cname || '班级';
           const tname = String(body.teacher_name || '').trim().slice(0, 60);
           if (cid > 0) {
             const { error } = await supabase.from('g9_classes').update({ teacher_username: tname }).eq('id', cid);
             if (error) return jsonResp(req, { success: false, error: '更新教师姓名失败' }, 400);
           } else {
             if (!cname) return jsonResp(req, { success: false, error: '班级名称不能为空' }, 400);
+            if (cname.toUpperCase() === 'S+1' || cname.toUpperCase() === 'S+2') {
+              cname = `${G9_TIER_PREFIX}${cname.toUpperCase()}`;
+            }
             const { data: ex } = await supabase.from('g9_classes').select('id').ilike('name', cname).maybeSingle();
             if (ex) {
               await supabase.from('g9_classes').update({ teacher_username: tname }).eq('id', ex.id);
@@ -2023,7 +2068,7 @@ Deno.serve(async (req: Request) => {
               await supabase.from('g9_classes').insert({ name: cname, teacher_username: tname });
             }
           }
-          return jsonResp(req, { success: true, message: `已保存「${cname || '班级'}」任课教师：${tname || '未填写'}`, ...(await buildG9State()) });
+          return jsonResp(req, { success: true, message: `已保存「${displayLabel}」任课教师：${tname || '未填写'}`, ...(await buildG9State()) });
         }
         const cname = String(body.name || '').trim().slice(0, 60);
         const tname = String(body.teacher_name || '').trim().slice(0, 60);
@@ -2108,8 +2153,9 @@ Deno.serve(async (req: Request) => {
           if (!r || typeof r !== 'object') continue;
           const sno = String(r.student_no || '').trim().slice(0, 40);
           const sname = String(r.name || '').trim().slice(0, 60);
-          const cname = String(r.class_name || '').trim().slice(0, 60);
-          const tier = normG9Tier(r.tier);
+          const parsed = splitG9ClassTier(r.class_name, r.tier);
+          const cname = parsed.className;
+          const tier = parsed.tier;
           if (!sno || !sname || seenSno.has(sno.toLowerCase())) continue;
           seenSno.add(sno.toLowerCase());
           let cid: number | null = null;

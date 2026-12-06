@@ -1054,6 +1054,10 @@ def api_admin_g9_create_class():
     data = request.get_json(silent=True) or {}
     try:
         action = str(data.get('action') or 'create').strip().lower()
+        if action == 'seed_defaults':
+            created = G9WinterModel.seed_default_classes()
+            msg = f'已一键初始化 9-1 ~ 9-6 行政班（新增 {created} 个）' if created else '9-1 ~ 9-6 行政班已全部就绪'
+            return jsonify({'success': True, 'message': msg, **G9WinterModel.get_full_state()})
         if action == 'set_teacher_name':
             cname = str(data.get('name') or '').strip()
             tname = str(data.get('teacher_name') or '').strip()

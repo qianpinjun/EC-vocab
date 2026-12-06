@@ -423,6 +423,12 @@ const API = {
                     body: JSON.stringify({ name, teacher_name: teacherName || '' })
                 });
             },
+            async seedDefaultClasses() {
+                return await fetchJson('/admin/g9/classes', {
+                    method: 'POST',
+                    body: JSON.stringify({ action: 'seed_defaults' })
+                });
+            },
             async setClassTeacherName(classId, name, teacherName) {
                 return await fetchJson('/admin/g9/classes', {
                     method: 'POST',

@@ -2126,6 +2126,13 @@ const API = {
                     body: JSON.stringify({ name, teacher_name: teacherName || '' })
                 });
             },
+            async seedDefaultClasses() {
+                requireAdminSession();
+                return await edgeFetch('/admin/g9/classes', {
+                    method: 'POST',
+                    body: JSON.stringify({ action: 'seed_defaults' })
+                });
+            },
             async setClassTeacherName(classId, name, teacherName) {
                 requireAdminSession();
                 return await edgeFetch('/admin/g9/classes', {

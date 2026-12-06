@@ -753,7 +753,13 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         # Password hash must NEVER leak
         self.assertNotIn('password_hash', r_tch.get_json()['teachers'][0])
 
-        # Ms. Monica writes teacher names directly for Star River's two S+ classes: S+1 and S+2
+        # Ms. Monica initializes 9-1~9-6 administrative classes + sets S+1 / S+2 tier teachers
+        r_seed = self.client_admin.post('/api/admin/g9/classes', json={'action': 'seed_defaults'})
+        self.assertEqual(r_seed.status_code, 200)
+        seeded_names = [c['name'] for c in r_seed.get_json()['classes']]
+        for n in range(1, 7):
+            self.assertIn(f'9-{n}', seeded_names)
+
         r_sp1 = self.client_admin.post('/api/admin/g9/classes', json={
             'action': 'set_teacher_name', 'name': 'S+1', 'teacher_name': 'Ms. Wang'
         })
@@ -762,27 +768,26 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
             'action': 'set_teacher_name', 'name': 'S+2', 'teacher_name': 'Mr. Smith'
         })
         self.assertEqual(r_sp2.status_code, 200)
-        cls_by_name = {c['name']: c['teacher_username'] for c in r_sp2.get_json()['classes']}
-        self.assertEqual(cls_by_name.get('S+1'), 'Ms. Wang')
-        self.assertEqual(cls_by_name.get('S+2'), 'Mr. Smith')
+        tier_t = r_sp2.get_json()['tier_teachers']
+        self.assertEqual(tier_t.get('S+1'), 'Ms. Wang')
+        self.assertEqual(tier_t.get('S+2'), 'Mr. Smith')
 
-        # Batch import Excel/CSV students (supports S / S+1 / S+2 / H + auto-creates missing classes)
+        # Batch import Excel/CSV students: both separate ('9-2', 'S+2') and combined ('9-6 S+1(Ms. Wang)', '9-5 H')!
         r_imp = self.client_admin.post('/api/admin/g9/students/import', json={
             'rows': [
-                {'student_no': '20260901', 'name': '张明', 'class_name': 'S+1', 'tier': 'S+1'},
-                {'student_no': '20260902', 'name': '李思涵', 'class_name': 'S+2', 'tier': 'S+2'},
-                {'student_no': '20260903', 'name': '陈佳怡', 'class_name': 'G9 Class 2', 'tier': 'H'},
+                {'student_no': '20260901', 'name': '张明', 'class_name': '9-6 S+1(Ms. Wang)', 'tier': ''},
+                {'student_no': '20260902', 'name': '李思涵', 'class_name': '9-2', 'tier': 'S+2'},
+                {'student_no': '20260903', 'name': '陈佳怡', 'class_name': '9-5 H', 'tier': ''},
             ]
         })
         self.assertEqual(r_imp.status_code, 200)
         imp_data = r_imp.get_json()
         self.assertEqual(imp_data['imported_count'], 3)
-        self.assertEqual(imp_data['classes_created'], 1)
         self.assertEqual(len(imp_data['students']), 3)
-        tiers_by_sno = {s['student_no']: s['tier'] for s in imp_data['students']}
-        self.assertEqual(tiers_by_sno['20260901'], 'S+1')
-        self.assertEqual(tiers_by_sno['20260902'], 'S+2')
-        self.assertEqual(tiers_by_sno['20260903'], 'H')
+        by_sno = {s['student_no']: s for s in imp_data['students']}
+        self.assertEqual((by_sno['20260901']['class_name'], by_sno['20260901']['tier']), ('9-6', 'S+1'))
+        self.assertEqual((by_sno['20260902']['class_name'], by_sno['20260902']['tier']), ('9-2', 'S+2'))
+        self.assertEqual((by_sno['20260903']['class_name'], by_sno['20260903']['tier']), ('9-5', 'H'))
 
         # Publish SAT Vocab/Reading/Conventions assignment targeting S+1 & S+2 tiers
         r_asgn = self.client_admin.post('/api/admin/g9/assignments', json={

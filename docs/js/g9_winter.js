@@ -203,6 +203,7 @@
         loaded: false,
         state: {
             classes: [],
+            tier_teachers: { 'S+1': '', 'S+2': '' },
             teachers: [],
             students: [],
             assignments: [],
@@ -244,15 +245,30 @@
         },
 
         normTier(raw) {
-            const t = String(raw || '').trim().toUpperCase().replace(/＋/g, '+').replace(/班/g, '').replace(/\s+/g, '');
+            const t = String(raw || '').trim().toUpperCase().replace(/＋/g, '+').replace(/班/g, '').replace(/[\(（][^\)）]*[\)）]/g, '').replace(/\s+/g, '');
             if (t === 'S+2' || t === 'SPLUS2' || t === 'S_PLUS_2' || t === 'S+2CLASS') return 'S+2';
             if (t === 'S+1' || t === 'SPLUS1' || t === 'S_PLUS_1' || t === 'S+1CLASS' || t === 'S+' || t === 'SPLUS' || t === 'S_PLUS') return 'S+1';
             if (t === 'H') return 'H';
             return 'S';
         },
 
+        splitCombinedClassTier(rawClass, rawTier = '') {
+            let cClean = String(rawClass || '').trim().replace(/[\(（][^\)）]*[\)）]\s*$/, '').trim();
+            let tStr = String(rawTier || '').trim();
+            const m = cClean.match(/^((?:G?9[-\s]?\d+|九[\(（]?\d+[\)）]?班?))\s+(S\s*[+＋]\s*[12]|S\s*[+＋]|H|S)$/i);
+            if (m) {
+                cClean = m[1].replace(/\s+/g, '').toUpperCase().replace(/^G9/, '9');
+                if (!tStr) tStr = m[2];
+            }
+            const mNum = cClean.match(/^G?9[\s\-_]+(\d+)$/i);
+            if (mNum) cClean = `9-${mNum[1]}`;
+            return { class_name: cClean, tier: this.normTier(tStr) };
+        },
+
         getTierTeacherName(tier) {
             const t = this.normTier(tier);
+            const fromMap = this.state.tier_teachers && this.state.tier_teachers[t];
+            if (fromMap) return String(fromMap).trim();
             const cls = (this.state.classes || []).find(c => String(c.name || '').trim().toUpperCase().replace(/＋/g, '+').replace(/\s+/g, '') === t);
             return cls && cls.teacher_username ? String(cls.teacher_username).trim() : '';
         },
@@ -260,13 +276,25 @@
         tierLabel(tier) {
             const t = this.normTier(tier);
             const tn = this.getTierTeacherName(t);
-            return tn ? `${t}（${tn}）` : t;
+            return tn ? `${t}(${tn})` : t;
+        },
+
+        formatClassTier(className, tier) {
+            const cn = String(className || '').trim();
+            const tl = this.tierLabel(tier);
+            return cn ? `${cn} ${tl}` : tl;
         },
 
         tierBadgeHtml(tier) {
             const t = this.normTier(tier);
             const cls = t === 'S+1' ? 'tier-sp' : (t === 'S+2' ? 'tier-sp2' : (t === 'H' ? 'tier-h' : 'tier-s'));
             return `<span class="g9-tier-badge ${cls}">${this.esc(this.tierLabel(t))}</span>`;
+        },
+
+        classTierBadgeHtml(className, tier) {
+            const t = this.normTier(tier);
+            const cls = t === 'S+1' ? 'tier-sp' : (t === 'S+2' ? 'tier-sp2' : (t === 'H' ? 'tier-h' : 'tier-s'));
+            return `<span class="g9-tier-badge ${cls}">${this.esc(this.formatClassTier(className, t))}</span>`;
         },
 
         catBadgeHtml(cat) {
@@ -307,6 +335,7 @@
             if (!res) return;
             this.state = {
                 classes: Array.isArray(res.classes) ? res.classes : [],
+                tier_teachers: (res.tier_teachers && typeof res.tier_teachers === 'object') ? res.tier_teachers : { 'S+1': '', 'S+2': '' },
                 teachers: Array.isArray(res.teachers) ? res.teachers : [],
                 students: Array.isArray(res.students) ? res.students : [],
                 assignments: Array.isArray(res.assignments) ? res.assignments : [],
@@ -535,7 +564,10 @@
                 ? filteredStudents.map(s => `
                     <tr>
                         <td><code class="g9-sno-code">${this.esc(s.student_no)}</code></td>
-                        <td><strong>${this.esc(s.name)}</strong></td>
+                        <td>
+                            <strong>${this.esc(s.name)}</strong>
+                            <div style="margin-top:0.2rem;">${this.classTierBadgeHtml(s.class_name, s.tier)}</div>
+                        </td>
                         <td>
                             <select class="form-input admin-inline-select" data-stu-cls="${this.esc(s.student_no)}" data-stu-tier="${this.normTier(s.tier)}">
                                 <option value="">未分班</option>
@@ -543,7 +575,7 @@
                             </select>
                         </td>
                         <td>
-                            <select class="form-input admin-inline-select" style="width:136px;" data-stu-tier-sel="${this.esc(s.student_no)}" data-stu-cid="${s.class_id || ''}">
+                            <select class="form-input admin-inline-select" style="width:142px;" data-stu-tier-sel="${this.esc(s.student_no)}" data-stu-cid="${s.class_id || ''}">
                                 ${['S', 'S+1', 'S+2', 'H'].map(tr => `<option value="${tr}" ${this.normTier(s.tier) === tr ? 'selected' : ''}>${this.esc(this.tierLabel(tr))}</option>`).join('')}
                             </select>
                         </td>
@@ -568,14 +600,13 @@
                     </div>
                     <div class="table-responsive">
                         <table class="data-table">
-                            <thead><tr><th>学号</th><th>姓名</th><th>班级</th><th>层级</th></tr></thead>
+                            <thead><tr><th>学号</th><th>姓名</th><th>行政班 + 分层显示</th></tr></thead>
                             <tbody>
                                 ${this.parsedImportRows.slice(0, 8).map(r => `
                                     <tr>
                                         <td><code>${this.esc(r.student_no)}</code></td>
                                         <td>${this.esc(r.name)}</td>
-                                        <td>${this.esc(r.class_name || '（待分配）')}</td>
-                                        <td>${this.tierBadgeHtml(r.tier)}</td>
+                                        <td>${this.classTierBadgeHtml(r.class_name, r.tier)}</td>
                                     </tr>
                                 `).join('')}
                             </tbody>
@@ -589,8 +620,11 @@
                     <!-- Left: Classes + Teacher Creation -->
                     <div class="g9-stack">
                         <div class="content-card">
-                            <div class="card-head">
-                                <h3><i class="fa-solid fa-school"></i> 星河湾九年级班级与 S+1 / S+2 任课老师配置</h3>
+                            <div class="card-head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                                <h3><i class="fa-solid fa-school"></i> 星河湾九年级行政班（9-1 ~ 9-6）与 S+1 / S+2 任课老师</h3>
+                                <button type="button" class="btn btn-secondary btn-sm" id="g9BtnSeedDefaultClasses">
+                                    <i class="fa-solid fa-wand-magic-sparkles"></i> 一键初始化 9-1 ~ 9-6
+                                </button>
                             </div>
                             <div class="g9-splus-setup-grid">
                                 <div class="g9-splus-card">
@@ -599,7 +633,7 @@
                                         <span>由 Ms. Monica 填写教师</span>
                                     </div>
                                     <div class="g9-splus-input-row">
-                                        <input type="text" id="g9InputSp1Teacher" class="form-input" value="${this.esc(sp1Teacher)}" placeholder="填写 S+1 任课老师姓名" style="padding:0.38rem 0.6rem; font-size:0.84rem;">
+                                        <input type="text" id="g9InputSp1Teacher" class="form-input" value="${this.esc(sp1Teacher)}" placeholder="如：Mr. Wang（显示为 9-6 S+1(Mr. Wang)）" style="padding:0.38rem 0.6rem; font-size:0.84rem;">
                                         <button type="button" class="btn btn-primary btn-sm" data-save-tier-teacher="S+1">保存</button>
                                     </div>
                                 </div>
@@ -609,13 +643,13 @@
                                         <span>由 Ms. Monica 填写教师</span>
                                     </div>
                                     <div class="g9-splus-input-row">
-                                        <input type="text" id="g9InputSp2Teacher" class="form-input" value="${this.esc(sp2Teacher)}" placeholder="填写 S+2 任课老师姓名" style="padding:0.38rem 0.6rem; font-size:0.84rem;">
+                                        <input type="text" id="g9InputSp2Teacher" class="form-input" value="${this.esc(sp2Teacher)}" placeholder="如：Ms. Lin（显示为 9-2 S+2(Ms. Lin)）" style="padding:0.38rem 0.6rem; font-size:0.84rem;">
                                         <button type="button" class="btn btn-primary btn-sm" data-save-tier-teacher="S+2">保存</button>
                                     </div>
                                 </div>
                             </div>
                             <form id="g9FormCreateClass" class="g9-inline-form">
-                                <input type="text" id="g9NewClassName" class="form-input" placeholder="新建其他班级，如：G9 S班 / G9 H班 / G9 Class 1" required maxlength="60">
+                                <input type="text" id="g9NewClassName" class="form-input" placeholder="新建行政班，如：9-1、9-2 ... 9-6" required maxlength="60">
                                 <button type="submit" class="btn btn-primary btn-sm">新建班级</button>
                             </form>
                             <div class="g9-class-chips">${clsChips}</div>
@@ -688,28 +722,28 @@
                             <div class="g9-format-box">
                                 <div class="g9-format-box-head">
                                     <strong><i class="fa-solid fa-table-columns"></i> 类型一：学生名单 Excel 导入格式说明（第 1 行为表头）</strong>
-                                    <span style="font-size:0.75rem; color:var(--text-muted);">层级支持：<code>S</code> / <code>S+1</code> / <code>S+2</code> / <code>H</code></span>
+                                    <span style="font-size:0.75rem; color:var(--text-muted);">行政班 <code>9-1 ~ 9-6</code> + 层级 <code>S / S+1 / S+2 / H</code></span>
                                 </div>
                                 <div class="table-responsive">
                                     <table class="g9-format-table">
                                         <thead>
-                                            <tr><th>学号 (必填)</th><th>姓名 (必填)</th><th>班级 (选填)</th><th>层级 (必填)</th></tr>
+                                            <tr><th>学号 (必填)</th><th>姓名 (必填)</th><th>行政班 (9-1~9-6)</th><th>层级 (S/S+1/S+2/H)</th><th>系统合并显示效果</th></tr>
                                         </thead>
                                         <tbody>
-                                            <tr><td>20260901</td><td>张明</td><td>S+1</td><td>S+1</td></tr>
-                                            <tr><td>20260902</td><td>李思涵</td><td>S+2</td><td>S+2</td></tr>
-                                            <tr><td>20260903</td><td>王宇辰</td><td>G9 S班</td><td>S</td></tr>
-                                            <tr><td>20260904</td><td>陈佳怡</td><td>G9 H班</td><td>H</td></tr>
+                                            <tr><td>20260901</td><td>张明</td><td>9-6</td><td>S+1</td><td><code>${this.esc(this.formatClassTier('9-6', 'S+1'))}</code></td></tr>
+                                            <tr><td>20260902</td><td>李思涵</td><td>9-2</td><td>S+2</td><td><code>${this.esc(this.formatClassTier('9-2', 'S+2'))}</code></td></tr>
+                                            <tr><td>20260903</td><td>王宇辰</td><td>9-5</td><td>H</td><td><code>9-5 H</code></td></tr>
+                                            <tr><td>20260904</td><td>陈佳怡</td><td>9-1</td><td>S</td><td><code>9-1 S</code></td></tr>
                                         </tbody>
                                     </table>
                                 </div>
                                 <p class="g9-format-note">
-                                    • 英文表头 <code>student_no / name / class / tier</code> 同样自动识别；重复导入同一学号会自动更新姓名、班级与层级。
+                                    • <strong>两种写法均自动识别：</strong>既可以分两列写（<code>9-6</code> | <code>S+1</code>），也可以直接合并写在「班级」一列（例如 <code>9-5 H</code>、<code>9-6 S+1(Mr. Wang)</code>），系统会自动拆分入库并按 <code>9-6 S+1(老师名)</code> 合并展示。
                                 </p>
                             </div>
                             <details class="g9-paste-details">
-                                <summary>或直接从 Excel 复制粘贴学生名单（每行：学号, 姓名, 班级, 层级）</summary>
-                                <textarea id="g9PasteStudentsText" class="form-textarea" rows="4" placeholder="20260901, 张明, S+1, S+1&#10;20260902, 李思涵, S+2, S+2&#10;20260903, 王宇辰, G9 S班, S&#10;20260904, 陈佳怡, G9 H班, H"></textarea>
+                                <summary>或直接从 Excel 复制粘贴学生名单（支持分列或合并写，如：学号, 姓名, 9-6 S+1）</summary>
+                                <textarea id="g9PasteStudentsText" class="form-textarea" rows="4" placeholder="20260901, 张明, 9-6, S+1&#10;20260902, 李思涵, 9-2, S+2&#10;20260903, 王宇辰, 9-5 H&#10;20260904, 陈佳怡, 9-1 S"></textarea>
                                 <div style="margin-top:0.5rem; display:flex; justify-content:flex-end;">
                                     <button type="button" class="btn btn-secondary btn-sm" id="g9BtnParsePaste">解析粘贴名单</button>
                                 </div>
@@ -759,6 +793,16 @@
         },
 
         bindAccountsEvents(stage) {
+            stage.querySelector('#g9BtnSeedDefaultClasses')?.addEventListener('click', async () => {
+                try {
+                    const res = await API.admin.g9.seedDefaultClasses();
+                    showToast(res.message || '9-1 ~ 9-6 行政班已初始化', 'success');
+                    this.applyState(res);
+                } catch (err) {
+                    showToast(err.message, 'error');
+                }
+            });
+
             stage.querySelectorAll('[data-save-tier-teacher]').forEach(btn => {
                 btn.addEventListener('click', async () => {
                     const tierName = btn.getAttribute('data-save-tier-teacher');
@@ -898,23 +942,23 @@
             stage.querySelector('#g9BtnDownloadStuTpl')?.addEventListener('click', async () => {
                 const sample = [
                     ['学号', '姓名', '班级', '层级'],
-                    ['20260901', '张明', 'S+1', 'S+1'],
-                    ['20260902', '李思涵', 'S+2', 'S+2'],
-                    ['20260903', '王宇辰', 'G9 S班', 'S'],
-                    ['20260904', '陈佳怡', 'G9 H班', 'H']
+                    ['20260901', '张明', '9-6', 'S+1'],
+                    ['20260902', '李思涵', '9-2', 'S+2'],
+                    ['20260903', '王宇辰', '9-5', 'H'],
+                    ['20260904', '陈佳怡', '9-1', 'S']
                 ];
                 const XLSX = await this.ensureSheetJS();
                 if (XLSX) {
                     const wb = XLSX.utils.book_new();
                     const ws = XLSX.utils.aoa_to_sheet(sample);
-                    ws['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 12 }];
+                    ws['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 }];
                     XLSX.utils.book_append_sheet(wb, ws, 'G9学生名单模板');
                     XLSX.writeFile(wb, 'G9_英语寒假作业_学生名单模板.xlsx');
                 } else {
                     const csv = '\uFEFF' + sample.map(r => r.join(',')).join('\r\n');
                     this.triggerDownload(csv, 'G9_英语寒假作业_学生名单模板.csv', 'text/csv;charset=utf-8');
                 }
-                showToast('学生名单模板（含 S / S+1 / S+2 / H）已开始下载', 'success');
+                showToast('学生名单模板（9-1~9-6 + S/S+1/S+2/H）已开始下载', 'success');
             });
 
             const fileInput = stage.querySelector('#g9ExcelFileInput');
@@ -1092,8 +1136,9 @@
                 const r = aoa[i] || [];
                 const sno = String(r[iSno] ?? '').trim();
                 const sname = String(r[iName] ?? '').trim();
-                const cname = String(r[iCls] ?? '').trim();
-                const tier = this.normTier(r[iTier]);
+                const parsed = this.splitCombinedClassTier(r[iCls], r[iTier]);
+                const cname = parsed.class_name;
+                const tier = parsed.tier;
                 if (!sno || !sname || seen.has(sno.toLowerCase())) continue;
                 seen.add(sno.toLowerCase());
                 out.push({ student_no: sno, name: sname, class_name: cname, tier });
@@ -1794,8 +1839,7 @@
                             <h3>你好，${this.esc(stu.name)}</h3>
                             <div style="display:flex; gap:0.45rem; flex-wrap:wrap; margin-top:0.35rem;">
                                 <span class="admin-class-pill">学号 ${this.esc(stu.student_no)}</span>
-                                <span class="admin-class-pill">${this.esc(stu.class_name || '未分班')}</span>
-                                ${this.tierBadgeHtml(stu.tier)}
+                                ${this.classTierBadgeHtml(stu.class_name, stu.tier)}
                             </div>
                         </div>
                         <div class="g9-stu-progress-pill">
@@ -1934,7 +1978,7 @@
                         <button type="submit" class="btn btn-primary btn-sm">登录</button>
                         <select id="g9StuQuickSelect" class="form-input admin-inline-select" style="min-width:210px;">
                             <option value="">— 快速切换已导入学生 —</option>
-                            ${this.state.students.map(s => `<option value="${this.esc(s.student_no)}" ${s.student_no === this.activeStudentNo ? 'selected' : ''}>${this.esc(s.student_no)} · ${this.esc(s.name)} (${this.esc(s.class_name || '未分班')} / ${this.normTier(s.tier)})</option>`).join('')}
+                            ${this.state.students.map(s => `<option value="${this.esc(s.student_no)}" ${s.student_no === this.activeStudentNo ? 'selected' : ''}>${this.esc(s.student_no)} · ${this.esc(s.name)}（${this.esc(this.formatClassTier(s.class_name, s.tier))}）</option>`).join('')}
                         </select>
                     </form>
                     <div class="lb-sort-bar">
@@ -2191,8 +2235,7 @@
                         <tr>
                             <td><code>${this.esc(r.student_no)}</code></td>
                             <td><strong>${this.esc(r.student_name)}</strong></td>
-                            <td>${this.esc(r.class_name)}</td>
-                            <td>${this.tierBadgeHtml(r.tier)}</td>
+                            <td colspan="2">${this.classTierBadgeHtml(r.class_name === '未分班' ? '' : r.class_name, r.tier)}</td>
                             <td>
                                 <div>${this.esc(r.assignment_title)}</div>
                                 <span style="font-size:0.75rem; color:var(--text-muted);">${this.esc(r.category_label)}</span>
@@ -2290,8 +2333,7 @@
                                 <tr>
                                     <th>学号</th>
                                     <th>姓名</th>
-                                    <th>班级</th>
-                                    <th>层级</th>
+                                    <th colspan="2">班级与层级</th>
                                     <th>作业名称</th>
                                     <th>状态</th>
                                     <th class="lb-num-head">得分</th>
@@ -2335,8 +2377,8 @@
                 ...rows.map(r => [
                     r.student_no,
                     r.student_name,
-                    r.class_name,
-                    r.tier,
+                    this.formatClassTier(r.class_name === '未分班' ? '' : r.class_name, r.tier),
+                    this.tierLabel(r.tier),
                     r.assignment_title,
                     r.category_label,
                     r.status === 'submitted' ? '已交卷' : (r.status === 'in_progress' ? '答题中' : '未开始'),

@@ -14,8 +14,31 @@ VALID_TIERS = {'S', 'S+1', 'S+2', 'H'}
 VALID_TARGET_MODES = {'all', 'classes', 'tiers'}
 
 
+TIER_CLASS_PREFIX = '__TIER__:'
+
+
+def _split_combined_class_tier(raw_class, raw_tier=''):
+    """Parse either separate ('9-6', 'S+1') or combined ('9-6 S+1(Mr. Wang)', '9-5 H') cleanly."""
+    c_str = str(raw_class or '').strip()
+    t_str = str(raw_tier or '').strip()
+    # Strip trailing parenthetical teacher note e.g. "(Mr. Wang)" or "（王老师）"
+    c_clean = re.sub(r'[\(（][^\)）]*[\)）]\s*$', '', c_str).strip()
+    m = re.match(r'^((?:G?9[-\s]?\d+|九[\(（]?\d+[\)）]?班?))\s+(S\s*[+＋]\s*[12]|S\s*[+＋]|H|S)$', c_clean, re.IGNORECASE)
+    if m:
+        base_cls = re.sub(r'\s+', '', m.group(1)).upper().replace('G9', '9')
+        if not t_str:
+            t_str = m.group(2)
+        c_clean = base_cls
+    # Normalize 9-1 ~ 9-6 shorthand spacing
+    m_num = re.match(r'^G?9[\s\-_]+(\d+)$', c_clean, re.IGNORECASE)
+    if m_num:
+        c_clean = f"9-{m_num.group(1)}"
+    return c_clean[:60], _norm_tier(t_str)
+
+
 def _norm_tier(raw):
     t = str(raw or '').strip().upper().replace('＋', '+').replace('班', '').replace(' ', '')
+    t = re.sub(r'[\(（][^\)）]*[\)）]', '', t)
     if t in ('S+2', 'SPLUS2', 'S_PLUS_2', 'S+2CLASS'):
         return 'S+2'
     if t in ('S+1', 'SPLUS1', 'S_PLUS_1', 'S+1CLASS', 'S+', 'SPLUS', 'S_PLUS'):
@@ -162,8 +185,21 @@ class G9WinterModel:
     def get_full_state():
         with db_cursor(commit=False) as cur:
             cur.execute("SELECT id, name, COALESCE(teacher_username, '') AS teacher_username, created_at FROM g9_classes ORDER BY id ASC")
-            classes = [dict(r) for r in cur.fetchall()]
-            class_map = {c['id']: c['name'] for c in classes}
+            raw_classes = [dict(r) for r in cur.fetchall()]
+            tier_teachers = {'S+1': '', 'S+2': ''}
+            classes = []
+            for r in raw_classes:
+                nm = str(r.get('name') or '').strip()
+                if nm.startswith(TIER_CLASS_PREFIX):
+                    tk = _norm_tier(nm[len(TIER_CLASS_PREFIX):])
+                    tier_teachers[tk] = str(r.get('teacher_username') or '').strip()
+                elif nm.upper() in ('S+1', 'S+2'):
+                    tk = _norm_tier(nm)
+                    if not tier_teachers.get(tk):
+                        tier_teachers[tk] = str(r.get('teacher_username') or '').strip()
+                else:
+                    classes.append(r)
+            class_map = {c['id']: c['name'] for c in raw_classes}
 
             cur.execute("""
                 SELECT id, username, COALESCE(display_name, '') AS display_name,
@@ -286,6 +322,7 @@ class G9WinterModel:
             'visibility': 'admin_secret',
             'admin_lead': 'Ms. Monica (xie) & qpj',
             'classes': classes,
+            'tier_teachers': tier_teachers,
             'teachers': teachers,
             'students': students,
             'assignments': assignments,
@@ -319,6 +356,9 @@ class G9WinterModel:
                 return cid
             if not cname:
                 raise ValueError("班级名称不能为空")
+            # Store S+1 / S+2 tier teachers under __TIER__:S+1 / __TIER__:S+2 so administrative 9-1~9-6 classes stay clean
+            if cname.upper() in ('S+1', 'S+2'):
+                cname = f"{TIER_CLASS_PREFIX}{cname.upper()}"
             cur.execute("SELECT id FROM g9_classes WHERE LOWER(name) = LOWER(?)", (cname,))
             row = cur.fetchone()
             if row:
@@ -326,6 +366,19 @@ class G9WinterModel:
                 return row['id']
             cur.execute("INSERT INTO g9_classes (name, teacher_username) VALUES (?, ?)", (cname, tname))
             return cur.lastrowid
+
+    @staticmethod
+    def seed_default_classes():
+        created = 0
+        with db_cursor() as cur:
+            cur.execute("SELECT LOWER(name) AS ln FROM g9_classes")
+            existing = {r['ln'] for r in cur.fetchall()}
+            for n in range(1, 7):
+                cname = f"9-{n}"
+                if cname.lower() not in existing:
+                    cur.execute("INSERT INTO g9_classes (name, teacher_username) VALUES (?, '')", (cname,))
+                    created += 1
+        return created
 
     @staticmethod
     def delete_class(class_id):
@@ -414,8 +467,7 @@ class G9WinterModel:
                     continue
                 sno = str(item.get('student_no') or '').strip()[:40]
                 sname = str(item.get('name') or '').strip()[:60]
-                cname = str(item.get('class_name') or '').strip()[:60]
-                tier = _norm_tier(item.get('tier'))
+                cname, tier = _split_combined_class_tier(item.get('class_name'), item.get('tier'))
                 if not sno or not sname:
                     continue
 
