@@ -843,9 +843,13 @@ const AdminModule = {
     },
 
     // =========================================================================
-    // SECRET ADMIN-ONLY VACATION HOMEWORK PLATFORM (Visible ONLY to Admin)
+    // SECRET ADMIN-ONLY G9 WINTER HOMEWORK PLATFORM (Visible ONLY to Ms. Monica / xie & qpj)
     // =========================================================================
     async loadVacationHw() {
+        if (window.G9WinterModule && document.getElementById('g9WinterRoot')) {
+            await window.G9WinterModule.load();
+            return;
+        }
         const previewEl = document.getElementById('adminVacStudentPreview');
         const pillsEl = document.getElementById('adminVacClassPills');
         if (!previewEl || !window.API || !API.admin || typeof API.admin.getVacationHw !== 'function') return;

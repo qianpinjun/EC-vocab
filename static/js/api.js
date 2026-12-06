@@ -412,6 +412,61 @@ const API = {
                 method: 'POST',
                 body: JSON.stringify(payload || {})
             });
+        },
+        g9: {
+            async getState() {
+                return await fetchJson('/admin/g9/state');
+            },
+            async createClass(name) {
+                return await fetchJson('/admin/g9/classes', {
+                    method: 'POST',
+                    body: JSON.stringify({ name })
+                });
+            },
+            async deleteClass(classId) {
+                return await fetchJson(`/admin/g9/classes/${encodeURIComponent(classId)}`, { method: 'DELETE' });
+            },
+            async manageTeacher(payload) {
+                return await fetchJson('/admin/g9/teachers', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+            },
+            async importStudents(rows) {
+                return await fetchJson('/admin/g9/students/import', {
+                    method: 'POST',
+                    body: JSON.stringify({ rows: Array.isArray(rows) ? rows : [] })
+                });
+            },
+            async updateStudent(studentNo, classId, tier) {
+                return await fetchJson('/admin/g9/students/update', {
+                    method: 'POST',
+                    body: JSON.stringify({ student_no: studentNo, class_id: classId, tier })
+                });
+            },
+            async deleteStudent(studentNo) {
+                return await fetchJson(`/admin/g9/students/${encodeURIComponent(studentNo)}`, { method: 'DELETE' });
+            },
+            async saveAssignment(payload) {
+                return await fetchJson('/admin/g9/assignments', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+            },
+            async deleteAssignment(assignmentId) {
+                return await fetchJson(`/admin/g9/assignments/${encodeURIComponent(assignmentId)}`, { method: 'DELETE' });
+            },
+            async saveSubmission(assignmentId, studentNo, answers, submit = false) {
+                return await fetchJson('/admin/g9/submissions/save', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        assignment_id: assignmentId,
+                        student_no: studentNo,
+                        answers: answers || {},
+                        submit: Boolean(submit)
+                    })
+                });
+            }
         }
     }
 };

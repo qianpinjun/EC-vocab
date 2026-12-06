@@ -2112,6 +2112,72 @@ const API = {
                 method: 'POST',
                 body: JSON.stringify(payload || {})
             });
+        },
+        g9: {
+            async getState() {
+                requireAdminSession();
+                if (!getEdgeUrl() || !getEdgeToken()) throw new Error('九年级寒假作业平台需连接服务端 API');
+                return await edgeFetch('/admin/g9/state', { method: 'GET' });
+            },
+            async createClass(name) {
+                requireAdminSession();
+                return await edgeFetch('/admin/g9/classes', {
+                    method: 'POST',
+                    body: JSON.stringify({ name })
+                });
+            },
+            async deleteClass(classId) {
+                requireAdminSession();
+                return await edgeFetch(`/admin/g9/classes/${encodeURIComponent(classId)}`, { method: 'DELETE' });
+            },
+            async manageTeacher(payload) {
+                requireAdminSession();
+                return await edgeFetch('/admin/g9/teachers', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+            },
+            async importStudents(rows) {
+                requireAdminSession();
+                return await edgeFetch('/admin/g9/students/import', {
+                    method: 'POST',
+                    body: JSON.stringify({ rows: Array.isArray(rows) ? rows : [] })
+                });
+            },
+            async updateStudent(studentNo, classId, tier) {
+                requireAdminSession();
+                return await edgeFetch('/admin/g9/students/update', {
+                    method: 'POST',
+                    body: JSON.stringify({ student_no: studentNo, class_id: classId, tier })
+                });
+            },
+            async deleteStudent(studentNo) {
+                requireAdminSession();
+                return await edgeFetch(`/admin/g9/students/${encodeURIComponent(studentNo)}`, { method: 'DELETE' });
+            },
+            async saveAssignment(payload) {
+                requireAdminSession();
+                return await edgeFetch('/admin/g9/assignments', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+            },
+            async deleteAssignment(assignmentId) {
+                requireAdminSession();
+                return await edgeFetch(`/admin/g9/assignments/${encodeURIComponent(assignmentId)}`, { method: 'DELETE' });
+            },
+            async saveSubmission(assignmentId, studentNo, answers, submit = false) {
+                requireAdminSession();
+                return await edgeFetch('/admin/g9/submissions/save', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        assignment_id: assignmentId,
+                        student_no: studentNo,
+                        answers: answers || {},
+                        submit: Boolean(submit)
+                    })
+                });
+            }
         }
     }
 };

@@ -1844,6 +1844,371 @@ Deno.serve(async (req: Request) => {
           items,
         });
       }
+
+      // ---- SECRET GRADE 9 WINTER HOMEWORK PLATFORM (Ms. Monica / xie & qpj ONLY) ----
+      const G9_CAT_LABELS: Record<string, string> = {
+        reading_practice: 'Reading Practice',
+        map_mock: 'MAP 风格模拟题',
+        sat_vocab_read_lang: 'SAT（词汇、阅读、语用）',
+        zhongkao: '中考英语',
+      };
+      const normG9Tier = (raw: unknown): 'S' | 'S+' | 'H' => {
+        const t = String(raw ?? '').trim().toUpperCase().replace(/＋/g, '+').replace(/\s+/g, '');
+        if (t === 'S+' || t === 'SPLUS' || t === 'S_PLUS') return 'S+';
+        if (t === 'H') return 'H';
+        return 'S';
+      };
+      const normG9Questions = (rawQs: unknown) => {
+        if (!Array.isArray(rawQs)) return { questions: [], totalScore: 0 };
+        const cleaned: Record<string, unknown>[] = [];
+        let totalScore = 0;
+        const defKeys = ['A', 'B', 'C', 'D', 'E', 'F'];
+        for (let i = 0; i < Math.min(rawQs.length, 100); i++) {
+          const q = rawQs[i] as Record<string, unknown>;
+          if (!q || typeof q !== 'object') continue;
+          let qtype = String(q.type || 'mcq').trim().toLowerCase();
+          if (!['mcq', 'multi', 'fill', 'short'].includes(qtype)) qtype = 'mcq';
+          const stem = String(q.stem || '').trim().slice(0, 2000);
+          if (!stem) continue;
+          const qid = String(q.id || `q${i + 1}`).trim().slice(0, 40);
+          const passage = String(q.passage || '').trim().slice(0, 8000);
+          const tag = String(q.tag || '').trim().slice(0, 80);
+          const explanation = String(q.explanation || '').trim().slice(0, 2000);
+          const parsedScore = Number(q.score);
+          const score = Number.isFinite(parsedScore) ? Math.max(1, Math.min(100, Math.round(parsedScore))) : 5;
+          const opts: Array<{ key: string; text: string }> = [];
+          if (Array.isArray(q.options)) {
+            for (let oi = 0; oi < Math.min(q.options.length, 6); oi++) {
+              const o = q.options[oi] as Record<string, unknown> | string;
+              const ok = (typeof o === 'object' && o ? String(o.key || defKeys[oi]) : defKeys[oi]).trim().toUpperCase().slice(0, 4);
+              const ot = (typeof o === 'object' && o ? String(o.text || '') : String(o || '')).trim().slice(0, 600);
+              if (ot) opts.push({ key: ok, text: ot });
+            }
+          }
+          let answer: string | string[] = '';
+          if (qtype === 'multi') {
+            const rawArr = Array.isArray(q.answer) ? q.answer : String(q.answer || '').split(/[,，;\s/]+/);
+            answer = Array.from(new Set(rawArr.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean))).sort();
+          } else {
+            answer = String(q.answer || '').trim().slice(0, 400);
+            if (qtype === 'mcq') answer = answer.toUpperCase();
+          }
+          cleaned.push({ id: qid, type: qtype, tag, passage, stem, options: opts, answer, score, explanation });
+          totalScore += score;
+        }
+        return { questions: cleaned, totalScore };
+      };
+      const gradeG9Paper = (questions: Record<string, unknown>[], answers: Record<string, unknown>) => {
+        const grading: Record<string, unknown>[] = [];
+        let autoScore = 0;
+        let maxScore = 0;
+        for (const q of (questions || [])) {
+          const qid = String(q.id || '');
+          const qtype = String(q.type || 'mcq').toLowerCase();
+          const qscore = Number(q.score) || 5;
+          const corr = q.answer;
+          const stuRaw = answers ? answers[qid] : undefined;
+          const isObjective = ['mcq', 'multi', 'fill'].includes(qtype);
+          let isCorrect = false;
+          let stuDisp = '';
+          let corrDisp = '';
+          if (qtype === 'mcq') {
+            stuDisp = String(stuRaw || '').trim().toUpperCase();
+            corrDisp = String(corr || '').trim().toUpperCase();
+            isCorrect = Boolean(corrDisp) && stuDisp === corrDisp;
+          } else if (qtype === 'multi') {
+            const stuArr = Array.from(new Set((Array.isArray(stuRaw) ? stuRaw : String(stuRaw || '').split(/[,，;\s/]+/)).map((x) => String(x || '').trim().toUpperCase()).filter(Boolean))).sort();
+            const corrArr = Array.from(new Set((Array.isArray(corr) ? corr : String(corr || '').split(/[,，;\s/]+/)).map((x) => String(x || '').trim().toUpperCase()).filter(Boolean))).sort();
+            stuDisp = stuArr.join(', ');
+            corrDisp = corrArr.join(', ');
+            isCorrect = corrArr.length > 0 && stuDisp === corrDisp;
+          } else if (qtype === 'fill') {
+            stuDisp = String(stuRaw || '').trim();
+            const stuNorm = stuDisp.replace(/\s+/g, ' ').toLowerCase();
+            const acc = String(corr || '').split('|').map((a) => a.trim()).filter(Boolean);
+            corrDisp = acc.join(' / ');
+            isCorrect = acc.length > 0 && acc.some((a) => a.replace(/\s+/g, ' ').toLowerCase() === stuNorm);
+          } else {
+            stuDisp = String(stuRaw || '').trim();
+            corrDisp = String(corr || '').trim();
+            isCorrect = Boolean(stuDisp && corrDisp && stuDisp.toLowerCase() === corrDisp.toLowerCase());
+          }
+          const earned = isCorrect ? qscore : 0;
+          if (isObjective || isCorrect) autoScore += earned;
+          maxScore += qscore;
+          grading.push({
+            qid, type: qtype, tag: String(q.tag || ''), is_objective: isObjective,
+            is_correct: isCorrect, earned, max: qscore,
+            student_ans: stuDisp, correct_ans: corrDisp, explanation: String(q.explanation || ''),
+          });
+        }
+        const accuracyPct = maxScore > 0 ? Math.round((autoScore / maxScore) * 100) : 0;
+        return { autoScore, maxScore, accuracyPct, grading };
+      };
+
+      const buildG9State = async () => {
+        const [{ data: clsRows }, { data: tRows }, { data: sRows }, { data: aRows }, { data: subRows }] = await Promise.all([
+          supabase.from('g9_classes').select('id, name, teacher_username, created_at').order('id', { ascending: true }),
+          supabase.from('g9_teachers').select('id, username, display_name, assigned_class_ids, created_by, created_at').order('id', { ascending: true }),
+          supabase.from('g9_students').select('id, student_no, name, class_id, tier, created_at').order('class_id', { ascending: true }).order('student_no', { ascending: true }),
+          supabase.from('g9_assignments').select('id, title, category, category_sub, target_mode, target_classes, target_tiers, due_date, instructions, questions, total_score, status, created_by, created_at, updated_at').order('id', { ascending: false }),
+          supabase.from('g9_submissions').select('id, assignment_id, student_no, answers, status, auto_score, max_score, accuracy_pct, grading, saved_at, submitted_at').order('id', { ascending: false }),
+        ]);
+        const classes = (clsRows || []).map((c) => ({
+          id: Number(c.id), name: String(c.name || ''), teacher_username: String(c.teacher_username || ''), created_at: String(c.created_at || ''),
+        }));
+        const clsMap = new Map<number, string>(classes.map((c) => [c.id, c.name]));
+        const teachers = (tRows || []).map((t) => {
+          const cids = Array.isArray(t.assigned_class_ids) ? t.assigned_class_ids.map((x: unknown) => Number(x)).filter(Number.isFinite) : [];
+          return {
+            id: Number(t.id), username: String(t.username || ''), display_name: String(t.display_name || t.username || ''),
+            assigned_class_ids: cids, assigned_class_names: cids.map((id: number) => clsMap.get(id)).filter(Boolean),
+            created_by: String(t.created_by || 'Ms. Monica'), created_at: String(t.created_at || ''),
+          };
+        });
+        const students = (sRows || []).map((s) => {
+          const cid = s.class_id !== null && s.class_id !== undefined ? Number(s.class_id) : null;
+          return {
+            id: Number(s.id), student_no: String(s.student_no || ''), name: String(s.name || ''),
+            class_id: cid, class_name: cid !== null ? (clsMap.get(cid) || '') : '',
+            tier: normG9Tier(s.tier), created_at: String(s.created_at || ''),
+          };
+        });
+        const assignments = (aRows || []).map((a) => {
+          const qs = Array.isArray(a.questions) ? a.questions : [];
+          const cat = String(a.category || 'reading_practice');
+          return {
+            id: Number(a.id), title: String(a.title || ''), category: cat, category_label: G9_CAT_LABELS[cat] || cat,
+            category_sub: String(a.category_sub || ''), target_mode: String(a.target_mode || 'all'),
+            target_classes: Array.isArray(a.target_classes) ? a.target_classes.map((x: unknown) => Number(x)).filter(Number.isFinite) : [],
+            target_tiers: Array.isArray(a.target_tiers) ? a.target_tiers.map((x: unknown) => normG9Tier(x)) : [],
+            due_date: String(a.due_date || ''), instructions: String(a.instructions || ''),
+            questions: qs, question_count: qs.length, total_score: Number(a.total_score || 0),
+            status: String(a.status || 'published'), created_by: String(a.created_by || 'Ms. Monica'),
+            created_at: String(a.created_at || ''), updated_at: String(a.updated_at || ''),
+          };
+        });
+        const submissions = (subRows || []).map((sub) => ({
+          id: Number(sub.id), assignment_id: Number(sub.assignment_id), student_no: String(sub.student_no || ''),
+          answers: (sub.answers && typeof sub.answers === 'object') ? sub.answers : {},
+          status: String(sub.status || 'in_progress'),
+          auto_score: Number(sub.auto_score || 0), max_score: Number(sub.max_score || 0), accuracy_pct: Number(sub.accuracy_pct || 0),
+          grading: Array.isArray(sub.grading) ? sub.grading : [],
+          saved_at: String(sub.saved_at || ''), submitted_at: String(sub.submitted_at || ''),
+        }));
+        return { visibility: 'admin_secret', admin_lead: 'Ms. Monica (xie) & qpj', classes, teachers, students, assignments, submissions };
+      };
+
+      if (req.method === 'GET' && path === '/admin/g9/state') {
+        return jsonResp(req, { success: true, ...(await buildG9State()) });
+      }
+
+      if (req.method === 'POST' && path === '/admin/g9/classes') {
+        const body = await req.json().catch(() => ({}));
+        const cname = String(body.name || '').trim().slice(0, 60);
+        if (!cname) return jsonResp(req, { success: false, error: '班级名称不能为空' }, 400);
+        const { data: ex } = await supabase.from('g9_classes').select('id').ilike('name', cname).maybeSingle();
+        if (ex) return jsonResp(req, { success: false, error: '该九年级班级名称已存在' }, 400);
+        const { error } = await supabase.from('g9_classes').insert({ name: cname });
+        if (error) return jsonResp(req, { success: false, error: '创建班级失败' }, 400);
+        return jsonResp(req, { success: true, message: `已创建「${cname}」`, ...(await buildG9State()) });
+      }
+
+      const g9DelCls = path.match(/^\/admin\/g9\/classes\/(\d+)$/);
+      if (req.method === 'DELETE' && g9DelCls) {
+        const cid = Number(g9DelCls[1]);
+        await supabase.from('g9_classes').delete().eq('id', cid);
+        const { data: tAll } = await supabase.from('g9_teachers').select('id, assigned_class_ids');
+        for (const t of (tAll || [])) {
+          const next = (Array.isArray(t.assigned_class_ids) ? t.assigned_class_ids : []).map(Number).filter((x: number) => x !== cid);
+          await supabase.from('g9_teachers').update({ assigned_class_ids: next }).eq('id', t.id);
+        }
+        return jsonResp(req, { success: true, message: '班级已删除', ...(await buildG9State()) });
+      }
+
+      if (req.method === 'POST' && path === '/admin/g9/teachers') {
+        const body = await req.json().catch(() => ({}));
+        const action = String(body.action || 'create').trim().toLowerCase();
+        if (action === 'create') {
+          const uname = String(body.username || '').trim().slice(0, 40);
+          const dname = String(body.display_name || uname).trim().slice(0, 60);
+          const pw = String(body.password || '').trim();
+          const cids = Array.from(new Set((Array.isArray(body.class_ids) ? body.class_ids : []).map(Number).filter((n: number) => Number.isFinite(n) && n > 0))).sort((a, b) => a - b);
+          if (uname.length < 2) return jsonResp(req, { success: false, error: '教师账号名至少 2 个字符' }, 400);
+          if (pw.length < 4) return jsonResp(req, { success: false, error: '初始密码至少 4 个字符' }, 400);
+          const { data: ex } = await supabase.from('g9_teachers').select('id').ilike('username', uname).maybeSingle();
+          if (ex) return jsonResp(req, { success: false, error: '该九年级教师账号已存在' }, 400);
+          const pwHash = await hashPasswordPbkdf2(pw);
+          const { error } = await supabase.from('g9_teachers').insert({
+            username: uname, display_name: dname, password_hash: pwHash, assigned_class_ids: cids, created_by: 'Ms. Monica',
+          });
+          if (error) return jsonResp(req, { success: false, error: '开设教师账号失败' }, 400);
+          for (const cid of cids) {
+            await supabase.from('g9_classes').update({ teacher_username: uname }).eq('id', cid);
+          }
+          return jsonResp(req, { success: true, message: `已为任课老师「${dname}」开设账号`, ...(await buildG9State()) });
+        }
+        const tid = Number(body.teacher_id || 0);
+        const { data: trow } = await supabase.from('g9_teachers').select('id, username, display_name').eq('id', tid).maybeSingle();
+        if (!trow) return jsonResp(req, { success: false, error: '目标教师账号不存在' }, 404);
+        if (action === 'assign_classes') {
+          const cids = Array.from(new Set((Array.isArray(body.class_ids) ? body.class_ids : []).map(Number).filter((n: number) => Number.isFinite(n) && n > 0))).sort((a, b) => a - b);
+          await supabase.from('g9_teachers').update({ assigned_class_ids: cids }).eq('id', tid);
+          await supabase.from('g9_classes').update({ teacher_username: '' }).ilike('teacher_username', String(trow.username));
+          for (const cid of cids) {
+            await supabase.from('g9_classes').update({ teacher_username: String(trow.username) }).eq('id', cid);
+          }
+          return jsonResp(req, { success: true, message: `已更新「${trow.display_name || trow.username}」的授课班级`, ...(await buildG9State()) });
+        }
+        if (action === 'reset_password') {
+          const npw = String(body.new_password || '').trim();
+          if (npw.length < 4) return jsonResp(req, { success: false, error: '新密码至少 4 个字符' }, 400);
+          await supabase.from('g9_teachers').update({ password_hash: await hashPasswordPbkdf2(npw) }).eq('id', tid);
+          return jsonResp(req, { success: true, message: `已重置「${trow.display_name || trow.username}」的密码`, ...(await buildG9State()) });
+        }
+        if (action === 'delete') {
+          await supabase.from('g9_classes').update({ teacher_username: '' }).ilike('teacher_username', String(trow.username));
+          await supabase.from('g9_teachers').delete().eq('id', tid);
+          return jsonResp(req, { success: true, message: `已删除教师账号「${trow.username}」`, ...(await buildG9State()) });
+        }
+        return jsonResp(req, { success: false, error: '不支持的教师操作' }, 400);
+      }
+
+      if (req.method === 'POST' && path === '/admin/g9/students/import') {
+        const body = await req.json().catch(() => ({}));
+        const rows = Array.isArray(body.rows) ? body.rows : [];
+        if (!rows.length) return jsonResp(req, { success: false, error: '未检测到可导入的学生名单数据' }, 400);
+        const { data: clsRows } = await supabase.from('g9_classes').select('id, name');
+        const clsByLow = new Map<string, number>((clsRows || []).map((c) => [String(c.name || '').trim().toLowerCase(), Number(c.id)]));
+        let classesCreated = 0;
+        const upsertRows: Record<string, unknown>[] = [];
+        const seenSno = new Set<string>();
+        for (const r of rows.slice(0, 1000)) {
+          if (!r || typeof r !== 'object') continue;
+          const sno = String(r.student_no || '').trim().slice(0, 40);
+          const sname = String(r.name || '').trim().slice(0, 60);
+          const cname = String(r.class_name || '').trim().slice(0, 60);
+          const tier = normG9Tier(r.tier);
+          if (!sno || !sname || seenSno.has(sno.toLowerCase())) continue;
+          seenSno.add(sno.toLowerCase());
+          let cid: number | null = null;
+          if (cname) {
+            const ckey = cname.toLowerCase();
+            if (clsByLow.has(ckey)) {
+              cid = clsByLow.get(ckey)!;
+            } else {
+              const { data: created } = await supabase.from('g9_classes').insert({ name: cname }).select('id').single();
+              if (created) {
+                cid = Number(created.id);
+                clsByLow.set(ckey, cid);
+                classesCreated += 1;
+              }
+            }
+          }
+          upsertRows.push({ student_no: sno, name: sname, class_id: cid, tier, password_hash: '' });
+        }
+        if (!upsertRows.length) return jsonResp(req, { success: false, error: '名单中没有同时包含「学号」和「姓名」的有效行' }, 400);
+        const { error } = await supabase.from('g9_students').upsert(upsertRows, { onConflict: 'student_no' });
+        if (error) return jsonResp(req, { success: false, error: '批量导入学生失败' }, 400);
+        return jsonResp(req, {
+          success: true,
+          imported_count: upsertRows.length,
+          classes_created: classesCreated,
+          message: `已成功导入/更新 ${upsertRows.length} 名九年级学生` + (classesCreated ? `（自动新建 ${classesCreated} 个班级）` : ''),
+          ...(await buildG9State()),
+        });
+      }
+
+      if (req.method === 'POST' && path === '/admin/g9/students/update') {
+        const body = await req.json().catch(() => ({}));
+        const sno = String(body.student_no || '').trim();
+        const cid = (body.class_id !== null && body.class_id !== undefined && body.class_id !== '' && Number(body.class_id) > 0) ? Number(body.class_id) : null;
+        const tier = normG9Tier(body.tier);
+        await supabase.from('g9_students').update({ class_id: cid, tier }).eq('student_no', sno);
+        return jsonResp(req, { success: true, message: '学生班级与层级已更新', ...(await buildG9State()) });
+      }
+
+      const g9DelStu = path.match(/^\/admin\/g9\/students\/([^/]+)$/);
+      if (req.method === 'DELETE' && g9DelStu) {
+        const sno = decodeURIComponent(g9DelStu[1]);
+        await supabase.from('g9_students').delete().eq('student_no', sno);
+        return jsonResp(req, { success: true, message: `已移除学生 ${sno}`, ...(await buildG9State()) });
+      }
+
+      if (req.method === 'POST' && path === '/admin/g9/assignments') {
+        const body = await req.json().catch(() => ({}));
+        const title = String(body.title || '').trim().slice(0, 150);
+        if (!title) return jsonResp(req, { success: false, error: '作业标题不能为空' }, 400);
+        const category = G9_CAT_LABELS[String(body.category || '')] ? String(body.category) : 'reading_practice';
+        const categorySub = String(body.category_sub || '').trim().slice(0, 80);
+        const targetMode = ['all', 'classes', 'tiers'].includes(String(body.target_mode || '')) ? String(body.target_mode) : 'all';
+        const targetClasses = Array.from(new Set((Array.isArray(body.target_classes) ? body.target_classes : []).map(Number).filter((n: number) => Number.isFinite(n) && n > 0)));
+        const targetTiers = Array.from(new Set((Array.isArray(body.target_tiers) ? body.target_tiers : []).map((x: unknown) => normG9Tier(x))));
+        const dueDate = String(body.due_date || '').trim().slice(0, 80);
+        const instructions = String(body.instructions || '').trim().slice(0, 2000);
+        const status = String(body.status || '').toLowerCase() === 'draft' ? 'draft' : 'published';
+        const { questions, totalScore } = normG9Questions(body.questions);
+        if (!questions.length) return jsonResp(req, { success: false, error: '请至少添加 1 道题目后再发布作业' }, 400);
+
+        const rowPayload = {
+          title, category, category_sub: categorySub, target_mode: targetMode,
+          target_classes: targetClasses, target_tiers: targetTiers, due_date: dueDate,
+          instructions, questions, total_score: totalScore, status,
+          created_by: 'Ms. Monica', updated_at: new Date().toISOString(),
+        };
+        if (body.id) {
+          const { error } = await supabase.from('g9_assignments').update(rowPayload).eq('id', Number(body.id));
+          if (error) return jsonResp(req, { success: false, error: '更新作业失败' }, 400);
+          return jsonResp(req, { success: true, message: `已更新作业「${title}」`, ...(await buildG9State()) });
+        } else {
+          const { error } = await supabase.from('g9_assignments').insert(rowPayload);
+          if (error) return jsonResp(req, { success: false, error: '发布作业失败' }, 400);
+          return jsonResp(req, { success: true, message: `已发布寒假作业「${title}」（共 ${questions.length} 题 / ${totalScore} 分）`, ...(await buildG9State()) });
+        }
+      }
+
+      const g9DelAsgn = path.match(/^\/admin\/g9\/assignments\/(\d+)$/);
+      if (req.method === 'DELETE' && g9DelAsgn) {
+        await supabase.from('g9_assignments').delete().eq('id', Number(g9DelAsgn[1]));
+        return jsonResp(req, { success: true, message: '作业已删除', ...(await buildG9State()) });
+      }
+
+      if (req.method === 'POST' && path === '/admin/g9/submissions/save') {
+        const body = await req.json().catch(() => ({}));
+        const aid = Number(body.assignment_id || 0);
+        const sno = String(body.student_no || '').trim();
+        const answers = (body.answers && typeof body.answers === 'object') ? body.answers as Record<string, unknown> : {};
+        const submit = Boolean(body.submit);
+        if (!aid || !sno) return jsonResp(req, { success: false, error: '缺少作业或学号信息' }, 400);
+        const { data: arow } = await supabase.from('g9_assignments').select('id, questions, total_score').eq('id', aid).maybeSingle();
+        if (!arow) return jsonResp(req, { success: false, error: '作业不存在' }, 404);
+        const { data: srow } = await supabase.from('g9_students').select('student_no').eq('student_no', sno).maybeSingle();
+        if (!srow) return jsonResp(req, { success: false, error: '该学号尚未导入九年级学生名单' }, 404);
+        const nowIso = new Date().toISOString();
+        if (submit) {
+          const qs = Array.isArray(arow.questions) ? arow.questions as Record<string, unknown>[] : [];
+          const { autoScore, maxScore, accuracyPct, grading } = gradeG9Paper(qs, answers);
+          const { error } = await supabase.from('g9_submissions').upsert({
+            assignment_id: aid, student_no: sno, answers, status: 'submitted',
+            auto_score: autoScore, max_score: maxScore, accuracy_pct: accuracyPct,
+            grading, saved_at: nowIso, submitted_at: nowIso,
+          }, { onConflict: 'assignment_id,student_no' });
+          if (error) return jsonResp(req, { success: false, error: '提交答卷失败' }, 500);
+          return jsonResp(req, {
+            success: true, status: 'submitted', auto_score: autoScore, max_score: maxScore,
+            accuracy_pct: accuracyPct, grading, message: `交卷成功！客观题自动判分：${autoScore} / ${maxScore} 分（${accuracyPct}%）`,
+            ...(await buildG9State()),
+          });
+        } else {
+          const { data: existingSub } = await supabase.from('g9_submissions').select('status').eq('assignment_id', aid).eq('student_no', sno).maybeSingle();
+          const nextStatus = existingSub?.status === 'submitted' ? 'submitted' : 'in_progress';
+          const { error } = await supabase.from('g9_submissions').upsert({
+            assignment_id: aid, student_no: sno, answers, status: nextStatus, saved_at: nowIso,
+          }, { onConflict: 'assignment_id,student_no' });
+          if (error) return jsonResp(req, { success: false, error: '保存进度失败' }, 500);
+          return jsonResp(req, { success: true, status: nextStatus, message: '答题进度已保存至云端', ...(await buildG9State()) });
+        }
+      }
     }
 
     // ---- TEACHER ROUTES (Strictly server-verified teacher JWT & owned classes only!) ----
