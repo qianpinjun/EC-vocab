@@ -226,23 +226,6 @@ def init_db():
         cur.execute("CREATE INDEX IF NOT EXISTS idx_login_logs_created ON login_logs (created_at DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_login_logs_user ON login_logs (LOWER(username))")
 
-        # Secret Admin-Only Vacation Homework table (strictly hidden from students & teachers)
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS vacation_hw (
-                class_id INTEGER PRIMARY KEY,
-                term_title TEXT DEFAULT '',
-                due_date TEXT DEFAULT '',
-                vocab_hw TEXT DEFAULT '',
-                grammar_hw TEXT DEFAULT '',
-                reading_hw TEXT DEFAULT '',
-                extra_notes TEXT DEFAULT '',
-                checklist_json TEXT DEFAULT '[]',
-                updated_by TEXT DEFAULT '',
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (class_id) REFERENCES classes (id) ON DELETE CASCADE
-            )
-        """)
-
         # Ensure default local seed user (id=1) exists
         cur.execute("""
             INSERT OR IGNORE INTO users (id, email, username, password_hash)

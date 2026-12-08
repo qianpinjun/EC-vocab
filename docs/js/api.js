@@ -2099,19 +2099,6 @@ const API = {
                 method: 'POST',
                 body: JSON.stringify({ username, password, class_id: classId || null })
             });
-        },
-        async getVacationHw() {
-            requireAdminSession();
-            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('假期作业管理需连接服务端 API');
-            return await edgeFetch('/admin/vacation_hw', { method: 'GET' });
-        },
-        async saveVacationHw(payload) {
-            requireAdminSession();
-            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('假期作业管理需连接服务端 API');
-            return await edgeFetch('/admin/vacation_hw', {
-                method: 'POST',
-                body: JSON.stringify(payload || {})
-            });
         }
     }
 };

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EC Vocabulary Studio - 情境词汇研习系统</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=20261208a">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261208b">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
@@ -873,7 +873,6 @@ dialogue 对话，对白"></textarea>
                             <button type="button" class="lb-sort-btn" data-admin-tab="classes">班级与教师分组</button>
                             <button type="button" class="lb-sort-btn" data-admin-tab="logins">登录日志与设备</button>
                             <button type="button" class="lb-sort-btn" data-admin-tab="banks">词库管控与新建</button>
-                            <button type="button" class="lb-sort-btn admin-tab-secret" data-admin-tab="vacation"><i class="fa-solid fa-lock"></i> 假期作业 (秘密)</button>
                         </div>
                         <button type="button" class="btn btn-secondary btn-sm" id="btnAdminRefresh">刷新</button>
                     </div>
@@ -1115,84 +1114,6 @@ dialogue 对话，对白"></textarea>
                                 <tbody id="adminBankWordsBody"></tbody>
                             </table>
                         </div>
-                    </div>
-                </div>
-
-                <!-- Admin Tab 5 (SECRET): Vacation Homework Platform — Strictly Hidden From Students & Teachers -->
-                <div id="adminPanelVacation" style="display: none;">
-                    <div class="vac-secret-banner">
-                        <div>
-                            <span class="vac-secret-kicker"><i class="fa-solid fa-shield-halved"></i> SECRET PREVIEW · 内部绝密预览</span>
-                            <h3 class="vac-secret-title">假期作业平台（仅管理员 qpj / xie 可见）</h3>
-                            <p class="vac-secret-desc">
-                                此页面严格置于管理员专属沙盒中，学生与教师账号在界面和 F12 DOM 中均完全不可见。各班作业内容当前保持留白，待最终确认后可随时填入并开放。
-                            </p>
-                        </div>
-                        <div class="vac-secret-actions">
-                            <span class="vac-chrome-badge" id="vacActiveStatusPill">留白待填入</span>
-                            <button type="button" class="btn btn-sm vac-secret-btn" id="btnVacToggleEditor">
-                                <i class="fa-solid fa-pen-to-square"></i> 编辑本班假期作业
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Class Switcher Pills -->
-                    <div class="vac-class-bar" id="adminVacClassPills"></div>
-
-                    <!-- Student-Facing Vacation Homework Preview Canvas -->
-                    <div class="vac-preview-shell" id="adminVacStudentPreview"></div>
-
-                    <!-- Collapsible Admin Draft Editor (Hidden by Default to Keep Preview Clean) -->
-                    <div class="content-card vac-editor-card" id="adminVacEditorCard" style="display: none;">
-                        <div class="card-head" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-                            <h3 id="vacEditorClassTitle">编辑假期作业草稿（仅管理员可见）</h3>
-                            <button type="button" class="btn btn-secondary btn-sm" id="btnVacCloseEditor">收起编辑器</button>
-                        </div>
-                        <form id="formAdminVacationHw" class="form-compact">
-                            <div class="vac-editor-grid">
-                                <div class="field-group">
-                                    <label for="vacInputTermTitle">假期作业标题（留空则显示默认标题）</label>
-                                    <input type="text" id="vacInputTermTitle" class="form-input" placeholder="例如：2026 寒假 / 暑假 EC 英语作业清单" maxlength="120">
-                                </div>
-                                <div class="field-group">
-                                    <label for="vacInputDueDate">提交截止时间（留空则显示“待定”）</label>
-                                    <input type="text" id="vacInputDueDate" class="form-input" placeholder="例如：开学第一天 8:00 前提交" maxlength="80">
-                                </div>
-                                <div class="field-group">
-                                    <label for="vacInputVocab">01 / 词汇任务 · Vocabulary</label>
-                                    <textarea id="vacInputVocab" class="form-textarea" rows="4" placeholder="留白待填（可输入假期词表范围、每日刷词任务等）"></textarea>
-                                </div>
-                                <div class="field-group">
-                                    <label for="vacInputGrammar">02 / 语法与讲义 · Grammar &amp; Packet</label>
-                                    <textarea id="vacInputGrammar" class="form-textarea" rows="4" placeholder="留白待填（可输入语法 Packet 章节、定语从句专项等）"></textarea>
-                                </div>
-                                <div class="field-group">
-                                    <label for="vacInputReading">03 / 阅读与写作 · Reading &amp; Writing</label>
-                                    <textarea id="vacInputReading" class="form-textarea" rows="4" placeholder="留白待填（可输入原版书章节、读后感或写作要求等）"></textarea>
-                                </div>
-                                <div class="field-group">
-                                    <label for="vacInputNotes">04 / 补充说明与提交要求 · Notes</label>
-                                    <textarea id="vacInputNotes" class="form-textarea" rows="4" placeholder="留白待填（可输入开学检测、提交形式或答疑方式等）"></textarea>
-                                </div>
-                            </div>
-                            <div class="field-group" style="margin-top: 0.75rem;">
-                                <label for="vacInputChecklist">学生自查打卡清单（每行 1 项，留空则显示留白占位）</label>
-                                <textarea id="vacInputChecklist" class="form-textarea" rows="3" placeholder="例如：&#10;完成 Packet 4 全部词汇通关&#10;完成定语从句合句题错题复盘"></textarea>
-                            </div>
-                            <div class="vac-editor-footer">
-                                <button type="button" class="btn btn-secondary btn-sm" id="btnVacClearBlank">
-                                    <i class="fa-solid fa-eraser"></i> 清空并恢复留白
-                                </button>
-                                <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
-                                    <button type="button" class="btn btn-secondary btn-sm" id="btnVacSyncAll">
-                                        <i class="fa-solid fa-clone"></i> 一键同步至全部班级
-                                    </button>
-                                    <button type="submit" class="btn btn-primary btn-sm">
-                                        <i class="fa-solid fa-floppy-disk"></i> 保存本班草稿
-                                    </button>
-                                </div>
-                            </div>
-                        </form>
                     </div>
                 </div>
             </div>
@@ -1566,13 +1487,13 @@ dialogue 对话，对白"></textarea>
     <!-- Scripts (Deferred for non-blocking parallel download & exact execution order) -->
     <script defer src="/static/js/question_bank.js?v=20261205e"></script>
     <script defer src="/static/js/story_ai.js?v=20261205e"></script>
-    <script defer src="/static/js/api.js?v=20261208a"></script>
+    <script defer src="/static/js/api.js?v=20261208b"></script>
     <script defer src="/static/js/vocab.js?v=20261205c"></script>
     <script defer src="/static/js/quiz.js?v=20261205d"></script>
     <script defer src="/static/js/grammar_data.js?v=20261127a"></script>
     <script defer src="/static/js/grammar.js?v=20261202b"></script>
     <script defer src="/static/js/leaderboard.js?v=20261201a"></script>
-    <script defer src="/static/js/admin.js?v=20261208a"></script>
+    <script defer src="/static/js/admin.js?v=20261208b"></script>
     <script defer src="/static/js/teacher.js?v=20261202a"></script>
     <script defer src="/static/js/onboarding.js?v=20261201a"></script>
     <script defer src="/static/js/neon_shield.js?v=20261201a"></script>

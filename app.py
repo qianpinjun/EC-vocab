@@ -1015,31 +1015,6 @@ def api_admin_create_teacher():
         return jsonify({'success': False, 'error': str(e)}), 400
 
 
-# ----------------- Secret Admin-Only Vacation Homework Platform -----------------
-@app.route('/api/admin/vacation_hw', methods=['GET'])
-@admin_required
-def api_admin_get_vacation_hw():
-    return jsonify({'success': True, **ClassModel.get_admin_vacation_hw()})
-
-
-@app.route('/api/admin/vacation_hw', methods=['POST'])
-@admin_required
-def api_admin_save_vacation_hw():
-    data = request.get_json(silent=True) or {}
-    apply_all = bool(data.get('apply_all', False))
-    try:
-        res = ClassModel.save_admin_vacation_hw(
-            data.get('class_id'),
-            data,
-            updated_by=session.get('username') or 'admin',
-            apply_all=apply_all,
-        )
-        msg = f"已同步假期作业至全部 {res['updated_count']} 个班级（当前仅管理员可见）" if apply_all else "本班假期作业草稿已保存（当前仅管理员可见）"
-        return jsonify({'success': True, 'message': msg, **res})
-    except ValueError as e:
-        return jsonify({'success': False, 'error': str(e)}), 400
-
-
 # ----------------- Teacher Console Endpoints (Scoped Strictly to Teacher's Classes) -----------------
 @app.route('/api/teacher/overview', methods=['GET'])
 @teacher_required

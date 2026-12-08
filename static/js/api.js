@@ -403,15 +403,6 @@ const API = {
                 method: 'POST',
                 body: JSON.stringify({ username, password, class_id: classId || null })
             });
-        },
-        async getVacationHw() {
-            return await fetchJson('/admin/vacation_hw');
-        },
-        async saveVacationHw(payload) {
-            return await fetchJson('/admin/vacation_hw', {
-                method: 'POST',
-                body: JSON.stringify(payload || {})
-            });
         }
     }
 };
