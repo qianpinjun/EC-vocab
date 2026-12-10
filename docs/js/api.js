@@ -1415,7 +1415,7 @@ const API = {
             const mergedMap = new Map();
             if (getCloudConfig()) {
                 try {
-                    const rows = await supabaseFetch('ec_users?select=username,display_name,data,updated_at&limit=200', { method: 'GET' });
+                    const rows = await supabaseFetch('ec_users?select=username,display_name,data,updated_at&limit=500', { method: 'GET' });
                     if (Array.isArray(rows)) {
                         for (const r of rows) {
                             const k = String(r.username || '').toLowerCase();
@@ -1502,14 +1502,15 @@ const API = {
                 if (item.is_me) myRank = item;
             });
 
+            const capped = entries.slice(0, 360);
             return {
                 success: true,
                 sort: sortKey,
                 scope: 'school',
                 class_name: '',
-                total_students: entries.length,
+                total_students: capped.length,
                 my_rank: myRank,
-                entries: entries.slice(0, 100)
+                entries: capped
             };
         }
     },

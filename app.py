@@ -723,7 +723,7 @@ def api_leaderboard():
     if scope == 'class' and user and user.get('class_id'):
         class_id = user['class_id']
         class_name = user.get('class_name', '')
-    data = StatsModel.get_leaderboard(sort_by=sort_by, current_user_id=session['user_id'], limit=100, class_id=class_id)
+    data = StatsModel.get_leaderboard(sort_by=sort_by, current_user_id=session['user_id'], limit=360, class_id=class_id)
     return jsonify({'success': True, 'scope': 'class' if class_id else 'school', 'class_name': class_name, **data})
 
 

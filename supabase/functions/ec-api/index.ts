@@ -34,6 +34,28 @@ const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
+// Capacity & Leaderboard bounds (sized cleanly for 360 student accounts + 150-300 concurrent online users)
+const MAX_LEADERBOARD_ENTRIES = 360;
+const MAX_ACCOUNT_QUERY_LIMIT = 500;
+const LEADERBOARD_CACHE_TTL_MS = 15_000;
+
+interface CachedLbStudent {
+  key: string;
+  username: string;
+  class_id: number | null;
+  vocab_reviewed: number;
+  vocab_correct: number;
+  vocab_mastered: number;
+  grammar_completed: number;
+  grammar_correct: number;
+  grammar_unique: number;
+  accuracy_pct: number;
+  total_score: number;
+  last_active_at: string;
+}
+let lbCacheRows: CachedLbStudent[] | null = null;
+let lbCacheAt = 0;
+
 // Simple in-isolate rate limiter (complemented by Cloudflare/Supabase edge limits)
 const rateBuckets = new Map<string, number[]>();
 function checkRateLimit(key: string, limit: number, windowMs: number): boolean {
@@ -545,7 +567,7 @@ async function getAuthSession(req: Request, includeFullData = false) {
 
 async function buildAdminOverviewPayload() {
   const [{ data: rows }, classMap] = await Promise.all([
-    supabase.from('ec_users').select('username, display_name, email, data, updated_at').limit(300),
+    supabase.from('ec_users').select('username, display_name, email, data, updated_at').limit(MAX_ACCOUNT_QUERY_LIMIT),
     fetchClassesMap(),
   ]);
 
@@ -668,7 +690,7 @@ async function buildTeacherOverviewPayload(teacherSub: string, requestedClassId:
       .from('ec_users')
       .select('username, display_name, email, data, updated_at')
       .eq('data->>class_id', String(activeId))
-      .limit(200),
+      .limit(MAX_LEADERBOARD_ENTRIES),
     supabase.from('ec_announcements').select('id', { count: 'exact', head: true }).eq('class_id', activeId),
   ]);
 
@@ -887,13 +909,16 @@ Deno.serve(async (req: Request) => {
 
     // ---- POST /auth/login ----
     if (req.method === 'POST' && path === '/auth/login') {
-      if (!checkRateLimit(`login:${ip}`, 12, 300_000)) {
-        return jsonResp(req, { success: false, error: '登录尝试过于频繁，请稍后再试' }, 429);
+      if (!checkRateLimit(`login:${ip}`, 180, 300_000)) {
+        return jsonResp(req, { success: false, error: '当前网络登录请求过多，请稍后再试' }, 429);
       }
       const { username = '', password = '' } = await req.json().catch(() => ({}));
       const uname = String(username).trim();
       const key = uname.toLowerCase();
       if (!uname || !password) return jsonResp(req, { success: false, error: '请输入用户名和密码' }, 400);
+      if (!checkRateLimit(`login:${ip}:${key}`, 12, 300_000)) {
+        return jsonResp(req, { success: false, error: '该账号登录尝试过于频繁，请 5 分钟后再试' }, 429);
+      }
 
       const loginBlob = `${uname}\n${String(password)}`;
       const loginAttack = detectAttackPayload(loginBlob);
@@ -994,7 +1019,7 @@ Deno.serve(async (req: Request) => {
 
     // ---- POST /auth/register ----
     if (req.method === 'POST' && path === '/auth/register') {
-      if (!checkRateLimit(`reg:${ip}`, 8, 900_000)) {
+      if (!checkRateLimit(`reg:${ip}`, 60, 900_000)) {
         return jsonResp(req, { success: false, error: '注册请求过于频繁，请稍后再试' }, 429);
       }
       const rawRegText = await req.text().catch(() => '');
@@ -1119,7 +1144,7 @@ Deno.serve(async (req: Request) => {
       return jsonResp(req, { success: true });
     }
 
-    // ---- GET /leaderboard (Data-minimized: zero emails, zero hashes, zero raw words) ----
+    // ---- GET /leaderboard (Data-minimized, 15s edge cache, capped cleanly within 360 students) ----
     if (req.method === 'GET' && path === '/leaderboard') {
       const sess = await getAuthSession(req);
       if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
@@ -1130,49 +1155,70 @@ Deno.serve(async (req: Request) => {
       const scopeReq = url.searchParams.get('scope') || 'school';
       const filterClassId = (scopeReq === 'class' && sess.class_id) ? Number(sess.class_id) : null;
 
-      const { data: rows } = await supabase
-        .from('ec_users')
-        .select('username, display_name, data, updated_at')
-        .limit(300);
+      const nowMs = Date.now();
+      if (!lbCacheRows || (nowMs - lbCacheAt) > LEADERBOARD_CACHE_TTL_MS) {
+        const { data: rows } = await supabase
+          .from('ec_users')
+          .select('username, display_name, data, updated_at')
+          .limit(MAX_ACCOUNT_QUERY_LIMIT);
 
-      const entries = (rows || [])
-        .filter((r) => {
-          const k = String(r.username || '').toLowerCase();
-          if (k === ADMIN_USERNAME) return false;
-          const d = (r.data && typeof r.data === 'object') ? r.data : {};
-          if (d.disabled || d.role === 'teacher') return false;
-          if (filterClassId !== null && Number(d.class_id || 0) !== filterClassId) return false;
-          return true;
-        })
-        .map((r) => {
-          const d = (r.data && typeof r.data === 'object') ? r.data : {};
-          const words = Array.isArray(d.words) ? d.words : [];
-          const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
-          const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
-          const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
-          const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
-          const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
-          const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
-          const gc = Number(st.grammar_completed || 0);
-          const gok = Math.min(gc, Number(st.grammar_correct || 0));
-          const gUniq = Array.isArray(st.grammar_unique_ids) ? st.grammar_unique_ids.length : 0;
-          const tot = vr + gc;
-          const accPct = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
-          const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
-          return {
-            username: r.display_name || r.username,
-            is_me: String(r.username || '').toLowerCase() === sess.sub,
-            vocab_reviewed: vr,
-            vocab_correct: vc,
-            vocab_mastered: mastered,
-            grammar_completed: gc,
-            grammar_correct: gok,
-            grammar_unique: gUniq,
-            accuracy_pct: accPct,
-            total_score: score,
-            last_active_at: st.last_active_at || r.updated_at || '',
-          };
-        });
+        lbCacheRows = (rows || [])
+          .filter((r) => {
+            const k = String(r.username || '').toLowerCase();
+            if (!k || k === ADMIN_USERNAME) return false;
+            const d = (r.data && typeof r.data === 'object') ? r.data : {};
+            if (d.disabled || d.role === 'teacher') return false;
+            return true;
+          })
+          .map((r) => {
+            const d = (r.data && typeof r.data === 'object') ? r.data : {};
+            const words = Array.isArray(d.words) ? d.words : [];
+            const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
+            const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
+            const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
+            const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
+            const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+            const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
+            const gc = Number(st.grammar_completed || 0);
+            const gok = Math.min(gc, Number(st.grammar_correct || 0));
+            const gUniq = Array.isArray(st.grammar_unique_ids) ? st.grammar_unique_ids.length : 0;
+            const tot = vr + gc;
+            const accPct = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
+            const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
+            const cid = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+            return {
+              key: String(r.username || '').toLowerCase(),
+              username: r.display_name || r.username,
+              class_id: cid,
+              vocab_reviewed: vr,
+              vocab_correct: vc,
+              vocab_mastered: mastered,
+              grammar_completed: gc,
+              grammar_correct: gok,
+              grammar_unique: gUniq,
+              accuracy_pct: accPct,
+              total_score: score,
+              last_active_at: st.last_active_at || r.updated_at || '',
+            };
+          });
+        lbCacheAt = nowMs;
+      }
+
+      const entries = (lbCacheRows || [])
+        .filter((r) => filterClassId === null || Number(r.class_id || 0) === filterClassId)
+        .map((r) => ({
+          username: r.username,
+          is_me: r.key === sess.sub,
+          vocab_reviewed: r.vocab_reviewed,
+          vocab_correct: r.vocab_correct,
+          vocab_mastered: r.vocab_mastered,
+          grammar_completed: r.grammar_completed,
+          grammar_correct: r.grammar_correct,
+          grammar_unique: r.grammar_unique,
+          accuracy_pct: r.accuracy_pct,
+          total_score: r.total_score,
+          last_active_at: r.last_active_at,
+        }));
 
       if (sortKey === 'vocab') {
         entries.sort((a, b) => (b.vocab_reviewed - a.vocab_reviewed) || (b.vocab_mastered - a.vocab_mastered));
@@ -1188,14 +1234,15 @@ Deno.serve(async (req: Request) => {
         if (e.is_me) myRank = e;
       });
 
+      const cappedEntries = entries.slice(0, MAX_LEADERBOARD_ENTRIES);
       return jsonResp(req, {
         success: true,
         sort: sortKey,
         scope: filterClassId ? 'class' : 'school',
         class_name: filterClassId ? sess.class_name : '',
-        total_students: entries.length,
+        total_students: cappedEntries.length,
         my_rank: myRank,
-        entries: entries.slice(0, 100),
+        entries: cappedEntries,
       });
     }
 
@@ -1243,7 +1290,7 @@ Deno.serve(async (req: Request) => {
         const { data: usersRows } = await supabase
           .from('ec_users')
           .select('username, display_name, data')
-          .limit(300);
+          .limit(MAX_ACCOUNT_QUERY_LIMIT);
 
         const qLower = usernameFilter.toLowerCase();
         const merged: Array<Record<string, unknown>> = [];
@@ -1432,7 +1479,7 @@ Deno.serve(async (req: Request) => {
         const { data: rows } = await supabase
           .from('ec_users')
           .select('username, data')
-          .limit(300);
+          .limit(MAX_ACCOUNT_QUERY_LIMIT);
 
         let pushed = 0;
         const nextNumericId = (arr: any[]) => arr.reduce((m, it) => Math.max(m, Number(it?.id) || 0), 0) + 1;
@@ -1523,7 +1570,7 @@ Deno.serve(async (req: Request) => {
       if (req.method === 'GET' && path === '/admin/classes') {
         const [{ data: classRows }, { data: userRows }, { data: annRows }] = await Promise.all([
           supabase.from('ec_classes').select('id, name, teacher_username, created_at').order('id', { ascending: true }),
-          supabase.from('ec_users').select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled').limit(400),
+          supabase.from('ec_users').select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled').limit(MAX_ACCOUNT_QUERY_LIMIT),
           supabase.from('ec_announcements').select('id, class_id'),
         ]);
 
@@ -1636,7 +1683,7 @@ Deno.serve(async (req: Request) => {
         const { data: cls } = await supabase.from('ec_classes').select('id, name').eq('id', cid).maybeSingle();
         if (!cls) return jsonResp(req, { success: false, error: '班级不存在' }, 404);
 
-        const { data: usersRows } = await supabase.from('ec_users').select('username, data').limit(400);
+        const { data: usersRows } = await supabase.from('ec_users').select('username, data').limit(MAX_ACCOUNT_QUERY_LIMIT);
         for (const u of (usersRows || [])) {
           if (u.data && Number(u.data.class_id || 0) === cid) {
             const nextData = { ...u.data, class_id: null };
@@ -1772,7 +1819,7 @@ Deno.serve(async (req: Request) => {
           .from('ec_users')
           .select('username, display_name, data, updated_at')
           .eq('data->>class_id', String(res.activeId))
-          .limit(200);
+          .limit(MAX_LEADERBOARD_ENTRIES);
         const entries = (rows || [])
           .filter((r) => {
             const k = String(r.username || '').toLowerCase();

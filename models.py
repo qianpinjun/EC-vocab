@@ -451,20 +451,22 @@ class StatsModel:
         return entries
 
     @staticmethod
-    def get_leaderboard(sort_by='total', current_user_id=None, limit=100, class_id=None):
+    def get_leaderboard(sort_by='total', current_user_id=None, limit=360, class_id=None):
         sort_key = sort_by if sort_by in ('total', 'vocab', 'grammar') else 'total'
+        cap = min(max(int(limit or 360), 1), 360)
         entries = StatsModel._build_ranked_rows(sort_key, class_id=class_id)
         my_entry = None
         for item in entries:
             item['is_me'] = (current_user_id is not None and item['user_id'] == current_user_id)
             if item['is_me']:
                 my_entry = item
+        capped = entries[:cap]
         return {
             'sort': sort_key,
             'class_id': class_id,
-            'total_students': len(entries),
+            'total_students': min(len(entries), 360),
             'my_rank': my_entry,
-            'entries': entries[:limit],
+            'entries': capped,
         }
 
     @staticmethod
