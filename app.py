@@ -4,7 +4,7 @@ import re
 import random
 from datetime import timedelta
 from functools import wraps
-from flask import Flask, request, jsonify, render_template, session
+from flask import Flask, request, jsonify, render_template, session, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 try:
     from flask_cors import CORS
@@ -335,6 +335,11 @@ def api_auth_logout():
 @app.route('/')
 def index():
     return render_template('index.html')
+
+
+@app.route('/favicon.ico')
+def favicon():
+    return send_from_directory(os.path.join(app.root_path, 'static', 'img'), 'favicon.ico', mimetype='image/vnd.microsoft.icon')
 
 
 # ----------------- Vocab Lists Endpoints -----------------
