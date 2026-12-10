@@ -81,7 +81,7 @@ const LeaderboardModule = {
         if (elV) elV.textContent = summary.vocab_reviewed ?? 0;
         if (elG) elG.textContent = summary.grammar_completed ?? 0;
         if (elM) elM.textContent = summary.vocab_mastered ?? 0;
-        if (elR) {
+        if (elR && summary.rank !== undefined) {
             elR.textContent = summary.rank
                 ? `#${summary.rank} / ${summary.total_students || 1}`
                 : '—';

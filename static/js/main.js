@@ -61,7 +61,7 @@ window.forceSessionLogout = forceSessionLogout;
 
 async function verifyLiveSessionNow() {
     if (!_isSessionActive || _sessionCheckInFlight) return;
-    if (Date.now() - _lastSessionVerifiedAt < 4000) return;
+    if (Date.now() - _lastSessionVerifiedAt < 30000) return;
     _sessionCheckInFlight = true;
     try {
         const res = await API.auth.status({ light: true });
@@ -82,13 +82,14 @@ function startSessionWatchdog(user) {
     if (!user) return;
     _isSessionActive = true;
     _lastSessionVerifiedAt = Date.now();
-    // Periodically verify active non-admin sessions (every 12s while tab is visible) with lightweight ping
+    // Periodically verify active non-admin sessions (every 90s while tab is visible) with lightweight ping
+    // Sized cleanly for 200-360 simultaneous students without wasting Supabase Edge quota
     if (!user.is_admin) {
         _sessionWatchTimer = setInterval(() => {
             if (document.visibilityState === 'visible') {
                 verifyLiveSessionNow();
             }
-        }, 12000);
+        }, 90000);
     }
 }
 

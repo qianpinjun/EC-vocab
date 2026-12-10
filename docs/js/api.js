@@ -333,6 +333,8 @@ function ensureMissingSeedLists(store) {
                     word: sw.word,
                     meaning: sw.meaning,
                     phonetic: sw.phonetic || '',
+                    synonyms: sw.synonyms || '',
+                    antonyms: sw.antonyms || '',
                     example_en: sw.example_en || '',
                     example_cn: sw.example_cn || '',
                     wrong_count: 0,
@@ -347,6 +349,8 @@ function ensureMissingSeedLists(store) {
                         word: sw.word,
                         meaning: sw.meaning,
                         phonetic: sw.phonetic || '',
+                        synonyms: sw.synonyms || '',
+                        antonyms: sw.antonyms || '',
                         example_en: sw.example_en || '',
                         example_cn: sw.example_cn || '',
                         wrong_count: 0,
@@ -374,6 +378,53 @@ function loadUserStore() {
     return acc.data;
 }
 
+let _syncInFlight = false;
+let _syncPending = null;
+let _syncDrainPromise = null;
+
+async function _flushQueuedCloudSync() {
+    if (_syncInFlight) return _syncDrainPromise;
+    _syncInFlight = true;
+    _syncDrainPromise = (async () => {
+        try {
+            while (_syncPending) {
+                const job = _syncPending;
+                _syncPending = null;
+                if (getEdgeUrl() && getEdgeToken()) {
+                    try {
+                        await edgeFetch('/sync/store', {
+                            method: 'POST',
+                            body: JSON.stringify({ data: job.store })
+                        });
+                    } catch (e) {
+                        if (!getEdgeToken()) return; // Session was revoked/disabled and already forced out
+                        console.error('Edge sync failed:', e);
+                        showToast('本地已保存，但云端同步失败: ' + e.message, 'warning');
+                    }
+                } else if (getCloudConfig()) {
+                    try {
+                        await supabaseFetch(`ec_users?username=eq.${encodeURIComponent(job.key)}`, {
+                            method: 'PATCH',
+                            headers: { 'Prefer': 'return=minimal' },
+                            body: JSON.stringify({
+                                data: job.store,
+                                updated_at: new Date().toISOString()
+                            })
+                        });
+                    } catch (e) {
+                        console.error('Cloud sync failed:', e);
+                        showToast('本地已保存，但云端同步失败: ' + e.message, 'warning');
+                    }
+                }
+            }
+        } finally {
+            _syncInFlight = false;
+            _syncDrainPromise = null;
+        }
+    })();
+    return _syncDrainPromise;
+}
+
 async function saveUserStore(store) {
     const uname = getSessionUsername();
     if (!uname) return;
@@ -383,34 +434,10 @@ async function saveUserStore(store) {
     accounts[key].data = store;
     saveLocalAccounts(accounts);
 
-    if (getEdgeUrl() && getEdgeToken()) {
-        try {
-            await edgeFetch('/sync/store', {
-                method: 'POST',
-                body: JSON.stringify({ data: store })
-            });
-        } catch (e) {
-            if (!getEdgeToken()) return; // Session was revoked/disabled and already forced out
-            console.error('Edge sync failed:', e);
-            showToast('本地已保存，但云端同步失败: ' + e.message, 'warning');
-        }
-        return;
-    }
-
-    if (getCloudConfig()) {
-        try {
-            await supabaseFetch(`ec_users?username=eq.${encodeURIComponent(key)}`, {
-                method: 'PATCH',
-                headers: { 'Prefer': 'return=minimal' },
-                body: JSON.stringify({
-                    data: store,
-                    updated_at: new Date().toISOString()
-                })
-            });
-        } catch (e) {
-            console.error('Cloud sync failed:', e);
-            showToast('本地已保存，但云端同步失败: ' + e.message, 'warning');
-        }
+    if ((getEdgeUrl() && getEdgeToken()) || getCloudConfig()) {
+        // Coalesce rapid clicks into an ordered latest-snapshot cloud sync (zero out-of-order race)
+        _syncPending = { key, store: JSON.parse(JSON.stringify(store)) };
+        await _flushQueuedCloudSync();
     }
 }
 
@@ -1378,8 +1405,30 @@ const API = {
             }
             store.stats.last_active_at = new Date().toISOString();
             await saveUserStore(store);
-            const lb = await API.leaderboard.get('total');
-            return { success: true, summary: lb.my_rank || null };
+            // Compute local summary directly to avoid an extra full-school /leaderboard fetch on every grammar click
+            const words = Array.isArray(store.words) ? store.words : [];
+            const wordAtt = words.reduce((a, w) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
+            const wordOk = words.reduce((a, w) => a + (w.correct_count || 0), 0);
+            const mastered = new Set(words.filter(w => w.mastered).map(w => String(w.word || '').toLowerCase())).size;
+            const vr = Math.max(Number(store.stats.vocab_reviewed || 0), wordAtt);
+            const vc = Math.min(vr, Math.max(Number(store.stats.vocab_correct || 0), wordOk));
+            const gc = Number(store.stats.grammar_completed || 0);
+            const gok = Math.min(gc, Number(store.stats.grammar_correct || 0));
+            const tot = vr + gc;
+            return {
+                success: true,
+                summary: {
+                    vocab_reviewed: vr,
+                    vocab_correct: vc,
+                    vocab_mastered: mastered,
+                    grammar_completed: gc,
+                    grammar_correct: gok,
+                    grammar_unique: (store.stats.grammar_unique_ids || []).length,
+                    accuracy_pct: tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0,
+                    total_score: vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4,
+                    last_active_at: store.stats.last_active_at
+                }
+            };
         }
     },
     stats: {

@@ -56,6 +56,63 @@ interface CachedLbStudent {
 let lbCacheRows: CachedLbStudent[] | null = null;
 let lbCacheAt = 0;
 
+function computeLbEntryFromUser(
+  key: string,
+  displayName: string,
+  rawData: unknown,
+  updatedAt?: string | null,
+): CachedLbStudent {
+  const d = (rawData && typeof rawData === 'object') ? (rawData as Record<string, any>) : {};
+  const words = Array.isArray(d.words) ? d.words : [];
+  const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
+  const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
+  const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
+  const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
+  const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+  const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
+  const gc = Number(st.grammar_completed || 0);
+  const gok = Math.min(gc, Number(st.grammar_correct || 0));
+  const gUniq = Array.isArray(st.grammar_unique_ids) ? st.grammar_unique_ids.length : 0;
+  const tot = vr + gc;
+  const accPct = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
+  const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
+  const cid = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+  return {
+    key: String(key || '').toLowerCase(),
+    username: displayName || key,
+    class_id: cid,
+    vocab_reviewed: vr,
+    vocab_correct: vc,
+    vocab_mastered: mastered,
+    grammar_completed: gc,
+    grammar_correct: gok,
+    grammar_unique: gUniq,
+    accuracy_pct: accPct,
+    total_score: score,
+    last_active_at: st.last_active_at || updatedAt || '',
+  };
+}
+
+function upsertLbCacheFromUser(
+  key: string,
+  displayName: string,
+  rawData: unknown,
+  updatedAt?: string | null,
+) {
+  if (!lbCacheRows) return;
+  const lowKey = String(key || '').toLowerCase();
+  if (!lowKey || lowKey === ADMIN_USERNAME) return;
+  const d = (rawData && typeof rawData === 'object') ? (rawData as Record<string, any>) : {};
+  if (d.disabled || d.role === 'teacher') {
+    lbCacheRows = lbCacheRows.filter((r) => r.key !== lowKey);
+    return;
+  }
+  const entry = computeLbEntryFromUser(lowKey, displayName, d, updatedAt);
+  const idx = lbCacheRows.findIndex((r) => r.key === lowKey);
+  if (idx >= 0) lbCacheRows[idx] = entry;
+  else lbCacheRows.push(entry);
+}
+
 // Simple in-isolate rate limiter (complemented by Cloudflare/Supabase edge limits)
 const rateBuckets = new Map<string, number[]>();
 function checkRateLimit(key: string, limit: number, windowMs: number): boolean {
@@ -206,7 +263,8 @@ const MAX_SYNC_PAYLOAD_BYTES = 512 * 1024; // 512 KB hard cap per user sync/regi
 async function checkDbBruteForceLockout(ip: string, usernameKey: string): Promise<{ blocked: boolean; reason: string }> {
   const cutoffIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   try {
-    // 1. Per-IP failed login cap across ALL edge isolates (15 failed attempts / 10 min)
+    // 1. Per-IP failed login cap across ALL edge isolates (120 failed attempts / 10 min)
+    // Sized for shared school Wi-Fi NAT (~360 students) while still stopping credential-stuffing floods.
     if (ip && ip !== 'unknown') {
       const { count: ipFails } = await supabase
         .from('ec_login_logs')
@@ -214,7 +272,7 @@ async function checkDbBruteForceLockout(ip: string, usernameKey: string): Promis
         .eq('ip_address', ip)
         .eq('success', false)
         .gte('created_at', cutoffIso);
-      if ((ipFails ?? 0) >= 15) {
+      if ((ipFails ?? 0) >= 120) {
         return { blocked: true, reason: '当前网络登录失败次数过多，已触发 10 分钟安全锁定' };
       }
     }
@@ -247,6 +305,8 @@ function sanitizeFreshSeedData(seedData: unknown): Record<string, unknown> {
     word: String(w?.word || '').slice(0, 80),
     phonetic: String(w?.phonetic || '').slice(0, 80),
     meaning: String(w?.meaning || '').slice(0, 240),
+    synonyms: String(w?.synonyms || '').slice(0, 300),
+    antonyms: String(w?.antonyms || '').slice(0, 300),
     example_en: String(w?.example_en || '').slice(0, 500),
     example_cn: String(w?.example_cn || '').slice(0, 500),
     wrong_count: 0,
@@ -339,11 +399,11 @@ function validateAndSanitizeSyncStore(
   const elapsedSec = prevUpdatedAt ? Math.max(0, (Date.now() - Date.parse(prevUpdatedAt)) / 1000) : 9999;
 
   // Hard anti-cheat ceilings per single sync & high-velocity bursts
-  // Generous enough for offline-reconnect 20-30 word rounds, strict against score forging
-  if (deltaVr > 80 || deltaGc > 65 || deltaMastered > 50) {
+  // Generous enough for offline-reconnect or large 60-word Self-Tests, strict against score forging
+  if (deltaVr > 120 || deltaGc > 80 || deltaMastered > 80) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Impossible Single-Sync Jump)' };
   }
-  if (elapsedSec < 30 && (deltaVr > 45 || deltaGc > 35 || deltaMastered > 30)) {
+  if (elapsedSec < 20 && (deltaVr > 60 || deltaGc > 45 || deltaMastered > 50)) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Superhuman Speed Burst)' };
   }
 
@@ -1050,15 +1110,17 @@ Deno.serve(async (req: Request) => {
       const cleanData = attachLoginMetaToData(baseData, 'register', regMeta, true);
       cleanData.disabled = false;
 
+      const nowIso = new Date().toISOString();
       const { error } = await supabase.from('ec_users').insert({
         username: key,
         display_name: uname,
         email: String(email || '').trim().slice(0, 120),
         password_hash: pwHash,
         data: cleanData,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       });
       if (error) return jsonResp(req, { success: false, error: '注册失败，请重试' }, 400);
+      upsertLbCacheFromUser(key, uname, cleanData, nowIso);
 
       const token = await signToken({ sub: key, display_name: uname, is_admin: false, is_teacher: false, role: 'student' });
       return jsonResp(req, {
@@ -1137,10 +1199,12 @@ Deno.serve(async (req: Request) => {
           rawText.slice(0, 2000),
         );
       }
+      const nowIso = new Date().toISOString();
       await supabase
         .from('ec_users')
-        .update({ data: check.sanitized, updated_at: new Date().toISOString() })
+        .update({ data: check.sanitized, updated_at: nowIso })
         .eq('username', sess.sub);
+      upsertLbCacheFromUser(sess.sub, sess.display_name || sess.sub, check.sanitized, nowIso);
       return jsonResp(req, { success: true });
     }
 
@@ -1170,37 +1234,12 @@ Deno.serve(async (req: Request) => {
             if (d.disabled || d.role === 'teacher') return false;
             return true;
           })
-          .map((r) => {
-            const d = (r.data && typeof r.data === 'object') ? r.data : {};
-            const words = Array.isArray(d.words) ? d.words : [];
-            const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
-            const wordAtt = words.reduce((a: number, w: any) => a + (w.correct_count || 0) + (w.wrong_count || 0), 0);
-            const wordOk = words.reduce((a: number, w: any) => a + (w.correct_count || 0), 0);
-            const mastered = new Set(words.filter((w: any) => w.mastered).map((w: any) => String(w.word || '').toLowerCase())).size;
-            const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
-            const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
-            const gc = Number(st.grammar_completed || 0);
-            const gok = Math.min(gc, Number(st.grammar_correct || 0));
-            const gUniq = Array.isArray(st.grammar_unique_ids) ? st.grammar_unique_ids.length : 0;
-            const tot = vr + gc;
-            const accPct = tot > 0 ? Math.min(100, Math.round(((vc + gok) / tot) * 100)) : 0;
-            const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
-            const cid = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
-            return {
-              key: String(r.username || '').toLowerCase(),
-              username: r.display_name || r.username,
-              class_id: cid,
-              vocab_reviewed: vr,
-              vocab_correct: vc,
-              vocab_mastered: mastered,
-              grammar_completed: gc,
-              grammar_correct: gok,
-              grammar_unique: gUniq,
-              accuracy_pct: accPct,
-              total_score: score,
-              last_active_at: st.last_active_at || r.updated_at || '',
-            };
-          });
+          .map((r) => computeLbEntryFromUser(
+            String(r.username || '').toLowerCase(),
+            String(r.display_name || r.username || ''),
+            r.data,
+            r.updated_at,
+          ));
         lbCacheAt = nowMs;
       }
 
@@ -1338,6 +1377,7 @@ Deno.serve(async (req: Request) => {
           const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
           d.disabled = !d.disabled;
           await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
+          lbCacheAt = 0;
           await writeAudit(sess.sub, d.disabled ? 'disable_user' : 'enable_user', k, req);
           return jsonResp(req, { success: true, is_disabled: d.disabled, message: d.disabled ? '账号已停用' : '账号已恢复启用' });
         }
@@ -1348,12 +1388,14 @@ Deno.serve(async (req: Request) => {
             d.words = d.words.map((w: any) => ({ ...w, correct_count: 0, wrong_count: 0, mastered: 0 }));
           }
           await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
+          lbCacheAt = 0;
           await writeAudit(sess.sub, 'reset_stats', k, req);
           return jsonResp(req, { success: true, message: '刷题统计已清零' });
         }
         if (action === 'delete_user') {
           await supabase.from('ec_classes').update({ teacher_username: '' }).ilike('teacher_username', k);
           await supabase.from('ec_users').delete().eq('username', k);
+          lbCacheAt = 0;
           await writeAudit(sess.sub, 'delete_user', k, req);
           return jsonResp(req, { success: true, message: '账号已永久删除' });
         }
@@ -1407,6 +1449,8 @@ Deno.serve(async (req: Request) => {
               word: w,
               meaning: m,
               phonetic: String(item?.phonetic || '').trim(),
+              synonyms: String(item?.synonyms || '').trim().slice(0, 300),
+              antonyms: String(item?.antonyms || '').trim().slice(0, 300),
               example_en: String(item?.example_en || '').trim(),
               example_cn: String(item?.example_cn || '').trim(),
               wrong_count: 0,
@@ -1444,6 +1488,8 @@ Deno.serve(async (req: Request) => {
               word: w,
               meaning: m,
               phonetic: String(item?.phonetic || '').trim(),
+              synonyms: String(item?.synonyms || '').trim().slice(0, 300),
+              antonyms: String(item?.antonyms || '').trim().slice(0, 300),
               example_en: String(item?.example_en || '').trim(),
               example_cn: String(item?.example_cn || '').trim(),
               wrong_count: 0,
@@ -1513,6 +1559,8 @@ Deno.serve(async (req: Request) => {
               word: w,
               meaning: m,
               phonetic: String(item?.phonetic || '').trim(),
+              synonyms: String(item?.synonyms || '').trim().slice(0, 300),
+              antonyms: String(item?.antonyms || '').trim().slice(0, 300),
               example_en: String(item?.example_en || '').trim(),
               example_cn: String(item?.example_cn || '').trim(),
               wrong_count: 0,
@@ -1691,6 +1739,7 @@ Deno.serve(async (req: Request) => {
           }
         }
         await supabase.from('ec_classes').delete().eq('id', cid);
+        lbCacheAt = 0;
         await writeAudit(sess.sub, 'delete_class', `${cid}:${cls.name}`, req);
         return jsonResp(req, { success: true, message: '班级已删除（学生账号已保留）' });
       }
@@ -1714,6 +1763,7 @@ Deno.serve(async (req: Request) => {
         }
         const nextData = (row.data && typeof row.data === 'object') ? { ...row.data, class_id: cid } : { role: 'student', class_id: cid, lists: [], words: [], stats: {} };
         await supabase.from('ec_users').update({ data: nextData, updated_at: new Date().toISOString() }).eq('username', studentKey);
+        lbCacheAt = 0;
         await writeAudit(sess.sub, 'assign_student', `${studentKey}->class:${cid ?? 'none'}`, req);
         return jsonResp(req, { success: true, message: '学生班级分组已保存' });
       }
@@ -1904,6 +1954,7 @@ Deno.serve(async (req: Request) => {
           const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
           d.disabled = !d.disabled;
           await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', targetKey);
+          lbCacheAt = 0;
           await writeAudit(sess.sub, d.disabled ? 'teacher_disable_student' : 'teacher_enable_student', targetKey, req);
           return jsonResp(req, { success: true, is_disabled: d.disabled, message: d.disabled ? '已停用该学生账号' : '已恢复该学生账号' });
         }
@@ -1914,6 +1965,7 @@ Deno.serve(async (req: Request) => {
             d.words = d.words.map((w: any) => ({ ...w, correct_count: 0, wrong_count: 0, mastered: 0 }));
           }
           await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', targetKey);
+          lbCacheAt = 0;
           await writeAudit(sess.sub, 'teacher_reset_stats', targetKey, req);
           return jsonResp(req, { success: true, message: '该学生的刷题统计已清零' });
         }
