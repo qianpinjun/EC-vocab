@@ -809,6 +809,7 @@ const GrammarModule = {
     mistakes: [],
     firstTryCorrectCount: 0,
     isRetryMode: false,
+    currentModeLabel: '标准练习模式',
     selectedMulti: new Set(),
     hasSubmittedCurrent: false,
 
@@ -817,8 +818,123 @@ const GrammarModule = {
         this.renderHub();
     },
 
+    isQuizActive() {
+        const quizView = document.getElementById('grammarQuizView');
+        return Boolean(
+            quizView &&
+            quizView.style.display === 'block' &&
+            Array.isArray(this.currentQuestions) &&
+            this.currentQuestions.length > 0 &&
+            this.currentIndex < this.currentQuestions.length
+        );
+    },
+
+    saveActiveGrammarState(nextIndexOverride = null) {
+        try {
+            const idx = nextIndexOverride !== null ? Number(nextIndexOverride) : Number(this.currentIndex);
+            if (!Array.isArray(this.currentQuestions) || !this.currentQuestions.length || idx >= this.currentQuestions.length) {
+                this.clearActiveGrammarState();
+                return;
+            }
+            const user = window.EC_CURRENT_USER;
+            const payload = {
+                username: user ? String(user.username || '').toLowerCase() : '',
+                topicId: this.activeTopic ? String(this.activeTopic.id || '') : '',
+                topicTitle: this.activeTopic ? String(this.activeTopic.title || 'Packet 4 Grammar') : 'Packet 4 Grammar',
+                modeLabel: this.currentModeLabel || '标准练习模式',
+                isRetryMode: Boolean(this.isRetryMode),
+                questionIds: this.currentQuestions.map(q => q.id),
+                currentIndex: Math.max(0, idx),
+                firstTryCorrectCount: Number(this.firstTryCorrectCount) || 0,
+                mistakes: (this.mistakes || []).map(m => ({
+                    questionId: m.question ? m.question.id : '',
+                    userAnswerText: m.userAnswerText || '',
+                    diagnosis: m.diagnosis || '',
+                    diffHtml: m.diffHtml || ''
+                })),
+                savedAt: Date.now()
+            };
+            sessionStorage.setItem('ec_active_grammar_quiz_v1', JSON.stringify(payload));
+        } catch (e) {}
+    },
+
+    clearActiveGrammarState() {
+        try {
+            sessionStorage.removeItem('ec_active_grammar_quiz_v1');
+        } catch (e) {}
+    },
+
+    tryRestoreActiveQuiz(user) {
+        try {
+            const raw = sessionStorage.getItem('ec_active_grammar_quiz_v1');
+            if (!raw || !window.GRAMMAR_TOPICS) return false;
+            const st = JSON.parse(raw);
+            if (!st || !Array.isArray(st.questionIds) || !st.questionIds.length) return false;
+            const uname = user ? String(user.username || '').toLowerCase() : '';
+            if (st.username && uname && st.username !== uname) return false;
+            if (st.savedAt && Date.now() - Number(st.savedAt) > 6 * 60 * 60 * 1000) {
+                this.clearActiveGrammarState();
+                return false;
+            }
+
+            // Reconstruct exact full question objects from GRAMMAR_TOPICS
+            const qMap = new Map();
+            for (const t of window.GRAMMAR_TOPICS) {
+                for (const q of (t.questions || [])) {
+                    qMap.set(q.id, q);
+                }
+            }
+            const restoredQs = st.questionIds.map(id => qMap.get(id)).filter(Boolean);
+            const idx = Number(st.currentIndex) || 0;
+            if (!restoredQs.length || idx < 0 || idx >= restoredQs.length) {
+                this.clearActiveGrammarState();
+                return false;
+            }
+
+            const matchedTopic = window.GRAMMAR_TOPICS.find(t => String(t.id) === String(st.topicId));
+            this.activeTopic = matchedTopic || {
+                id: st.topicId || 'mixed_packet4',
+                title: st.topicTitle || 'Packet 4 Grammar',
+                questions: restoredQs
+            };
+            this.currentQuestions = restoredQs;
+            this.currentIndex = idx;
+            this.isRetryMode = Boolean(st.isRetryMode);
+            this.currentModeLabel = st.modeLabel || (this.isRetryMode ? '错题重做模式' : '标准练习模式');
+            this.firstTryCorrectCount = Number(st.firstTryCorrectCount) || 0;
+            this.mistakes = (Array.isArray(st.mistakes) ? st.mistakes : [])
+                .map(m => {
+                    const qObj = qMap.get(m.questionId);
+                    if (!qObj) return null;
+                    return {
+                        question: qObj,
+                        userAnswerText: m.userAnswerText || '',
+                        diagnosis: m.diagnosis || '',
+                        diffHtml: m.diffHtml || ''
+                    };
+                })
+                .filter(Boolean);
+
+            this.showSubView('quiz');
+            const badge = document.getElementById('gQuizTopicBadge');
+            const modeTag = document.getElementById('gQuizModeTag');
+            if (badge) badge.textContent = this.activeTopic.title || 'Packet 4 Grammar';
+            if (modeTag) modeTag.textContent = this.isRetryMode ? '错题重做模式' : this.currentModeLabel;
+
+            this.renderQuestion();
+            if (typeof showToast === 'function') {
+                showToast(`已自动恢复刷新前的语法进度（第 ${idx + 1} / ${restoredQs.length} 题）`, 'info');
+            }
+            return true;
+        } catch (e) {
+            this.clearActiveGrammarState();
+            return false;
+        }
+    },
+
     resetToHub() {
         GrammarVideoPlayer.stop();
+        this.clearActiveGrammarState();
         this.showSubView('hub');
     },
 
@@ -1170,12 +1286,13 @@ const GrammarModule = {
         this.mistakes = [];
         this.firstTryCorrectCount = 0;
         this.isRetryMode = isRetry;
+        this.currentModeLabel = isRetry ? '错题重做模式' : (modeLabel || '标准练习模式');
         this.showSubView('quiz');
 
         const badge = document.getElementById('gQuizTopicBadge');
         const modeTag = document.getElementById('gQuizModeTag');
         if (badge) badge.textContent = this.activeTopic ? this.activeTopic.title : 'Packet 4 Grammar';
-        if (modeTag) modeTag.textContent = isRetry ? '错题重做模式' : (modeLabel || '标准练习模式');
+        if (modeTag) modeTag.textContent = this.currentModeLabel;
 
         this.renderQuestion();
     },
@@ -1186,6 +1303,7 @@ const GrammarModule = {
 
         this.hasSubmittedCurrent = false;
         this.selectedMulti = new Set();
+        this.saveActiveGrammarState(this.currentIndex);
 
         document.getElementById('gQCurrent').textContent = this.currentIndex + 1;
         document.getElementById('gQTotal').textContent = this.currentQuestions.length;
@@ -1409,9 +1527,13 @@ const GrammarModule = {
                 <div style="margin-top:6px;"><strong>完整参考答案：</strong><code>${gEscapeHtml(correctDisp)}</code></div>
             `;
         }
+
+        // Advance persisted index immediately so refreshing on feedback screen resumes cleanly at the next question
+        this.saveActiveGrammarState(this.currentIndex + 1);
     },
 
     showResults() {
+        this.clearActiveGrammarState();
         this.showSubView('result');
         const total = this.currentQuestions.length;
         const mistakeCount = this.mistakes.length;

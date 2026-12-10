@@ -36,6 +36,12 @@ function forceSessionLogout(reason = '该账号已被管理员停用或登录状
         clearTimeout(QuizModule.autoNextTimer);
         QuizModule.autoNextTimer = null;
     }
+    if (window.QuizModule && typeof QuizModule.clearActiveQuizState === 'function') {
+        QuizModule.clearActiveQuizState();
+    }
+    if (window.GrammarModule && typeof GrammarModule.clearActiveGrammarState === 'function') {
+        GrammarModule.clearActiveGrammarState();
+    }
     if (window.GrammarVideoPlayer) GrammarVideoPlayer.stop();
     if (window.StorySpeech) StorySpeech.stop(true);
     if (window.OnboardingModule) OnboardingModule.finish(false);
@@ -105,7 +111,7 @@ window.addEventListener('focus', () => {
     }
 });
 
-function switchMode(mode, subTab = 'vocab') {
+function switchMode(mode, subTab = 'vocab', opts = {}) {
     if (window.NeonShield) {
         if (!NeonShield.isLoggedInVerified()) {
             NeonShield.showEasterEgg({ reason: 'Console Login-Gate Bypass Attempt' });
@@ -173,7 +179,9 @@ function switchMode(mode, subTab = 'vocab') {
             VocabModule.loadLists();
         }
     } else if (mode === 'grammar' && window.GrammarModule) {
-        GrammarModule.resetToHub();
+        if (!opts.preserveGrammarView && !(typeof GrammarModule.isQuizActive === 'function' && GrammarModule.isQuizActive())) {
+            GrammarModule.resetToHub();
+        }
     } else if (mode === 'ranking' && window.LeaderboardModule) {
         LeaderboardModule.loadLeaderboard(LeaderboardModule.currentSort);
     } else if (mode === 'admin' && window.AdminModule) {
@@ -405,8 +413,13 @@ function setAuthenticatedUI(user) {
         const resumedQuiz = window.QuizModule && typeof QuizModule.tryRestoreActiveQuiz === 'function'
             ? QuizModule.tryRestoreActiveQuiz(user)
             : false;
+        const resumedGrammar = !resumedQuiz && window.GrammarModule && typeof GrammarModule.tryRestoreActiveQuiz === 'function'
+            ? GrammarModule.tryRestoreActiveQuiz(user)
+            : false;
         if (resumedQuiz) {
             switchMode('vocab', 'quiz');
+        } else if (resumedGrammar) {
+            switchMode('grammar', 'vocab', { preserveGrammarView: true });
         } else {
             const savedTab = readActiveTab();
             const canUseTab = savedTab && (
@@ -577,6 +590,10 @@ function initAuth() {
             if (QuizModule.autoNextTimer) {
                 clearTimeout(QuizModule.autoNextTimer);
                 QuizModule.autoNextTimer = null;
+            }
+            if (typeof QuizModule.clearActiveQuizState === 'function') QuizModule.clearActiveQuizState();
+            if (window.GrammarModule && typeof GrammarModule.clearActiveGrammarState === 'function') {
+                GrammarModule.clearActiveGrammarState();
             }
             if (window.GrammarVideoPlayer) GrammarVideoPlayer.stop();
             if (window.StorySpeech) StorySpeech.stop(true);
