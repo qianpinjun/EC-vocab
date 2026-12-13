@@ -364,6 +364,79 @@ function ensureMissingSeedLists(store) {
             changed = true;
         }
     }
+
+    // Auto-upgrade official G8 EC Word of the Day (e.g., #1-15 -> #1-18) cleanly in-place for existing accounts
+    const seedWotd = seed.lists.find(l => String(l.name || '').toLowerCase().includes('word of the day'));
+    if (seedWotd) {
+        let userWotd = store.lists.find(l => String(l.name || '').toLowerCase().includes('word of the day'));
+        if (!userWotd) {
+            const newLid = nextId(store.lists);
+            userWotd = {
+                id: newLid,
+                name: seedWotd.name,
+                description: seedWotd.description || '',
+                sort_order: seedWotd.sort_order ?? store.lists.length,
+                created_at: seedWotd.created_at || new Date().toISOString()
+            };
+            store.lists.push(userWotd);
+            changed = true;
+        } else {
+            if (userWotd.name !== seedWotd.name) {
+                userWotd.name = seedWotd.name;
+                changed = true;
+            }
+            if (seedWotd.description && userWotd.description !== seedWotd.description) {
+                userWotd.description = seedWotd.description;
+                changed = true;
+            }
+        }
+        const existingWotdWords = new Set(
+            store.words.filter(w => Number(w.list_id) === Number(userWotd.id)).map(w => String(w.word || '').toLowerCase())
+        );
+        const seedWotdWords = seed.words.filter(w => Number(w.list_id) === Number(seedWotd.id));
+        for (const sw of seedWotdWords) {
+            const wk = String(sw.word || '').toLowerCase();
+            if (!wk) continue;
+            if (!existingWotdWords.has(wk)) {
+                store.words.push({
+                    id: nextId(store.words),
+                    list_id: userWotd.id,
+                    word: sw.word,
+                    meaning: sw.meaning,
+                    phonetic: sw.phonetic || '',
+                    synonyms: sw.synonyms || '',
+                    antonyms: sw.antonyms || '',
+                    example_en: sw.example_en || '',
+                    example_cn: sw.example_cn || '',
+                    wrong_count: 0,
+                    correct_count: 0,
+                    mastered: 0,
+                    created_at: sw.created_at || new Date().toISOString()
+                });
+                existingWotdWords.add(wk);
+                changed = true;
+            }
+            if (allInOneList && !existingAllWords.has(wk)) {
+                store.words.push({
+                    id: nextId(store.words),
+                    list_id: allInOneList.id,
+                    word: sw.word,
+                    meaning: sw.meaning,
+                    phonetic: sw.phonetic || '',
+                    synonyms: sw.synonyms || '',
+                    antonyms: sw.antonyms || '',
+                    example_en: sw.example_en || '',
+                    example_cn: sw.example_cn || '',
+                    wrong_count: 0,
+                    correct_count: 0,
+                    mastered: 0,
+                    created_at: sw.created_at || new Date().toISOString()
+                });
+                existingAllWords.add(wk);
+                changed = true;
+            }
+        }
+    }
     return changed;
 }
 

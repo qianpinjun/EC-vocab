@@ -1,4 +1,6 @@
-# Auto-generated verified 8-question-per-vocab bank (157 words x 8 = 1256 unique questions: 4 original + 4 情景单选题)
+# -*- coding: utf-8 -*-
+"""Curated 8-question-per-word contextual vocabulary question bank (4 original + 4 情景单选题)."""
+
 VOCAB_QUESTION_BANK = {
     "a class act": [
         ("校园与生活语境", "Even after losing the championship match, the captain congratulated every opponent warmly—everyone agreed she was [ ______ ].", "即使输掉决赛，队长仍热情祝贺每位对手——大家都称赞她是[ ______ ]。", "即使输掉决赛，队长仍热情祝贺每位对手——大家都称赞她是一位出类拔萃、风度极佳的人。"),
@@ -430,6 +432,16 @@ VOCAB_QUESTION_BANK = {
         ("情景单选题 · 情景判断", "Situation Judgment: Suppose you are writing a short story and want to capture the idea of deceitful double-dealing—saying one thing to someone's face while acting dishonestly behind their back. Which word fits this situation best?", "情景判断提示：假设你在写一篇英语短文，想准确表达与这道题干对应的含义，应选哪个词？", "情景判断解析：此处想表达「欺骗（行为），奸诈」，最贴切的词是 duplicity。"),
         ("情景单选题 · 写作与问答", "Quick Quiz Scenario: A friend asks you, 'What is the exact EC vocabulary word for deceitful double-dealing—saying one thing to someone's face while acting dishonestly behind their back?' Which answer do you give?", "生活问答提示：朋友问你“表达题干中这一意思的 EC 核心词是哪个？”，你会选哪一项？", "生活问答解析：正确词汇是 duplicity（欺骗（行为），奸诈）。"),
     ],
+    "echt": [
+        ("校园与生活语境", "After tasting snacks from tourist stalls all week, we finally found a tiny alley shop serving [ ______ ] handmade dumplings.", "吃了一周旅游景区的零食后，我们终于在小巷里找到一家卖[ ______ ]手工饺子的小店。", "吃了一周旅游景区的零食后，我们终于在小巷里找到一家卖地道、正宗手工饺子的小店。"),
+        ("职场与社会语境", "Art historians examined the brushwork under ultraviolet light to verify whether the portrait was an [ ______ ] nineteenth-century original.", "艺术史学家在紫外灯下检验笔触，以核实这幅肖像画是否是[ ______ ]十九世纪真迹。", "艺术史学家在紫外灯下检验笔触，以核实这幅肖像画是否是真正的、地道的十九世纪真迹。"),
+        ("情景对话辨析", "A: 'Is that folk song a modern imitation?' B: 'Not at all—our grandfather sang it the [ ______ ] traditional way.'", "A：“那首民谣是现代仿写的吗？” B：“完全不是——我们爷爷唱的就是最[ ______ ]传统版本。”", "A：“那首民谣是现代仿写的吗？” B：“完全不是——我们爷爷唱的就是最地道、真正的传统版本。”"),
+        ("英文释义匹配", "Which formal adjective—borrowed from German—means completely authentic, genuine, and true to the original?", "哪项源自德语的正式形容词意为“真正的、地道的、原汁原味的”？", "真正的，地道的，真实的（echt）。"),
+        ("情景单选题 · 真实场景", "Real-Life Scenario: Choose the word that best completes this scene — \"He spoke with the accent of an [ ______ ] local villager.\"", "情景提示：根据真实语境选择最贴切的词——「他说话带着[ ______ ]当地村民的口音。」", "真实场景完整译文：他说话带着地道当地村民的口音。（答案：echt · adj. 真正的，地道的，真实的）。"),
+        ("情景单选题 · 脑洞场景", "Fun Story Scene: The ghost librarian proved the glowing spellbook was [ ______ ]—not a cheap plastic replica from the vending machine!", "脑洞情景提示：幽灵图书管理员证明那本发光魔法书是“[ ______ ]”——绝不是自动贩卖机里的廉价塑料仿品！", "脑洞情景译文：幽灵图书管理员证明那本发光魔法书是“真正的，地道的，真实的”——绝不是自动贩卖机里的廉价塑料仿品！（echt）"),
+        ("情景单选题 · 情景判断", "Situation Judgment: In a literary essay, you want a concise, formal adjective meaning 'authentic and genuine' (the opposite of fake or phony). Which word fits best?", "情景判断提示：在书面文学表达中，你想用一个简洁正式的形容词表示“正宗地道的、真正的”（反义：fake, phony），应选哪个词？", "情景判断解析：正式书面语中表示“真正的、地道的”最贴切的 EC 词汇是 echt。"),
+        ("情景单选题 · 写作与问答", "Writing Upgrade Scenario: Your English teacher writes in the margin, 'Try a sharper literary synonym for authentic, genuine, or true.' Which EC word should you choose?", "写作替换提示：老师批注让你换一个更精炼的书面同义词来替代 authentic / genuine / true。", "写作替换解析：与 authentic, genuine, true 同义的 EC 核心词是 echt（adj. 真正的，地道的）。"),
+    ],
     "embargo": [
         ("校园与生活语境", "Our history textbook explains how an eighteenth-century shipping [ ______ ] left harbor warehouses piled with unsold goods.", "历史课本解释了十八世纪的一道航运[ ______ ]如何让港口仓库堆满滞销货物。", "历史课本解释了十八世纪的一道航运禁运令如何让港口仓库堆满滞销货物。"),
         ("职场与社会语境", "Reporters agreed to respect the science journal's press [ ______ ] and wait until noon Thursday to publish the discovery.", "记者们同意遵守科学期刊的发布[ ______ ]，等到周四中午才公布这项发现。", "记者们同意遵守科学期刊的新闻禁令/限期禁发令，等到周四中午才公布这项发现。"),
@@ -539,6 +551,16 @@ VOCAB_QUESTION_BANK = {
         ("情景单选题 · 脑洞场景", "Fun Story Scene: Chasing a soap bubble with a giant broom was totally [ ______ ], because it just bounced off Coach Rex's nose!", "脑洞情景提示：拿着大扫帚追肥皂泡简直是白费力气的“[ ______ ]”，因为它直接在霸王龙教练鼻尖上弹飞了！", "脑洞情景译文：拿着大扫帚追肥皂泡简直是白费力气的“不成功的”，因为它直接在霸王龙教练鼻尖上弹飞了！（futile）"),
         ("情景单选题 · 情景判断", "Situation Judgment: Suppose you are writing a short story and want to capture the idea of incapable of producing any useful result; completely pointless or in vain. Which word fits this situation best?", "情景判断提示：假设你在写一篇英语短文，想准确表达与这道题干对应的含义，应选哪个词？", "情景判断解析：此处想表达「不成功的」，最贴切的词是 futile。"),
         ("情景单选题 · 写作与问答", "Quick Quiz Scenario: A friend asks you, 'What is the exact EC vocabulary word for incapable of producing any useful result; completely pointless or in vain?' Which answer do you give?", "生活问答提示：朋友问你“表达题干中这一意思的 EC 核心词是哪个？”，你会选哪一项？", "生活问答解析：正确词汇是 futile（不成功的）。"),
+    ],
+    "garnish": [
+        ("校园与生活语境", "Before carrying the homemade pasta to the dinner table, Maya decided to [ ______ ] each bowl with grated cheese and basil leaves.", "把自制意面端上餐桌前，玛雅决定用刨丝奶酪和罗勒叶[ ______ ]每一碗面。", "把自制意面端上餐桌前，玛雅决定用刨丝奶酪和罗勒叶点缀、装饰每一碗面。"),
+        ("职场与社会语境", "In the culinary competition, judges noticed how the young chef used edible flowers to [ ______ ] the chilled salmon platter.", "在烹饪大赛中，评委注意到年轻厨师用可食用鲜花来[ ______ ]冰镇三文鱼拼盘。", "在烹饪大赛中，评委注意到年轻厨师用可食用鲜花来点缀装饰冰镇三文鱼拼盘。"),
+        ("情景对话辨析", "A: 'The pumpkin soup looks a bit plain—what's missing?' B: 'Let's [ ______ ] it with a swirl of cream and toasted seeds.'", "A：“南瓜汤看起来有点单调——缺了什么？” B：“咱们淋一圈奶油再撒点烤南瓜籽来[ ______ ]一下吧。”", "A：“南瓜汤看起来有点单调——缺了什么？” B：“咱们淋一圈奶油再撒点烤南瓜籽来点缀装饰一下吧。”"),
+        ("英文释义匹配", "Which verb means to add decorative and tasty finishing touches—such as fresh herbs or citrus—to a dish before serving?", "哪项动词意为“上菜前用新鲜香草、柠檬片等为食物增添美观又美味的点缀装饰”？", "点缀，装饰（食物）（garnish）。"),
+        ("情景单选题 · 真实场景", "Real-Life Scenario: Choose the word that best completes this scene — \"[ ______ ] the soup with fresh herbs before serving.\"", "情景提示：根据真实语境选择最贴切的词——「上菜前用新鲜香草[ ______ ]一下汤品。」", "真实场景完整译文：上菜前用新鲜香草点缀一下汤品。（答案：garnish · v. 点缀，装饰（食物））。"),
+        ("情景单选题 · 脑洞场景", "Fun Story Scene: The three-eyed octopus chef used sparkling star-shaped pickles to [ ______ ] the bowl of glowing purple noodles!", "脑洞情景提示：三眼章鱼大厨用闪闪发光的星星酸黄瓜去“[ ______ ]”那碗发光紫面条！", "脑洞情景译文：三眼章鱼大厨用闪闪发光的星星酸黄瓜去“点缀，装饰（食物）”那碗发光紫面条！（garnish）"),
+        ("情景单选题 · 情景判断", "Situation Judgment: You just finished cooking tomato soup for your family and add a neat sprig of parsley on top to make it look appetizing. Which verb best describes what you did?", "情景判断提示：你刚为家人煮好番茄汤，并在表面放上一小枝欧芹让它看起来更诱人，哪个动词最贴切？", "情景判断解析：给食物做点缀装饰最贴切的词是 garnish（v. 点缀，装饰食物）。"),
+        ("情景单选题 · 写作与问答", "Writing Upgrade Scenario: Your food-review editor says, 'Replace \"decorate the plate\" with a more precise culinary verb similar to embellish or adorn.' Which word do you pick?", "写作替换提示：美食编辑建议把“decorate the plate”换成更精准的烹饪动词（近义：embellish, adorn）。", "写作替换解析：专指点缀、装饰食物的精准 EC 词汇是 garnish。"),
     ],
     "get bogged down": [
         ("校园与生活语境", "Our literature group promised not to [ ______ ] in minor footnote dates before finishing the main essay outline.", "文学小组约定，在完成主论文提纲之前，不要在琐碎的脚注日期里[ ______ ]。", "文学小组约定，在完成主论文提纲之前，不要在琐碎的脚注日期里陷入泥潭、停滞不前。"),
@@ -879,6 +901,16 @@ VOCAB_QUESTION_BANK = {
         ("情景单选题 · 脑洞场景", "Fun Story Scene: The cat police said juggling tomatoes in the midnight courtroom was only a tiny [ ______ ], not a big crime!", "脑洞情景提示：猫咪警察说在午夜法庭里抛番茄玩只算轻微的“[ ______ ]”，不算什么大罪！", "脑洞情景译文：猫咪警察说在午夜法庭里抛番茄玩只算轻微的“轻罪，过失，品行不端”，不算什么大罪！（misdemeanor）"),
         ("情景单选题 · 情景判断", "Situation Judgment: Suppose you are writing a short story and want to capture the idea of a minor wrongdoing or lesser criminal offense, less serious than a felony. Which word fits this situation best?", "情景判断提示：假设你在写一篇英语短文，想准确表达与这道题干对应的含义，应选哪个词？", "情景判断解析：此处想表达「轻罪，过失，品行不端」，最贴切的词是 misdemeanor。"),
         ("情景单选题 · 写作与问答", "Quick Quiz Scenario: A friend asks you, 'What is the exact EC vocabulary word for a minor wrongdoing or lesser criminal offense, less serious than a felony?' Which answer do you give?", "生活问答提示：朋友问你“表达题干中这一意思的 EC 核心词是哪个？”，你会选哪一项？", "生活问答解析：正确词汇是 misdemeanor（轻罪，过失，品行不端）。"),
+    ],
+    "mollycoddle": [
+        ("校园与生活语境", "The swim coach warned that if she continued to [ ______ ] the new athletes during warm-ups, they would never be ready for finals.", "游泳教练提醒说，如果热身时一直[ ______ ]新队员，他们永远没法适应决赛强度。", "游泳教练提醒说，如果热身时一直娇惯纵容新队员，他们永远没法适应决赛强度。"),
+        ("职场与社会语境", "Good mentors offer fair guidance when rookies stumble, yet refuse to [ ______ ] them by hiding every tough critique.", "优秀导师会在新人受挫时给予公正指导，却拒绝通过隐瞒一切尖锐批评来[ ______ ]他们。", "优秀导师会在新人受挫时给予公正指导，却拒绝通过隐瞒一切尖锐批评来过度溺爱纵容他们。"),
+        ("情景对话辨析", "A: 'Should I carry his backpack and finish his poster for him?' B: 'No way—if you [ ______ ] him like that, he'll never learn independence.'", "A：“我要不要帮他背书包还替他画完海报？” B：“千万别——你要是那样[ ______ ]他，他永远学不会独立。”", "A：“我要不要帮他背书包还替他画完海报？” B：“千万别——你要是那样溺爱娇惯他，他永远学不会独立。”"),
+        ("英文释义匹配", "Which verb means to treat someone with an excessive, overprotective, or absurd degree of indulgence and attention?", "哪项动词意为“以过度保护或荒唐迁就的方式溺爱、娇惯、纵容某人”？", "溺爱，娇惯，纵容（mollycoddle）。"),
+        ("情景单选题 · 真实场景", "Real-Life Scenario: Choose the word that best completes this scene — \"Don't [ ______ ] your child for every small mistake.\"", "情景提示：根据真实语境选择最贴切的词——「不要因为孩子犯的每一个小错就[ ______ ]他们。」", "真实场景完整译文：不要因为孩子犯的每一个小错就溺爱纵容。（答案：mollycoddle · v. 溺爱，娇惯，纵容）。"),
+        ("情景单选题 · 脑洞场景", "Fun Story Scene: Principal Pigeon refused to [ ______ ] the giant T-Rex, even when the dinosaur demanded three velvet pillows for gym class!", "脑洞情景提示：鸽子校长拒绝“[ ______ ]”大霸王龙，就算这只恐龙吵着要三个天鹅绒枕头去上体育课也没用！", "脑洞情景译文：鸽子校长拒绝“溺爱，娇惯，纵容”大霸王龙，就算这只恐龙吵着要三个天鹅绒枕头去上体育课也没用！（mollycoddle）"),
+        ("情景单选题 · 情景判断", "Situation Judgment: Someone treats a healthy teenager like a fragile baby—rushing over with blankets and snacks at the tiniest complaint. Which verb best captures this behavior?", "情景判断提示：有人把健康的青少年当成易碎宝宝一样百般迁就、一有点小抱怨就端茶送被，哪个动词最准确？", "情景判断解析：形容过度娇惯、溺爱、纵容最传神的词是 mollycoddle。"),
+        ("情景单选题 · 写作与问答", "Writing Upgrade Scenario: Your teacher says, 'Instead of writing \"spoil or pamper too much,\" use a vivid single-word EC verb meaning overindulge.' Which word fits?", "写作替换提示：老师让你把“spoil or pamper too much”换成更生动传神的单个 EC 动词。", "写作替换解析：表达过度溺爱、娇惯的生动 EC 核心动词是 mollycoddle。"),
     ],
     "morbid": [
         ("校园与生活语境", "His friends teased him for his [ ______ ] habit of reading ghost stories alone in the dim basement.", "朋友们打趣他总爱独自在昏暗地下室读鬼故事的[ ______ ]癖好。", "朋友们打趣他总爱独自在昏暗地下室读鬼故事的阴郁病态癖好。"),

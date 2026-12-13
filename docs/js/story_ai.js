@@ -1545,6 +1545,10 @@
         "we uncovered {SIDEKICK}'s sneaky {WORD_TAG} when it pretended to sleep while secretly stealing {PROP}!",
         "{SIDEKICK_CN}一边装睡一边偷拿{PROP_CN}，大家当场拆穿了它鬼鬼祟祟的“{MEANING_TAG}”！"
     ],
+    "echt": [
+        "everyone gasped when the talking cat proved {PROP} was an {WORD_TAG} magic treasure from 300 years ago—not a cheap toy!",
+        "会说话的小猫证明{PROP_CN}是三百年前“{MEANING_TAG}”魔法宝藏、绝非廉价玩具时，全场都倒吸了一口凉气！"
+    ],
     "embargo": [
         "{HERO} declared a strict {WORD_TAG} on broccoli inside {PLACE}—not a single green piece could enter!",
         "{HERO_CN}在{PLACE_CN}里宣布对西兰花实施严格的“{MEANING_TAG}”——连一朵绿菜花都不准进来！"
@@ -1588,6 +1592,10 @@
     "futile": [
         "chasing a soap bubble with a giant broom was totally {WORD_TAG}, because it just bounced off {HERO}'s nose!",
         "拿着大扫帚追肥皂泡简直是白费力气的“{MEANING_TAG}”，因为它直接在{HERO_CN}鼻尖上弹飞了！"
+    ],
+    "garnish": [
+        "{HERO} decided to {WORD_TAG} a giant bowl of glowing soup in {PLACE} with rainbow gummy worms and shiny paper stars!",
+        "{HERO_CN}决定在{PLACE_CN}里用彩虹软糖虫和闪亮纸星星去“{MEANING_TAG}”那一大碗发光浓汤！"
     ],
     "get bogged down": [
         "we did not want to {WORD_TAG} in a giant puddle of sticky marshmallow goo right outside {PLACE}!",
@@ -1724,6 +1732,10 @@
     "misdemeanor": [
         "the cat police said juggling tomatoes in {PLACE} was only a tiny {WORD_TAG}, not a big crime!",
         "猫咪警察说在{PLACE_CN}里抛番茄玩只算轻微的“{MEANING_TAG}”，不算什么大罪！"
+    ],
+    "mollycoddle": [
+        "a grumpy dragon tried to {WORD_TAG} its pet hamster by giving it {PROP} and a tiny golden fan every five seconds!",
+        "一只爱生气的巨龙拼命“{MEANING_TAG}”它的宠物仓鼠，每五秒钟就递上{PROP_CN}和一把迷你小金扇！"
     ],
     "morbid": [
         "{SIDEKICK} had a weird, {WORD_TAG} habit of naming every spider in {PLACE} after famous kings!",
