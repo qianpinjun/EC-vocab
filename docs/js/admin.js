@@ -418,18 +418,63 @@ const AdminModule = {
                         showToast(res.message || '密码已重置', 'success');
                     } else if (act === 'reset') {
                         if (!confirm(`确认将「${uname}」的词汇与语法刷题统计全部清零吗？`)) return;
-                        const res = await API.admin.resetStats(uid);
-                        showToast(res.message || '统计已清零', 'success');
-                        await this.loadAll();
+                        const target = this.accounts.find(a => String(a.id) === String(uid));
+                        const prevSnap = target ? { ...target } : null;
+                        if (target) {
+                            target.vocab_reviewed = 0;
+                            target.vocab_mastered = 0;
+                            target.grammar_completed = 0;
+                            target.accuracy_pct = 0;
+                            const q = (document.getElementById('adminAccountSearch')?.value || '').trim().toLowerCase();
+                            this.renderAccountsTable(q);
+                        }
+                        try {
+                            const res = await API.admin.resetStats(uid);
+                            showToast(res.message || '统计已清零', 'success');
+                        } catch (err) {
+                            if (target && prevSnap) Object.assign(target, prevSnap);
+                            const q = (document.getElementById('adminAccountSearch')?.value || '').trim().toLowerCase();
+                            this.renderAccountsTable(q);
+                            throw err;
+                        }
                     } else if (act === 'toggle') {
-                        const res = await API.admin.toggleStatus(uid);
-                        showToast(res.message || '状态已更新', 'success');
-                        await this.loadAll();
+                        const target = this.accounts.find(a => String(a.id) === String(uid));
+                        const prevDisabled = target ? Boolean(target.is_disabled) : false;
+                        if (target) {
+                            target.is_disabled = !prevDisabled;
+                            const q = (document.getElementById('adminAccountSearch')?.value || '').trim().toLowerCase();
+                            this.renderAccountsTable(q);
+                        }
+                        // Also mirror status immediately into classesData if loaded
+                        const stuEntry = (this.classesData?.students || []).find(s => String(s.id) === String(uid));
+                        if (stuEntry) stuEntry.is_disabled = !prevDisabled;
+                        try {
+                            const res = await API.admin.toggleStatus(uid);
+                            showToast(res.message || '状态已更新', 'success');
+                        } catch (err) {
+                            if (target) target.is_disabled = prevDisabled;
+                            if (stuEntry) stuEntry.is_disabled = prevDisabled;
+                            const q = (document.getElementById('adminAccountSearch')?.value || '').trim().toLowerCase();
+                            this.renderAccountsTable(q);
+                            throw err;
+                        }
                     } else if (act === 'del') {
                         if (!confirm(`确定永久删除账号「${uname}」及其全部个人词库吗？此操作不可恢复！`)) return;
-                        const res = await API.admin.deleteUser(uid);
-                        showToast(res.message || '账号已删除', 'success');
-                        await this.loadAll();
+                        const prevAccounts = this.accounts.slice();
+                        this.accounts = this.accounts.filter(a => String(a.id) !== String(uid));
+                        const q = (document.getElementById('adminAccountSearch')?.value || '').trim().toLowerCase();
+                        this.renderAccountsTable(q);
+                        const statEl = document.getElementById('adminStatStudents');
+                        if (statEl) statEl.textContent = this.accounts.filter(a => !a.is_admin && !a.is_teacher && a.role !== 'teacher').length;
+                        try {
+                            const res = await API.admin.deleteUser(uid);
+                            showToast(res.message || '账号已删除', 'success');
+                            this.populateScopeDropdown();
+                        } catch (err) {
+                            this.accounts = prevAccounts;
+                            this.renderAccountsTable(q);
+                            throw err;
+                        }
                     }
                 } catch (err) {
                     showToast(err.message, 'error');
@@ -602,12 +647,15 @@ const AdminModule = {
         }
     },
 
-    async loadClasses() {
+    async loadClasses(silent = false) {
         const grid = document.getElementById('adminClassesGrid');
         const tbody = document.getElementById('adminStudentGroupBody');
         if (!grid && !tbody) return;
-        if (grid) grid.innerHTML = '<div style="padding:1.25rem; color:var(--text-muted);">正在载入班级与教师配置...</div>';
-        if (tbody) tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:1.5rem; color:var(--text-muted);">正在载入学生分组列表...</td></tr>';
+        const hasExisting = (this.classesData?.classes?.length || 0) > 0 || (this.classesData?.students?.length || 0) > 0;
+        if (!silent && !hasExisting) {
+            if (grid) grid.innerHTML = '<div style="padding:1.25rem; color:var(--text-muted);">正在载入班级与教师配置...</div>';
+            if (tbody) tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:1.5rem; color:var(--text-muted);">正在载入学生分组列表...</td></tr>';
+        }
 
         try {
             const res = await API.admin.getClasses();
@@ -675,13 +723,30 @@ const AdminModule = {
             sel.addEventListener('change', async () => {
                 const cid = sel.getAttribute('data-assign-teacher-cls');
                 const tid = sel.value || null;
+                const clsObj = this.classesData.classes.find(c => String(c.id) === String(cid));
+                const prevTid = clsObj ? clsObj.teacher_user_id : null;
+                const prevTname = clsObj ? clsObj.teacher_username : '';
+                const teacherObj = tid ? this.classesData.teachers.find(t => String(t.id) === String(tid)) : null;
+
+                // 0ms optimistic update: update class card & student dropdown labels without blanking page
+                if (clsObj) {
+                    clsObj.teacher_user_id = tid;
+                    clsObj.teacher_username = teacherObj ? teacherObj.username : '';
+                    const q = (document.getElementById('adminStudentGroupSearch')?.value || '').trim().toLowerCase();
+                    this.renderStudentGroupingTable(q);
+                }
                 try {
                     const res = await API.admin.assignTeacher(cid, tid);
                     showToast(res.message || '任课教师已更新', 'success');
-                    await this.loadClasses();
                 } catch (err) {
+                    if (clsObj) {
+                        clsObj.teacher_user_id = prevTid;
+                        clsObj.teacher_username = prevTname;
+                    }
+                    this.renderClassesGrid();
+                    const q = (document.getElementById('adminStudentGroupSearch')?.value || '').trim().toLowerCase();
+                    this.renderStudentGroupingTable(q);
                     showToast(err.message, 'error');
-                    await this.loadClasses();
                 }
             });
         });
@@ -691,12 +756,34 @@ const AdminModule = {
                 const cid = btn.getAttribute('data-del-cls');
                 const cname = btn.getAttribute('data-cls-name') || '';
                 if (!confirm(`确定删除班级「${cname}」吗？该班学生的账号与学习进度会保留，仅变为“未分班”。`)) return;
+                const prevClasses = this.classesData.classes.slice();
+                const prevStudents = this.classesData.students.map(s => ({ ...s }));
+                this.classesData.classes = this.classesData.classes.filter(c => String(c.id) !== String(cid));
+                this.classesData.students.forEach(s => {
+                    if (String(s.class_id || '') === String(cid)) {
+                        s.class_id = null;
+                        s.class_name = '';
+                    }
+                });
+                this.accounts.forEach(a => {
+                    if (String(a.class_id || '') === String(cid)) {
+                        a.class_id = null;
+                        a.class_name = '';
+                    }
+                });
+                this.populateClassTeacherSelects();
+                this.renderClassesGrid();
+                const q = (document.getElementById('adminStudentGroupSearch')?.value || '').trim().toLowerCase();
+                this.renderStudentGroupingTable(q);
                 try {
                     const res = await API.admin.deleteClass(cid);
                     showToast(res.message || '班级已删除', 'success');
-                    await this.loadClasses();
-                    await this.loadAll();
                 } catch (err) {
+                    this.classesData.classes = prevClasses;
+                    this.classesData.students = prevStudents;
+                    this.populateClassTeacherSelects();
+                    this.renderClassesGrid();
+                    this.renderStudentGroupingTable(q);
                     showToast(err.message, 'error');
                 }
             });
@@ -728,9 +815,9 @@ const AdminModule = {
                 `<option value="${this.esc(c.id)}" ${String(s.class_id || '') === String(c.id) ? 'selected' : ''}>${this.esc(c.name)}${c.teacher_username ? ' (' + this.esc(c.teacher_username) + ')' : ''}</option>`
             ).join('');
             return `
-                <tr class="${s.is_disabled ? 'admin-row-disabled' : ''}">
+                <tr class="${s.is_disabled ? 'admin-row-disabled' : ''}" data-stu-row="${this.esc(s.id)}">
                     <td><strong>${this.esc(s.username)}</strong></td>
-                    <td>
+                    <td data-stu-pill-cell>
                         ${s.class_name
                             ? `<span class="admin-class-pill">${this.esc(s.class_name)}</span>`
                             : '<span style="color:var(--text-muted); font-size:0.84rem;">未分班</span>'}
@@ -751,13 +838,58 @@ const AdminModule = {
             sel.addEventListener('change', async () => {
                 const sid = sel.getAttribute('data-assign-stu');
                 const cid = sel.value ? Number(sel.value) : null;
+                const stu = this.classesData.students.find(s => String(s.id) === String(sid));
+                const prevCid = stu ? stu.class_id : null;
+                const prevCname = stu ? stu.class_name : '';
+                const newCls = cid ? this.classesData.classes.find(c => Number(c.id) === cid) : null;
+                const newCname = newCls ? newCls.name : '';
+
+                // 0ms optimistic DOM update in-place: ZERO table wipe, ZERO scroll jump!
+                const applyLocalAssign = (targetCid, targetCname) => {
+                    if (stu) {
+                        const oldId = stu.class_id ? Number(stu.class_id) : null;
+                        if (oldId && oldId !== targetCid) {
+                            const oldCls = this.classesData.classes.find(c => Number(c.id) === oldId);
+                            if (oldCls) oldCls.student_count = Math.max(0, (oldCls.student_count || 0) - 1);
+                        }
+                        if (targetCid && oldId !== targetCid) {
+                            const dstCls = this.classesData.classes.find(c => Number(c.id) === targetCid);
+                            if (dstCls) dstCls.student_count = (dstCls.student_count || 0) + 1;
+                        }
+                        stu.class_id = targetCid;
+                        stu.class_name = targetCname;
+                    }
+                    const acc = this.accounts.find(a => String(a.id) === String(sid));
+                    if (acc) {
+                        acc.class_id = targetCid;
+                        acc.class_name = targetCname;
+                    }
+                    const row = sel.closest('tr');
+                    const pillCell = row ? row.querySelector('[data-stu-pill-cell]') : null;
+                    if (pillCell) {
+                        pillCell.innerHTML = targetCname
+                            ? `<span class="admin-class-pill">${this.esc(targetCname)}</span>`
+                            : '<span style="color:var(--text-muted); font-size:0.84rem;">未分班</span>';
+                    }
+                    sel.value = targetCid ? String(targetCid) : '';
+                    const cEl = document.getElementById('adminStudentGroupCount');
+                    if (cEl) {
+                        const assignedCnt = this.classesData.students.filter(s => s.class_id).length;
+                        cEl.textContent = `已分班 ${assignedCnt} / 共 ${this.classesData.students.length} 位学生`;
+                    }
+                    this.renderClassesGrid();
+                };
+
+                applyLocalAssign(cid, newCname);
+                sel.style.opacity = '0.65';
                 try {
                     const res = await API.admin.assignStudent(sid, cid);
+                    sel.style.opacity = '';
                     showToast(res.message || '学生分组已保存', 'success');
-                    await this.loadClasses();
                 } catch (err) {
+                    sel.style.opacity = '';
+                    applyLocalAssign(prevCid, prevCname);
                     showToast(err.message, 'error');
-                    await this.loadClasses();
                 }
             });
         });

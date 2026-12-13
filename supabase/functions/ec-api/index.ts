@@ -938,14 +938,30 @@ function attachLoginMetaToData(
   return nextData;
 }
 
-async function writeAudit(actor: string, action: string, target: string, req: Request) {
+function runInBackground(p: Promise<unknown>) {
+  const safe = p.catch(() => {});
   try {
-    const ip = getClientIp(req);
-    const ipHash = (await sha256Hex(ip)).slice(0, 16);
-    await supabase.from('ec_security_audit').insert({ actor, action, target, ip_hash: ipHash });
+    const rt = (globalThis as any).EdgeRuntime;
+    if (rt && typeof rt.waitUntil === 'function') {
+      rt.waitUntil(safe);
+    }
   } catch {
-    // Non-blocking audit log
+    // Fallback: fire-and-forget non-blocking task
   }
+}
+
+function writeAudit(actor: string, action: string, target: string, req: Request): Promise<void> {
+  const ip = getClientIp(req);
+  const task = (async () => {
+    try {
+      const ipHash = (await sha256Hex(ip)).slice(0, 16);
+      await supabase.from('ec_security_audit').insert({ actor, action, target, ip_hash: ipHash });
+    } catch {
+      // Non-blocking audit log
+    }
+  })();
+  runInBackground(task);
+  return Promise.resolve();
 }
 
 Deno.serve(async (req: Request) => {
@@ -1711,13 +1727,15 @@ Deno.serve(async (req: Request) => {
         const cid = Number(body.class_id);
         const teacherKey = String(body.teacher_id || '').trim().toLowerCase();
         if (!Number.isFinite(cid) || cid <= 0) return jsonResp(req, { success: false, error: '无效的班级 ID' }, 400);
-        const { data: cls } = await supabase.from('ec_classes').select('id').eq('id', cid).maybeSingle();
+        const [{ data: cls }, teacherRes] = await Promise.all([
+          supabase.from('ec_classes').select('id').eq('id', cid).maybeSingle(),
+          teacherKey
+            ? supabase.from('ec_users').select('username, role:data->>role').eq('username', teacherKey).maybeSingle()
+            : Promise.resolve({ data: null }),
+        ]);
         if (!cls) return jsonResp(req, { success: false, error: '班级不存在' }, 404);
-        if (teacherKey) {
-          const { data: trow } = await supabase.from('ec_users').select('username, data').eq('username', teacherKey).maybeSingle();
-          if (!trow || trow.data?.role !== 'teacher') {
-            return jsonResp(req, { success: false, error: '目标教师账号不存在' }, 400);
-          }
+        if (teacherKey && (!teacherRes.data || (teacherRes.data as any).role !== 'teacher')) {
+          return jsonResp(req, { success: false, error: '目标教师账号不存在' }, 400);
         }
         await supabase.from('ec_classes').update({ teacher_username: teacherKey }).eq('id', cid);
         await writeAudit(sess.sub, 'assign_teacher', `class:${cid}->${teacherKey || 'none'}`, req);
@@ -1753,17 +1771,24 @@ Deno.serve(async (req: Request) => {
         if (!studentKey || studentKey === ADMIN_USERNAME) {
           return jsonResp(req, { success: false, error: '只能为学生账号分配班级' }, 400);
         }
-        const { data: row } = await supabase.from('ec_users').select('username, data').eq('username', studentKey).maybeSingle();
+        const [{ data: row }, clsRes] = await Promise.all([
+          supabase.from('ec_users').select('username, data').eq('username', studentKey).maybeSingle(),
+          cid !== null
+            ? supabase.from('ec_classes').select('id').eq('id', cid).maybeSingle()
+            : Promise.resolve({ data: { id: null } }),
+        ]);
         if (!row || row.data?.role === 'teacher') {
           return jsonResp(req, { success: false, error: '只能为学生账号分配班级' }, 400);
         }
-        if (cid !== null) {
-          const { data: cls } = await supabase.from('ec_classes').select('id').eq('id', cid).maybeSingle();
-          if (!cls) return jsonResp(req, { success: false, error: '目标班级不存在' }, 404);
+        if (cid !== null && !clsRes.data) {
+          return jsonResp(req, { success: false, error: '目标班级不存在' }, 404);
         }
         const nextData = (row.data && typeof row.data === 'object') ? { ...row.data, class_id: cid } : { role: 'student', class_id: cid, lists: [], words: [], stats: {} };
         await supabase.from('ec_users').update({ data: nextData, updated_at: new Date().toISOString() }).eq('username', studentKey);
-        lbCacheAt = 0;
+        if (lbCacheRows) {
+          const hit = lbCacheRows.find((r) => r.key === studentKey);
+          if (hit) hit.class_id = cid;
+        }
         await writeAudit(sess.sub, 'assign_student', `${studentKey}->class:${cid ?? 'none'}`, req);
         return jsonResp(req, { success: true, message: '学生班级分组已保存' });
       }

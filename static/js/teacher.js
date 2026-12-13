@@ -217,13 +217,42 @@ const TeacherModule = {
                         showToast(res.message || '密码已重置', 'success');
                     } else if (act === 'reset_stats') {
                         if (!confirm(`确认将本班学生「${uname}」的刷题统计全部清零吗？`)) return;
-                        const res = await API.teacher.studentAction(uid, 'reset_stats');
-                        showToast(res.message || '统计已清零', 'success');
-                        await this.loadAll();
+                        const stu = this.students.find(s => String(s.id) === String(uid));
+                        const prev = stu ? { ...stu } : null;
+                        if (stu) {
+                            stu.vocab_reviewed = 0;
+                            stu.vocab_mastered = 0;
+                            stu.grammar_completed = 0;
+                            stu.accuracy_pct = 0;
+                            const q = (document.getElementById('teacherStudentSearch')?.value || '').trim().toLowerCase();
+                            this.renderStudentsTable(q);
+                        }
+                        try {
+                            const res = await API.teacher.studentAction(uid, 'reset_stats');
+                            showToast(res.message || '统计已清零', 'success');
+                        } catch (err) {
+                            if (stu && prev) Object.assign(stu, prev);
+                            const q = (document.getElementById('teacherStudentSearch')?.value || '').trim().toLowerCase();
+                            this.renderStudentsTable(q);
+                            throw err;
+                        }
                     } else if (act === 'toggle_status') {
-                        const res = await API.teacher.studentAction(uid, 'toggle_status');
-                        showToast(res.message || '状态已更新', 'success');
-                        await this.loadAll();
+                        const stu = this.students.find(s => String(s.id) === String(uid));
+                        const prevDis = stu ? Boolean(stu.is_disabled) : false;
+                        if (stu) {
+                            stu.is_disabled = !prevDis;
+                            const q = (document.getElementById('teacherStudentSearch')?.value || '').trim().toLowerCase();
+                            this.renderStudentsTable(q);
+                        }
+                        try {
+                            const res = await API.teacher.studentAction(uid, 'toggle_status');
+                            showToast(res.message || '状态已更新', 'success');
+                        } catch (err) {
+                            if (stu) stu.is_disabled = prevDis;
+                            const q = (document.getElementById('teacherStudentSearch')?.value || '').trim().toLowerCase();
+                            this.renderStudentsTable(q);
+                            throw err;
+                        }
                     }
                 } catch (err) {
                     showToast(err.message, 'error');
@@ -346,11 +375,18 @@ const TeacherModule = {
             btn.addEventListener('click', async () => {
                 const aid = btn.getAttribute('data-del-ann');
                 if (!confirm('确定撤回并删除这条班级作业公告吗？')) return;
+                const prevAnns = this.announcements.slice();
+                this.announcements = this.announcements.filter(a => String(a.id) !== String(aid));
+                const statEl = document.getElementById('teacherStatAnns');
+                if (statEl) statEl.textContent = this.announcements.length;
+                this.renderAnnouncementsList();
                 try {
                     const res = await API.teacher.deleteAnnouncement(aid);
                     showToast(res.message || '公告已删除', 'success');
-                    await this.loadAnnouncements();
                 } catch (err) {
+                    this.announcements = prevAnns;
+                    if (statEl) statEl.textContent = this.announcements.length;
+                    this.renderAnnouncementsList();
                     showToast(err.message, 'error');
                 }
             });

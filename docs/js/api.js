@@ -508,9 +508,16 @@ async function saveUserStore(store) {
     saveLocalAccounts(accounts);
 
     if ((getEdgeUrl() && getEdgeToken()) || getCloudConfig()) {
-        // Coalesce rapid clicks into an ordered latest-snapshot cloud sync (zero out-of-order race)
+        // Non-blocking 0ms UI response: localStorage is persisted immediately, while cloud sync
+        // runs serialized & coalesced in the background so rapid clicks never freeze the UI or race.
         _syncPending = { key, store: JSON.parse(JSON.stringify(store)) };
-        await _flushQueuedCloudSync();
+        _flushQueuedCloudSync().catch(() => {});
+    }
+}
+
+async function waitForPendingCloudSync() {
+    if (_syncDrainPromise) {
+        try { await _syncDrainPromise; } catch (e) {}
     }
 }
 
@@ -1526,6 +1533,7 @@ const API = {
     },
     leaderboard: {
         async get(sortBy = 'total', scope = 'school') {
+            await waitForPendingCloudSync();
             const sortKey = ['total', 'vocab', 'grammar'].includes(sortBy) ? sortBy : 'total';
             if (getEdgeUrl() && getEdgeToken()) {
                 return await edgeFetch(`/leaderboard?sort=${encodeURIComponent(sortKey)}&scope=${encodeURIComponent(scope)}`, { method: 'GET' });
