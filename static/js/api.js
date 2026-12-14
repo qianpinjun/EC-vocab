@@ -412,6 +412,16 @@ const API = {
         }
     },
     tracking: {
+        async recordQuestion(entry) {
+            try {
+                return await fetchJson('/student/question_log', {
+                    method: 'POST',
+                    body: JSON.stringify(entry || {})
+                });
+            } catch (e) {
+                return { success: false };
+            }
+        },
         async recordWrong(entry) {
             try {
                 return await fetchJson('/student/wrong_question', {

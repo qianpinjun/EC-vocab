@@ -612,19 +612,20 @@ const QuizModule = {
                 context: question.scenario_en
             });
             document.getElementById('qMistakeCount').textContent = this.roundMistakes.length;
+        }
 
-            // Log full wrong question to student's persistent wrong-question archive
-            if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
-                API.tracking.recordWrong({
-                    type: 'vocab',
-                    word: question.target_word || '',
-                    meaning: question.correct_meaning || '',
-                    prompt: question.scenario_en || '',
-                    chosen: `${chosenOpt.word || ''} (${chosenOpt.meaning || ''})`,
-                    correct: `${question.target_word || ''} (${question.correct_meaning || ''})`,
-                    mode: this.currentMode === 'selftest' ? '自主自测' : `单单元通关 · 第 ${this.currentRound} 轮`
-                });
-            }
+        // Log EVERY question gone over (correct & wrong) to persistent question logs (+ wrong archive when wrong)
+        if (window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
+            API.tracking.recordQuestion({
+                type: 'vocab',
+                word: question.target_word || '',
+                meaning: question.correct_meaning || '',
+                prompt: question.scenario_en || '',
+                chosen: `${chosenOpt.word || ''} (${chosenOpt.meaning || ''})`,
+                correct: `${question.target_word || ''} (${question.correct_meaning || ''})`,
+                is_correct: Boolean(isCorrect),
+                mode: this.currentMode === 'selftest' ? '自主自测' : `单单元通关 · 第 ${this.currentRound} 轮`
+            });
         }
 
         // Persist progress right after answering (advance saved pointer to next question so refresh won't repeat this question)

@@ -245,6 +245,26 @@ def init_db():
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_swq_user ON student_wrong_questions (user_id, id DESC)")
 
+        # Full chronological question-attempt log (all questions gone over, both correct & wrong)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS student_question_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                q_type TEXT DEFAULT 'vocab',
+                word TEXT DEFAULT '',
+                meaning TEXT DEFAULT '',
+                prompt TEXT DEFAULT '',
+                chosen TEXT DEFAULT '',
+                correct TEXT DEFAULT '',
+                is_correct INTEGER DEFAULT 0,
+                diagnosis TEXT DEFAULT '',
+                mode TEXT DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_sql_user ON student_question_logs (user_id, id DESC)")
+
         # Student activity, logout, 15m inactivity, >1h web & >30m game overtime sessions
         cur.execute("""
             CREATE TABLE IF NOT EXISTS student_activity_sessions (

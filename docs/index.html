@@ -1666,7 +1666,7 @@ dialogue 对话，对白"></textarea>
 
                 <div class="tracking-kpi-strip">
                     <div class="tracking-kpi-cell">
-                        <span>累计错题记录</span>
+                        <span>做题日志 / 错题</span>
                         <strong id="trkStatWrongs">0</strong>
                     </div>
                     <div class="tracking-kpi-cell">
@@ -1686,12 +1686,29 @@ dialogue 对话，对白"></textarea>
                 <div class="tracking-alert-summary" id="trackingAlertSummary" style="display: none;"></div>
 
                 <div class="lb-sort-group" id="trackingModalTabs" style="margin: 0.75rem 0;">
-                    <button type="button" class="lb-sort-btn active" data-trk-tab="wrongs">全部错题档案</button>
+                    <button type="button" class="lb-sort-btn active" data-trk-tab="qlogs">全部做题日志</button>
+                    <button type="button" class="lb-sort-btn" data-trk-tab="wrongs">全部错题档案</button>
                     <button type="button" class="lb-sort-btn" data-trk-tab="sessions">在线时长 / 登出与预警记录</button>
                 </div>
 
+                <!-- Tab 0: All Questions Gone Over (Correct + Wrong, Chronological) -->
+                <div id="trackingQLogsPane">
+                    <div class="tracking-filter-row" id="trackingQLogFilter">
+                        <button type="button" class="st-quick-btn active" data-qtype="all">全部题型</button>
+                        <button type="button" class="st-quick-btn" data-qtype="vocab">词汇测验</button>
+                        <button type="button" class="st-quick-btn" data-qtype="vocab_game">闪卡 / 词游</button>
+                        <button type="button" class="st-quick-btn" data-qtype="grammar">语法 Packet 4</button>
+                        <span style="width:1px; height:18px; background:var(--border-subtle); margin:0 0.25rem;"></span>
+                        <button type="button" class="st-quick-btn active" data-qres="all">全部结果</button>
+                        <button type="button" class="st-quick-btn" data-qres="correct">✓ 答对</button>
+                        <button type="button" class="st-quick-btn" data-qres="wrong">✕ 答错</button>
+                        <span id="trackingQLogCount" style="margin-left:auto; font-size:0.78rem; color:var(--text-muted);"></span>
+                    </div>
+                    <div class="tracking-scroll-area" id="trackingQLogsList"></div>
+                </div>
+
                 <!-- Tab 1: Wrong Questions -->
-                <div id="trackingWrongsPane">
+                <div id="trackingWrongsPane" style="display: none;">
                     <div class="tracking-filter-row" id="trackingWrongFilter">
                         <button type="button" class="st-quick-btn active" data-wfilter="all">全部</button>
                         <button type="button" class="st-quick-btn" data-wfilter="vocab">词汇测验</button>
@@ -1755,14 +1772,14 @@ dialogue 对话，对白"></textarea>
     <script defer src="./js/cloud_config.js?v=20261122b"></script>
     <script defer src="./js/question_bank.js?v=20261213a"></script>
     <script defer src="./js/story_ai.js?v=20261213a"></script>
-    <script defer src="./js/api.js?v=20261213b"></script>
+    <script defer src="./js/api.js?v=20261214d"></script>
     <script defer src="./js/vocab.js?v=20261205c"></script>
-    <script defer src="./js/vocab_games.js?v=20261214c"></script>
-    <script defer src="./js/quiz.js?v=20261214a"></script>
+    <script defer src="./js/vocab_games.js?v=20261214d"></script>
+    <script defer src="./js/quiz.js?v=20261214d"></script>
     <script defer src="./js/grammar_data.js?v=20261127a"></script>
-    <script defer src="./js/grammar.js?v=20261214a"></script>
+    <script defer src="./js/grammar.js?v=20261214d"></script>
     <script defer src="./js/leaderboard.js?v=20261210b"></script>
-    <script defer src="./js/admin.js?v=20261214c"></script>
+    <script defer src="./js/admin.js?v=20261214d"></script>
     <script defer src="./js/teacher.js?v=20261214c"></script>
     <script defer src="./js/activity_tracker.js?v=20261214a"></script>
     <script defer src="./js/onboarding.js?v=20261201a"></script>

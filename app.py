@@ -1154,6 +1154,14 @@ def api_teacher_delete_announcement(ann_id):
         return jsonify({'success': False, 'error': str(e)}), 400
 
 
+@app.route('/api/student/question_log', methods=['POST'])
+@login_required
+def api_student_record_question_log():
+    data = request.get_json(silent=True) or {}
+    TrackingModel.record_question_log(session['user_id'], data)
+    return jsonify({'success': True})
+
+
 @app.route('/api/student/wrong_question', methods=['POST'])
 @login_required
 def api_student_record_wrong():

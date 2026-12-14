@@ -2241,29 +2241,53 @@ const API = {
         }
     },
     tracking: {
-        async recordWrong(entry) {
+        async recordQuestion(entry) {
             try {
                 const store = loadUserStore();
-                if (!Array.isArray(store.wrong_questions)) store.wrong_questions = [];
-                store.wrong_questions.unshift({
+                const nowIso = new Date().toISOString();
+                const isCorrect = Boolean(entry?.is_correct);
+                const cleanItem = {
                     type: entry?.type || 'vocab',
                     word: String(entry?.word || '').slice(0, 120),
-                    meaning: String(entry?.meaning || '').slice(0, 240),
-                    prompt: String(entry?.prompt || '').slice(0, 360),
-                    chosen: String(entry?.chosen || '').slice(0, 240),
-                    correct: String(entry?.correct || '').slice(0, 240),
-                    diagnosis: String(entry?.diagnosis || '').slice(0, 300),
+                    meaning: String(entry?.meaning || '').slice(0, 200),
+                    prompt: String(entry?.prompt || '').slice(0, 320),
+                    chosen: String(entry?.chosen || '').slice(0, 200),
+                    correct: String(entry?.correct || '').slice(0, 200),
+                    is_correct: isCorrect,
+                    diagnosis: String(entry?.diagnosis || '').slice(0, 260),
                     mode: String(entry?.mode || '').slice(0, 80),
-                    created_at: new Date().toISOString()
-                });
-                if (store.wrong_questions.length > 250) {
-                    store.wrong_questions = store.wrong_questions.slice(0, 250);
+                    created_at: nowIso
+                };
+                if (!Array.isArray(store.question_logs)) store.question_logs = [];
+                store.question_logs.unshift(cleanItem);
+                if (store.question_logs.length > 500) {
+                    store.question_logs = store.question_logs.slice(0, 500);
+                }
+                if (!isCorrect) {
+                    if (!Array.isArray(store.wrong_questions)) store.wrong_questions = [];
+                    store.wrong_questions.unshift({
+                        type: cleanItem.type,
+                        word: cleanItem.word,
+                        meaning: cleanItem.meaning,
+                        prompt: cleanItem.prompt,
+                        chosen: cleanItem.chosen,
+                        correct: cleanItem.correct,
+                        diagnosis: cleanItem.diagnosis,
+                        mode: cleanItem.mode,
+                        created_at: nowIso
+                    });
+                    if (store.wrong_questions.length > 250) {
+                        store.wrong_questions = store.wrong_questions.slice(0, 250);
+                    }
                 }
                 await saveUserStore(store);
                 return { success: true };
             } catch (e) {
                 return { success: false };
             }
+        },
+        async recordWrong(entry) {
+            return await API.tracking.recordQuestion({ ...(entry || {}), is_correct: false });
         },
         async recordSession(payload) {
             if (getEdgeUrl() && getEdgeToken()) {

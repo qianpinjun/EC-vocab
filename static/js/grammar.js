@@ -1503,6 +1503,24 @@ const GrammarModule = {
                 .catch(() => {});
         }
 
+        const correctDispAll = q.type === 'multi' ? (q.correctAnswers || []).join(' + ') : (bestRef || q.sampleAnswer || '');
+        if (window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
+            const origPrompt = q.type === 'multi'
+                ? (q.sentence || q.prompt || '')
+                : ((q.sentences || []).join(' + ') || q.prompt || '');
+            API.tracking.recordQuestion({
+                type: 'grammar',
+                word: q.sourceTag || q.id || 'Packet 4',
+                meaning: this.activeTopic ? this.activeTopic.title : 'Packet 4 Grammar',
+                prompt: origPrompt,
+                chosen: userAnswerText,
+                correct: correctDispAll,
+                is_correct: Boolean(isCorrect),
+                diagnosis: isCorrect ? '' : (diagnosis || ''),
+                mode: this.currentModeLabel || '语法 Packet 4'
+            });
+        }
+
         if (isCorrect) {
             this.firstTryCorrectCount++;
             sounds.playCorrect();
@@ -1511,28 +1529,13 @@ const GrammarModule = {
             fbContent.innerHTML = `<strong>回答正确！</strong> ${q.hint ? `<span class="text-muted">${gEscapeHtml(q.hint)}</span>` : ''}`;
         } else {
             sounds.playWrong();
-            const correctDisp = q.type === 'multi' ? q.correctAnswers.join(' + ') : (bestRef || q.sampleAnswer);
+            const correctDisp = correctDispAll;
             this.mistakes.push({
                 question: q,
                 userAnswerText,
                 diagnosis,
                 diffHtml
             });
-            if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
-                const origPrompt = q.type === 'multi'
-                    ? (q.sentence || q.prompt || '')
-                    : ((q.sentences || []).join(' + ') || q.prompt || '');
-                API.tracking.recordWrong({
-                    type: 'grammar',
-                    word: q.sourceTag || q.id || 'Packet 4',
-                    meaning: this.activeTopic ? this.activeTopic.title : 'Packet 4 Grammar',
-                    prompt: origPrompt,
-                    chosen: userAnswerText,
-                    correct: correctDisp,
-                    diagnosis: diagnosis || '',
-                    mode: this.currentModeLabel || '语法 Packet 4'
-                });
-            }
             document.getElementById('gQMistakeCount').textContent = this.mistakes.length;
             banner.className = 'feedback-card wrong';
             banner.style.display = 'flex';

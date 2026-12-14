@@ -258,7 +258,7 @@ function corsHeaders(req: Request): Record<string, string> {
   };
 }
 
-const MAX_SYNC_PAYLOAD_BYTES = 512 * 1024; // 512 KB hard cap per user sync/register payload
+const MAX_SYNC_PAYLOAD_BYTES = 768 * 1024; // 768 KB hard cap per user sync/register payload (covers words + 500 question logs)
 
 async function checkDbBruteForceLockout(ip: string, usernameKey: string): Promise<{ blocked: boolean; reason: string }> {
   const cutoffIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
@@ -471,11 +471,26 @@ function validateAndSanitizeSyncStore(
     created_at: String(item?.created_at || nowIso).slice(0, 40),
   }));
 
+  const rawQLogs = Array.isArray(incoming.question_logs) ? incoming.question_logs : (Array.isArray(prev.question_logs) ? prev.question_logs : []);
+  const cleanQLogs = rawQLogs.slice(0, 500).map((item: any) => ({
+    type: ['vocab', 'vocab_game', 'grammar'].includes(String(item?.type || '')) ? String(item.type) : 'vocab',
+    word: String(item?.word || '').slice(0, 120),
+    meaning: String(item?.meaning || '').slice(0, 200),
+    prompt: String(item?.prompt || '').slice(0, 320),
+    chosen: String(item?.chosen || '').slice(0, 200),
+    correct: String(item?.correct || '').slice(0, 200),
+    is_correct: Boolean(item?.is_correct),
+    diagnosis: String(item?.diagnosis || '').slice(0, 260),
+    mode: String(item?.mode || '').slice(0, 80),
+    created_at: String(item?.created_at || nowIso).slice(0, 40),
+  }));
+
   const sanitized: Record<string, unknown> = {
     ...incoming,
     lists,
     words,
     wrong_questions: cleanWrongs,
+    question_logs: cleanQLogs,
     stats: {
       ...inStats,
       vocab_reviewed: vr,
@@ -699,6 +714,7 @@ async function getAuthSession(req: Request, includeFullData = false) {
 
 function extractTrackingSummary(d: Record<string, any>) {
   const wrongs = Array.isArray(d.wrong_questions) ? d.wrong_questions : [];
+  const qLogs = Array.isArray(d.question_logs) ? d.question_logs : [];
   const sessions = Array.isArray(d.activity_sessions) ? d.activity_sessions : [];
   const alerts = Array.isArray(d.activity_alerts) ? d.activity_alerts : [];
   const totalWeb = typeof d.total_web_seconds === 'number'
@@ -713,6 +729,7 @@ function extractTrackingSummary(d: Record<string, any>) {
   const speedAnomalies = alerts.filter((a: any) => String(a?.code || '') === 'speed_anomaly').length;
   return {
     wrong_question_count: wrongs.length,
+    question_log_count: qLogs.length,
     total_web_seconds: Math.round(totalWeb),
     total_game_seconds: Math.round(totalGame),
     last_logout_at: String(d.last_logout_at || ''),
@@ -1539,6 +1556,7 @@ Deno.serve(async (req: Request) => {
           username: String(row.display_name || row.username || k),
           summary: extractTrackingSummary(d),
           wrong_questions: Array.isArray(d.wrong_questions) ? d.wrong_questions : [],
+          question_logs: Array.isArray(d.question_logs) ? d.question_logs : [],
           activity_sessions: Array.isArray(d.activity_sessions) ? d.activity_sessions : [],
           activity_alerts: Array.isArray(d.activity_alerts) ? d.activity_alerts : [],
         });
@@ -2116,6 +2134,7 @@ Deno.serve(async (req: Request) => {
           username: String(row.display_name || row.username || targetKey),
           summary: extractTrackingSummary(d),
           wrong_questions: Array.isArray(d.wrong_questions) ? d.wrong_questions : [],
+          question_logs: Array.isArray(d.question_logs) ? d.question_logs : [],
           activity_sessions: Array.isArray(d.activity_sessions) ? d.activity_sessions : [],
           activity_alerts: Array.isArray(d.activity_alerts) ? d.activity_alerts : [],
         });

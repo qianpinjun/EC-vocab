@@ -368,17 +368,18 @@ const VocabGamesModule = {
         } else {
             this.fcLearnList.push(card);
             if (window.sounds) sounds.playWrong();
-            if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
-                API.tracking.recordWrong({
-                    type: 'vocab_game',
-                    word: card.word,
-                    meaning: card.meaning || '',
-                    prompt: `闪卡记忆 · ${card.word}`,
-                    chosen: '标记为「需再练」',
-                    correct: `${card.word} — ${card.meaning || ''}`,
-                    mode: '闪卡记忆'
-                });
-            }
+        }
+        if (window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
+            API.tracking.recordQuestion({
+                type: 'vocab_game',
+                word: card.word,
+                meaning: card.meaning || '',
+                prompt: `闪卡记忆 · ${card.word}`,
+                chosen: knowIt ? '标记为「已掌握」' : '标记为「需再练」',
+                correct: `${card.word} — ${card.meaning || ''}`,
+                is_correct: Boolean(knowIt),
+                mode: '闪卡记忆'
+            });
         }
         this.fcIndex++;
         this.renderFlashcard();
@@ -526,6 +527,18 @@ const VocabGamesModule = {
             if (tile.wordObj && tile.wordObj.id) {
                 API.quiz.submitAnswer(tile.wordObj.id, true).catch(() => {});
             }
+            if (tile.wordObj && window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
+                API.tracking.recordQuestion({
+                    type: 'vocab_game',
+                    word: tile.wordObj.word,
+                    meaning: tile.wordObj.meaning || '',
+                    prompt: `极速配对 · 为「${tile.wordObj.word}」匹配释义`,
+                    chosen: tile.wordObj.meaning || '',
+                    correct: tile.wordObj.meaning || '',
+                    is_correct: true,
+                    mode: '极速配对'
+                });
+            }
             this.renderMatchBoard();
             this.updateMatchHud();
 
@@ -545,14 +558,15 @@ const VocabGamesModule = {
             if (enTile.wordObj && enTile.wordObj.id) {
                 API.quiz.submitAnswer(enTile.wordObj.id, false).catch(() => {});
             }
-            if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
-                API.tracking.recordWrong({
+            if (window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
+                API.tracking.recordQuestion({
                     type: 'vocab_game',
                     word: enTile.wordObj.word,
                     meaning: enTile.wordObj.meaning || '',
                     prompt: `极速配对 · 为「${enTile.wordObj.word}」匹配释义`,
                     chosen: cnTile.text,
                     correct: enTile.wordObj.meaning || '',
+                    is_correct: false,
                     mode: '极速配对'
                 });
             }
@@ -739,14 +753,15 @@ const VocabGamesModule = {
             this.meteorLives = Math.max(0, this.meteorLives - 1);
             if (window.sounds) sounds.playWrong();
             if (meteor.wordObj.id) API.quiz.submitAnswer(meteor.wordObj.id, false).catch(() => {});
-            if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
-                API.tracking.recordWrong({
+            if (window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
+                API.tracking.recordQuestion({
                     type: 'vocab_game',
                     word: meteor.wordObj.word,
                     meaning: meteor.wordObj.meaning || '',
                     prompt: `词雨防线 · 拦截「${meteor.wordObj.word}」`,
                     chosen: chosenMeaningText,
                     correct: meteor.wordObj.meaning || '',
+                    is_correct: false,
                     mode: '词雨防线'
                 });
             }
@@ -789,6 +804,18 @@ const VocabGamesModule = {
             if (window.sounds) sounds.playCorrect();
             this.speakWord(meteor.wordObj.word);
             if (meteor.wordObj.id) API.quiz.submitAnswer(meteor.wordObj.id, true).catch(() => {});
+            if (window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
+                API.tracking.recordQuestion({
+                    type: 'vocab_game',
+                    word: meteor.wordObj.word,
+                    meaning: meteor.wordObj.meaning || '',
+                    prompt: `词雨防线 · 拦截「${meteor.wordObj.word}」`,
+                    chosen: this.meteorMode === 'type' ? meteor.wordObj.word : (meteor.wordObj.meaning || ''),
+                    correct: `${meteor.wordObj.word} — ${meteor.wordObj.meaning || ''}`,
+                    is_correct: true,
+                    mode: this.meteorMode === 'type' ? '词雨防线 · 拼写' : '词雨防线 · 点选'
+                });
+            }
         }
         this.updateMeteorHud();
         if (this.meteorItems.length === 0 && this.meteorRunning) {
@@ -827,14 +854,15 @@ const VocabGamesModule = {
             this.meteorLives = Math.max(0, this.meteorLives - 1);
             if (window.sounds) sounds.playWrong();
             if (m.wordObj.id) API.quiz.submitAnswer(m.wordObj.id, false).catch(() => {});
-            if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
-                API.tracking.recordWrong({
+            if (window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
+                API.tracking.recordQuestion({
                     type: 'vocab_game',
                     word: m.wordObj.word,
                     meaning: m.wordObj.meaning || '',
                     prompt: `词雨防线 · 陨石坠落未拦截`,
                     chosen: '未及时答出',
                     correct: `${m.wordObj.word} — ${m.wordObj.meaning || ''}`,
+                    is_correct: false,
                     mode: '词雨防线'
                 });
             }

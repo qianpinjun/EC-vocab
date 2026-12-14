@@ -552,6 +552,7 @@ class AdminModel:
                     (SELECT ll.device_label FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.success = 1 ORDER BY ll.id DESC LIMIT 1) AS last_login_device,
                     (SELECT ll.created_at FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.success = 1 ORDER BY ll.id DESC LIMIT 1) AS last_login_at,
                     COALESCE((SELECT COUNT(*) FROM student_wrong_questions wq WHERE wq.user_id = u.id), 0) AS wrong_question_count,
+                    COALESCE((SELECT COUNT(*) FROM student_question_logs ql WHERE ql.user_id = u.id), 0) AS question_log_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.web_seconds >= 3600), 0) AS over_1h_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.game_seconds >= 1800), 0) AS over_30m_game_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND (sas.reason = 'idle_timeout_15m' OR sas.idle_seconds >= 900)), 0) AS idle_timeout_count,
@@ -608,6 +609,7 @@ class AdminModel:
                 'last_login_device': r['last_login_device'] or '',
                 'last_login_at': r['last_login_at'] or '',
                 'wrong_question_count': int(r['wrong_question_count'] or 0),
+                'question_log_count': int(r['question_log_count'] or 0),
                 'over_1h_count': int(r['over_1h_count'] or 0),
                 'over_30m_game_count': int(r['over_30m_game_count'] or 0),
                 'idle_timeout_count': int(r['idle_timeout_count'] or 0),
@@ -1150,6 +1152,7 @@ class ClassModel:
                     COALESCE(s.last_active_at, u.created_at) AS last_active_at,
                     COALESCE((SELECT COUNT(DISTINCT LOWER(w.word)) FROM words w WHERE w.user_id = u.id AND w.mastered = 1), 0) AS vocab_mastered,
                     COALESCE((SELECT COUNT(*) FROM student_wrong_questions wq WHERE wq.user_id = u.id), 0) AS wrong_question_count,
+                    COALESCE((SELECT COUNT(*) FROM student_question_logs ql WHERE ql.user_id = u.id), 0) AS question_log_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.web_seconds >= 3600), 0) AS over_1h_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.game_seconds >= 1800), 0) AS over_30m_game_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND (sas.reason = 'idle_timeout_15m' OR sas.idle_seconds >= 900)), 0) AS idle_timeout_count,
@@ -1193,6 +1196,7 @@ class ClassModel:
                 'total_score': score,
                 'last_active_at': r['last_active_at'] or '',
                 'wrong_question_count': int(r['wrong_question_count'] or 0),
+                'question_log_count': int(r['question_log_count'] or 0),
                 'over_1h_count': int(r['over_1h_count'] or 0),
                 'over_30m_game_count': int(r['over_30m_game_count'] or 0),
                 'idle_timeout_count': int(r['idle_timeout_count'] or 0),
@@ -1333,6 +1337,32 @@ class ClassModel:
 
 class TrackingModel:
     @staticmethod
+    def record_question_log(user_id, data):
+        q_type = str(data.get('type') or 'vocab')
+        if q_type not in ('vocab', 'vocab_game', 'grammar'):
+            q_type = 'vocab'
+        is_ok = 1 if bool(data.get('is_correct')) else 0
+        with db_cursor() as cur:
+            cur.execute("""
+                INSERT INTO student_question_logs
+                    (user_id, q_type, word, meaning, prompt, chosen, correct, is_correct, diagnosis, mode)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                int(user_id),
+                q_type,
+                str(data.get('word') or '')[:120],
+                str(data.get('meaning') or '')[:200],
+                str(data.get('prompt') or '')[:320],
+                str(data.get('chosen') or '')[:200],
+                str(data.get('correct') or '')[:200],
+                is_ok,
+                str(data.get('diagnosis') or '')[:260],
+                str(data.get('mode') or '')[:80],
+            ))
+        if not is_ok:
+            TrackingModel.record_wrong_question(user_id, data)
+
+    @staticmethod
     def record_wrong_question(user_id, data):
         q_type = str(data.get('type') or 'vocab')
         if q_type not in ('vocab', 'vocab_game', 'grammar'):
@@ -1432,6 +1462,17 @@ class TrackingModel:
             """, (uid,))
             wrongs = [dict(r) for r in cur.fetchall()]
             cur.execute("""
+                SELECT q_type AS type, word, meaning, prompt, chosen, correct, is_correct, diagnosis, mode, created_at
+                FROM student_question_logs
+                WHERE user_id = ?
+                ORDER BY id DESC LIMIT 500
+            """, (uid,))
+            q_logs = []
+            for r in cur.fetchall():
+                item = dict(r)
+                item['is_correct'] = bool(item.get('is_correct'))
+                q_logs.append(item)
+            cur.execute("""
                 SELECT session_id, started_at, logout_at, reason, web_seconds, active_seconds, idle_seconds, game_seconds, alerts_json, updated_at
                 FROM student_activity_sessions
                 WHERE user_id = ?
@@ -1465,6 +1506,7 @@ class TrackingModel:
             'role': u['role'],
             'summary': {
                 'wrong_question_count': len(wrongs),
+                'question_log_count': len(q_logs),
                 'total_web_seconds': total_web,
                 'total_game_seconds': total_game,
                 'last_logout_at': last_logout,
@@ -1474,6 +1516,7 @@ class TrackingModel:
                 'speed_anomaly_count': len(speed_alerts),
             },
             'wrong_questions': wrongs,
+            'question_logs': q_logs,
             'activity_sessions': sessions,
             'activity_alerts': speed_alerts,
         }

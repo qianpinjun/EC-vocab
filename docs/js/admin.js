@@ -969,9 +969,11 @@ const AdminModule = {
         const modal = document.getElementById('studentTrackingModal');
         if (!modal) return;
         modal.style.display = 'flex';
-        document.getElementById('trackingModalTitle').textContent = `学情与错题追踪 · ${studentName || studentId}`;
-        document.getElementById('trackingModalSub').textContent = '记录全部词汇 / 闪卡词游 / 语法错题，以及登出时间、15 分钟无操作与超长时长预警。';
-        document.getElementById('trackingWrongsList').innerHTML = '<div style="padding:1.25rem; text-align:center; color:var(--text-muted);">正在加载学生错题与在线记录...</div>';
+        document.getElementById('trackingModalTitle').textContent = `学情与做题日志 · ${studentName || studentId}`;
+        document.getElementById('trackingModalSub').textContent = '完整记录学生刷过的每一道词汇 / 闪卡词游 / 语法题（含正误与精确时间），以及登出、15 分钟静默与超长时长预警。';
+        const qLogsListEl = document.getElementById('trackingQLogsList');
+        if (qLogsListEl) qLogsListEl.innerHTML = '<div style="padding:1.25rem; text-align:center; color:var(--text-muted);">正在加载学生做题日志与在线记录...</div>';
+        document.getElementById('trackingWrongsList').innerHTML = '<div style="padding:1.25rem; text-align:center; color:var(--text-muted);">正在加载学生错题记录...</div>';
         document.getElementById('trackingSessionsList').innerHTML = '';
 
         // Wire modal close & tab switches once
@@ -980,12 +982,14 @@ const AdminModule = {
         modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
 
         const tabBtns = document.querySelectorAll('#trackingModalTabs .lb-sort-btn');
+        const qLogsPane = document.getElementById('trackingQLogsPane');
         const wrongsPane = document.getElementById('trackingWrongsPane');
         const sessPane = document.getElementById('trackingSessionsPane');
         tabBtns.forEach(b => {
             b.onclick = () => {
                 const t = b.getAttribute('data-trk-tab');
                 tabBtns.forEach(x => x.classList.toggle('active', x === b));
+                if (qLogsPane) qLogsPane.style.display = t === 'qlogs' ? 'block' : 'none';
                 if (wrongsPane) wrongsPane.style.display = t === 'wrongs' ? 'block' : 'none';
                 if (sessPane) sessPane.style.display = t === 'sessions' ? 'block' : 'none';
             };
@@ -998,9 +1002,10 @@ const AdminModule = {
                 : await API.admin.getStudentTracking(studentId);
             const sum = res.summary || {};
             const wrongs = Array.isArray(res.wrong_questions) ? res.wrong_questions : [];
+            const qLogs = Array.isArray(res.question_logs) ? res.question_logs : [];
             const sessions = Array.isArray(res.activity_sessions) ? res.activity_sessions : [];
 
-            document.getElementById('trkStatWrongs').textContent = wrongs.length;
+            document.getElementById('trkStatWrongs').textContent = `${qLogs.length} 题 / ${wrongs.length} 错`;
             document.getElementById('trkStatWebTime').textContent = this.fmtDuration(sum.total_web_seconds || 0);
             document.getElementById('trkStatGameTime').textContent = this.fmtDuration(sum.total_game_seconds || 0);
             document.getElementById('trkStatLastLogout').textContent = sum.last_logout_at ? this.fmtExactTime(sum.last_logout_at) : '—';
@@ -1018,6 +1023,76 @@ const AdminModule = {
                 alertWrap.style.display = pills.length ? 'flex' : 'none';
             }
 
+            const typeLabels = { vocab: '词汇测验', vocab_game: '闪卡/词游', grammar: '语法 Packet 4' };
+
+            // Render Tab 0: Full chronological question logs (both correct & wrong)
+            let qTypeFilter = 'all';
+            let qResFilter = 'all';
+            const renderQLogs = () => {
+                if (!qLogsListEl) return;
+                let rows = qLogs.slice();
+                if (qTypeFilter !== 'all') rows = rows.filter(r => r.type === qTypeFilter);
+                if (qResFilter === 'correct') rows = rows.filter(r => r.is_correct === true);
+                else if (qResFilter === 'wrong') rows = rows.filter(r => !r.is_correct);
+
+                const countEl = document.getElementById('trackingQLogCount');
+                if (countEl) {
+                    const okN = rows.filter(r => r.is_correct === true).length;
+                    const errN = rows.length - okN;
+                    countEl.textContent = `共 ${rows.length} 条 · 对 ${okN} / 错 ${errN}`;
+                }
+
+                if (!rows.length) {
+                    qLogsListEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无该条件下的做题日志（学生完成任意词汇题、闪卡/词游或语法题后将按秒自动记录）。</div>';
+                    return;
+                }
+                qLogsListEl.innerHTML = rows.map(q => {
+                    const ok = q.is_correct === true;
+                    const resBadge = ok
+                        ? '<span class="admin-status-pill status-active" style="font-size:0.7rem; padding:0.1rem 0.45rem;">✓ 正确</span>'
+                        : '<span class="admin-status-pill status-disabled" style="font-size:0.7rem; padding:0.1rem 0.45rem;">✕ 错误</span>';
+                    return `
+                        <div class="tracking-item-card" style="${ok ? '' : 'border-color:#fecaca; background:#fffafa;'}">
+                            <div class="tracking-item-head">
+                                <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap;">
+                                    ${resBadge}
+                                    <span class="domain-tag">${this.esc(typeLabels[q.type] || q.mode || '题目')}</span>
+                                    <strong>${this.esc(q.word || '')}</strong>
+                                    ${q.mode ? `<span style="font-size:0.75rem; color:var(--text-muted);">· ${this.esc(q.mode)}</span>` : ''}
+                                </div>
+                                <span style="font-size:0.75rem; color:var(--text-muted);">${this.esc(this.fmtExactTime(q.created_at))}</span>
+                            </div>
+                            ${q.prompt ? `<div style="color:var(--text-secondary); margin:0.2rem 0;">${this.esc(q.prompt)}</div>` : ''}
+                            <div class="tracking-item-diff">
+                                <span class="${ok ? 'tracking-correct' : 'tracking-chosen'}">学生作答：${this.esc(q.chosen || '—')}</span>
+                                ${ok ? '' : `<span class="tracking-correct">正确答案：${this.esc(q.correct || q.meaning || '—')}</span>`}
+                            </div>
+                            ${(!ok && q.diagnosis) ? `<div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.25rem;">诊断：${this.esc(q.diagnosis)}</div>` : ''}
+                        </div>
+                    `;
+                }).join('');
+            };
+
+            const qTypeBtns = document.querySelectorAll('#trackingQLogFilter .st-quick-btn[data-qtype]');
+            const qResBtns = document.querySelectorAll('#trackingQLogFilter .st-quick-btn[data-qres]');
+            qTypeBtns.forEach(btn => {
+                btn.onclick = () => {
+                    qTypeFilter = btn.getAttribute('data-qtype') || 'all';
+                    qTypeBtns.forEach(x => x.classList.toggle('active', x === btn));
+                    renderQLogs();
+                };
+            });
+            qResBtns.forEach(btn => {
+                btn.onclick = () => {
+                    qResFilter = btn.getAttribute('data-qres') || 'all';
+                    qResBtns.forEach(x => x.classList.toggle('active', x === btn));
+                    renderQLogs();
+                };
+            });
+            qTypeBtns.forEach((b, i) => b.classList.toggle('active', i === 0));
+            qResBtns.forEach((b, i) => b.classList.toggle('active', i === 0));
+            renderQLogs();
+
             const renderWrongs = (filterType = 'all') => {
                 const listEl = document.getElementById('trackingWrongsList');
                 const rows = filterType === 'all' ? wrongs : wrongs.filter(w => w.type === filterType);
@@ -1025,7 +1100,6 @@ const AdminModule = {
                     listEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无该类别的错题记录。</div>';
                     return;
                 }
-                const typeLabels = { vocab: '词汇测验', vocab_game: '闪卡/词游', grammar: '语法 Packet 4' };
                 listEl.innerHTML = rows.map(w => `
                     <div class="tracking-item-card">
                         <div class="tracking-item-head">
@@ -1106,7 +1180,9 @@ const AdminModule = {
                 }).join('');
             }
         } catch (err) {
-            document.getElementById('trackingWrongsList').innerHTML = `<div style="padding:1.25rem; text-align:center; color:var(--state-error);">加载失败：${this.esc(err.message)}</div>`;
+            const errHtml = `<div style="padding:1.25rem; text-align:center; color:var(--state-error);">加载失败：${this.esc(err.message)}</div>`;
+            if (qLogsListEl) qLogsListEl.innerHTML = errHtml;
+            document.getElementById('trackingWrongsList').innerHTML = errHtml;
         }
     }
 };
