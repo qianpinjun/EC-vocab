@@ -1518,6 +1518,21 @@ const GrammarModule = {
                 diagnosis,
                 diffHtml
             });
+            if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
+                const origPrompt = q.type === 'multi'
+                    ? (q.sentence || q.prompt || '')
+                    : ((q.sentences || []).join(' + ') || q.prompt || '');
+                API.tracking.recordWrong({
+                    type: 'grammar',
+                    word: q.sourceTag || q.id || 'Packet 4',
+                    meaning: this.activeTopic ? this.activeTopic.title : 'Packet 4 Grammar',
+                    prompt: origPrompt,
+                    chosen: userAnswerText,
+                    correct: correctDisp,
+                    diagnosis: diagnosis || '',
+                    mode: this.currentModeLabel || '语法 Packet 4'
+                });
+            }
             document.getElementById('gQMistakeCount').textContent = this.mistakes.length;
             banner.className = 'feedback-card wrong';
             banner.style.display = 'flex';

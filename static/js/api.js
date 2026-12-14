@@ -307,6 +307,9 @@ const API = {
         },
         async deleteAnnouncement(annId) {
             return await fetchJson(`/teacher/announcements/${encodeURIComponent(annId)}`, { method: 'DELETE' });
+        },
+        async getStudentTracking(username) {
+            return await fetchJson(`/teacher/student_tracking?username=${encodeURIComponent(username)}`);
         }
     },
     admin: {
@@ -403,6 +406,41 @@ const API = {
                 method: 'POST',
                 body: JSON.stringify({ username, password, class_id: classId || null })
             });
+        },
+        async getStudentTracking(username) {
+            return await fetchJson(`/admin/student_tracking?username=${encodeURIComponent(username)}`);
+        }
+    },
+    tracking: {
+        async recordWrong(entry) {
+            try {
+                return await fetchJson('/student/wrong_question', {
+                    method: 'POST',
+                    body: JSON.stringify(entry || {})
+                });
+            } catch (e) {
+                return { success: false };
+            }
+        },
+        async recordSession(payload) {
+            try {
+                return await fetchJson('/student/activity', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+            } catch (e) {
+                return { success: false };
+            }
+        },
+        recordSessionKeepalive(payload) {
+            try {
+                fetch(`${API_BASE}/student/activity`, {
+                    method: 'POST',
+                    keepalive: true,
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() },
+                    body: JSON.stringify(payload || {})
+                }).catch(() => {});
+            } catch (e) {}
         }
     }
 };

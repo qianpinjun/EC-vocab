@@ -159,6 +159,8 @@ const AdminModule = {
         if (ev === 'failed') return '<span class="admin-event-tag ev-failed">密码错误</span>';
         if (ev === 'disabled') return '<span class="admin-event-tag ev-disabled">停用拦截</span>';
         if (ev === 'hack_attempt') return '<span class="admin-event-tag ev-disabled">入侵拦截</span>';
+        if (ev === 'logout') return '<span class="admin-event-tag ev-login">主动登出</span>';
+        if (ev === 'idle_timeout') return '<span class="admin-event-tag ev-failed">15m无操作登出</span>';
         return '<span class="admin-event-tag ev-login">登录</span>';
     },
 
@@ -360,6 +362,7 @@ const AdminModule = {
                 `
                 : `
                     <div class="admin-row-actions">
+                        ${isTeacher ? '' : `<button type="button" class="btn-mini is-ok" data-act="tracking" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}" title="查看全部错题、在线时长与超时预警">学情${a.wrong_question_count ? `(${a.wrong_question_count})` : ''}</button>`}
                         <button type="button" class="btn-mini" data-act="logs" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}" title="查看登录时间、设备与 IP">日志</button>
                         ${isTeacher ? '' : `<button type="button" class="btn-mini" data-act="banks" data-id="${this.esc(a.id)}">词库</button>`}
                         <button type="button" class="btn-mini" data-act="pwd" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}">改密</button>
@@ -369,6 +372,14 @@ const AdminModule = {
                     </div>
                 `;
 
+            const trkBadges = [];
+            if (!a.is_admin && !isTeacher) {
+                if (a.over_1h_count > 0) trkBadges.push(`<span class="track-alert-pill is-web" title="单次在线超过 1 小时">⏰ 超时>1h</span>`);
+                if (a.over_30m_game_count > 0) trkBadges.push(`<span class="track-alert-pill is-game" title="游玩词汇游戏超过 30 分钟">🎮 词游>30m</span>`);
+                if (a.idle_timeout_count > 0) trkBadges.push(`<span class="track-alert-pill is-idle" title="15 分钟无操作自动登出">💤 15m静默×${a.idle_timeout_count}</span>`);
+            }
+            const trkBadgesHtml = trkBadges.length ? `<div style="display:flex; gap:0.3rem; flex-wrap:wrap; margin-top:0.25rem;">${trkBadges.join('')}</div>` : '';
+
             return `
                 <tr class="${a.is_disabled ? 'admin-row-disabled' : ''}">
                     <td>
@@ -377,6 +388,7 @@ const AdminModule = {
                             ${classTagHtml}
                         </div>
                         <div style="font-size:0.76rem; color:var(--text-muted);">${this.esc(a.email || '')}</div>
+                        ${trkBadgesHtml}
                     </td>
                     <td>${statusHtml}</td>
                     <td class="lb-num">${a.vocab_reviewed}</td>
@@ -400,7 +412,9 @@ const AdminModule = {
                 const uname = btn.getAttribute('data-name') || uid;
 
                 try {
-                    if (act === 'logs') {
+                    if (act === 'tracking') {
+                        this.openStudentTrackingModal(uid, uname, 'admin');
+                    } else if (act === 'logs') {
                         this.openLogsForUser(uname);
                     } else if (act === 'banks') {
                         this.currentScope = `user:${uid}`;
@@ -935,7 +949,147 @@ const AdminModule = {
         } catch (err) {
             showToast(err.message, 'error');
         }
+    },
+
+    fmtDuration(sec) {
+        const s = Math.max(0, Math.round(Number(sec || 0)));
+        if (s < 60) return `${s} 秒`;
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const rem = s % 60;
+        if (h > 0) return `${h} 小时 ${m} 分`;
+        return rem > 0 ? `${m} 分 ${rem} 秒` : `${m} 分钟`;
+    },
+
+    async openStudentTrackingModal(studentId, studentName, roleMode = 'admin') {
+        const modal = document.getElementById('studentTrackingModal');
+        if (!modal) return;
+        modal.style.display = 'flex';
+        document.getElementById('trackingModalTitle').textContent = `学情与错题追踪 · ${studentName || studentId}`;
+        document.getElementById('trackingModalSub').textContent = '记录全部词汇 / 闪卡词游 / 语法错题，以及登出时间、15 分钟无操作与超长时长预警。';
+        document.getElementById('trackingWrongsList').innerHTML = '<div style="padding:1.25rem; text-align:center; color:var(--text-muted);">正在加载学生错题与在线记录...</div>';
+        document.getElementById('trackingSessionsList').innerHTML = '';
+
+        // Wire modal close & tab switches once
+        const closeBtn = document.getElementById('btnCloseTrackingModal');
+        if (closeBtn) closeBtn.onclick = () => { modal.style.display = 'none'; };
+        modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+
+        const tabBtns = document.querySelectorAll('#trackingModalTabs .lb-sort-btn');
+        const wrongsPane = document.getElementById('trackingWrongsPane');
+        const sessPane = document.getElementById('trackingSessionsPane');
+        tabBtns.forEach(b => {
+            b.onclick = () => {
+                const t = b.getAttribute('data-trk-tab');
+                tabBtns.forEach(x => x.classList.toggle('active', x === b));
+                if (wrongsPane) wrongsPane.style.display = t === 'wrongs' ? 'block' : 'none';
+                if (sessPane) sessPane.style.display = t === 'sessions' ? 'block' : 'none';
+            };
+        });
+        tabBtns[0]?.click();
+
+        try {
+            const res = roleMode === 'teacher'
+                ? await API.teacher.getStudentTracking(studentId)
+                : await API.admin.getStudentTracking(studentId);
+            const sum = res.summary || {};
+            const wrongs = Array.isArray(res.wrong_questions) ? res.wrong_questions : [];
+            const sessions = Array.isArray(res.activity_sessions) ? res.activity_sessions : [];
+
+            document.getElementById('trkStatWrongs').textContent = wrongs.length;
+            document.getElementById('trkStatWebTime').textContent = this.fmtDuration(sum.total_web_seconds || 0);
+            document.getElementById('trkStatGameTime').textContent = this.fmtDuration(sum.total_game_seconds || 0);
+            document.getElementById('trkStatLastLogout').textContent = sum.last_logout_at ? this.fmtExactTime(sum.last_logout_at) : '—';
+
+            const alertWrap = document.getElementById('trackingAlertSummary');
+            if (alertWrap) {
+                const pills = [];
+                if (sum.over_1h_count > 0) pills.push(`<span class="track-alert-pill is-web">⏰ 在线超 1 小时预警：${sum.over_1h_count} 次</span>`);
+                if (sum.over_30m_game_count > 0) pills.push(`<span class="track-alert-pill is-game">🎮 词游超 30 分钟预警：${sum.over_30m_game_count} 次</span>`);
+                if (sum.idle_timeout_count > 0) pills.push(`<span class="track-alert-pill is-idle">💤 15 分钟无操作登出（已计入时长）：${sum.idle_timeout_count} 次</span>`);
+                alertWrap.innerHTML = pills.join('');
+                alertWrap.style.display = pills.length ? 'flex' : 'none';
+            }
+
+            const renderWrongs = (filterType = 'all') => {
+                const listEl = document.getElementById('trackingWrongsList');
+                const rows = filterType === 'all' ? wrongs : wrongs.filter(w => w.type === filterType);
+                if (!rows.length) {
+                    listEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无该类别的错题记录。</div>';
+                    return;
+                }
+                const typeLabels = { vocab: '词汇测验', vocab_game: '闪卡/词游', grammar: '语法 Packet 4' };
+                listEl.innerHTML = rows.map(w => `
+                    <div class="tracking-item-card">
+                        <div class="tracking-item-head">
+                            <div>
+                                <span class="domain-tag">${this.esc(typeLabels[w.type] || w.mode || '错题')}</span>
+                                <strong style="margin-left:0.35rem;">${this.esc(w.word || '')}</strong>
+                                ${w.mode ? `<span style="font-size:0.76rem; color:var(--text-muted); margin-left:0.35rem;">· ${this.esc(w.mode)}</span>` : ''}
+                            </div>
+                            <span style="font-size:0.75rem; color:var(--text-muted);">${this.esc(this.fmtExactTime(w.created_at))}</span>
+                        </div>
+                        ${w.prompt ? `<div style="color:var(--text-secondary); margin:0.2rem 0;">${this.esc(w.prompt)}</div>` : ''}
+                        <div class="tracking-item-diff">
+                            <span class="tracking-chosen">学生作答：${this.esc(w.chosen || '—')}</span>
+                            <span class="tracking-correct">正确答案：${this.esc(w.correct || w.meaning || '—')}</span>
+                        </div>
+                        ${w.diagnosis ? `<div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.25rem;">诊断：${this.esc(w.diagnosis)}</div>` : ''}
+                    </div>
+                `).join('');
+            };
+
+            const filterBtns = document.querySelectorAll('#trackingWrongFilter .st-quick-btn');
+            filterBtns.forEach(btn => {
+                btn.onclick = () => {
+                    filterBtns.forEach(x => x.classList.toggle('active', x === btn));
+                    renderWrongs(btn.getAttribute('data-wfilter') || 'all');
+                };
+            });
+            filterBtns.forEach((b, i) => b.classList.toggle('active', i === 0));
+            renderWrongs('all');
+
+            // Render sessions & overtime/idle alerts
+            const sListEl = document.getElementById('trackingSessionsList');
+            if (!sessions.length) {
+                sListEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无在线会话与登出时长记录。</div>';
+            } else {
+                const reasonLabel = (r) => {
+                    if (r === 'manual_logout') return '主动退出登录';
+                    if (r === 'idle_timeout_15m') return '15 分钟无操作自动登出（已计入 15m）';
+                    if (r === 'tab_close') return '关闭标签页离开';
+                    if (r === 'over_1h_alert') return '触发在线超 1 小时预警';
+                    if (r === 'over_30m_game_alert') return '触发词游超 30 分钟预警';
+                    return '在线学习中 / 定时快照';
+                };
+                sListEl.innerHTML = sessions.map(s => {
+                    const flags = Array.isArray(s.alerts) ? s.alerts : [];
+                    const pills = [];
+                    if (flags.includes('over_1h_web') || Number(s.web_seconds || 0) >= 3600) pills.push('<span class="track-alert-pill is-web">⏰ 在线 >1h</span>');
+                    if (flags.includes('over_30m_games') || Number(s.game_seconds || 0) >= 1800) pills.push('<span class="track-alert-pill is-game">🎮 词游 >30m</span>');
+                    if (flags.includes('idle_timeout_15m') || s.reason === 'idle_timeout_15m' || Number(s.idle_seconds || 0) >= 900) pills.push('<span class="track-alert-pill is-idle">💤 含 15m 无操作</span>');
+                    return `
+                        <div class="tracking-item-card">
+                            <div class="tracking-item-head">
+                                <strong>${this.esc(reasonLabel(s.reason))}</strong>
+                                <span style="font-size:0.75rem; color:var(--text-muted);">开始：${this.esc(this.fmtExactTime(s.started_at))} ${s.logout_at ? `→ 登出：${this.esc(this.fmtExactTime(s.logout_at))}` : ''}</span>
+                            </div>
+                            <div class="tracking-item-diff">
+                                <span>总在线：<b>${this.fmtDuration(s.web_seconds)}</b></span>
+                                <span>有效操作：<b>${this.fmtDuration(s.active_seconds)}</b></span>
+                                <span>无操作计入：<b>${this.fmtDuration(s.idle_seconds)}</b></span>
+                                <span>词游时长：<b>${this.fmtDuration(s.game_seconds)}</b></span>
+                            </div>
+                            ${pills.length ? `<div style="display:flex; gap:0.35rem; flex-wrap:wrap; margin-top:0.35rem;">${pills.join('')}</div>` : ''}
+                        </div>
+                    `;
+                }).join('');
+            }
+        } catch (err) {
+            document.getElementById('trackingWrongsList').innerHTML = `<div style="padding:1.25rem; text-align:center; color:var(--state-error);">加载失败：${this.esc(err.message)}</div>`;
+        }
     }
 };
 
+window.openStudentTrackingModal = (sid, sname, roleMode) => AdminModule.openStudentTrackingModal(sid, sname, roleMode);
 window.AdminModule = AdminModule;

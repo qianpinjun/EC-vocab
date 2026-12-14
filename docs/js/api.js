@@ -1686,6 +1686,10 @@ const API = {
         async deleteAnnouncement(annId) {
             if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
             return await edgeFetch(`/teacher/announcements/${encodeURIComponent(annId)}`, { method: 'DELETE' });
+        },
+        async getStudentTracking(username) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch(`/teacher/student_tracking?username=${encodeURIComponent(username)}`, { method: 'GET' });
         }
     },
     admin: {
@@ -2230,6 +2234,61 @@ const API = {
                 method: 'POST',
                 body: JSON.stringify({ username, password, class_id: classId || null })
             });
+        },
+        async getStudentTracking(username) {
+            requireAdminSession();
+            return await edgeFetch(`/admin/student_tracking?username=${encodeURIComponent(username)}`, { method: 'GET' });
+        }
+    },
+    tracking: {
+        async recordWrong(entry) {
+            try {
+                const store = loadUserStore();
+                if (!Array.isArray(store.wrong_questions)) store.wrong_questions = [];
+                store.wrong_questions.unshift({
+                    type: entry?.type || 'vocab',
+                    word: String(entry?.word || '').slice(0, 120),
+                    meaning: String(entry?.meaning || '').slice(0, 240),
+                    prompt: String(entry?.prompt || '').slice(0, 360),
+                    chosen: String(entry?.chosen || '').slice(0, 240),
+                    correct: String(entry?.correct || '').slice(0, 240),
+                    diagnosis: String(entry?.diagnosis || '').slice(0, 300),
+                    mode: String(entry?.mode || '').slice(0, 80),
+                    created_at: new Date().toISOString()
+                });
+                if (store.wrong_questions.length > 250) {
+                    store.wrong_questions = store.wrong_questions.slice(0, 250);
+                }
+                await saveUserStore(store);
+                return { success: true };
+            } catch (e) {
+                return { success: false };
+            }
+        },
+        async recordSession(payload) {
+            if (getEdgeUrl() && getEdgeToken()) {
+                return await edgeFetch('/student/activity', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+            }
+            return { success: true };
+        },
+        recordSessionKeepalive(payload) {
+            const base = getEdgeUrl();
+            const tok = getEdgeToken();
+            if (!base || !tok) return;
+            try {
+                fetch(`${base}/student/activity`, {
+                    method: 'POST',
+                    keepalive: true,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${tok}`
+                    },
+                    body: JSON.stringify(payload || {})
+                }).catch(() => {});
+            } catch (e) {}
         }
     }
 };

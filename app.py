@@ -12,7 +12,7 @@ except ImportError:
     CORS = None
 from config import SECRET_KEY, PORT, HOST, DEBUG, DATA_DIR, ADMIN_USERNAME, ADMIN_PASSWORD_FROM_ENV
 from database import init_db
-from models import UserModel, VocabListModel, WordModel, StatsModel, AdminModel, ClassModel
+from models import UserModel, VocabListModel, WordModel, StatsModel, AdminModel, ClassModel, TrackingModel
 from question_engine import generate_quiz_round, DEFAULT_DISTRACTORS
 from story_engine import generate_absurd_story
 from security import (
@@ -1103,6 +1103,60 @@ def api_teacher_delete_announcement(ann_id):
         return jsonify({'success': False, 'error': str(e)}), 403
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/student/wrong_question', methods=['POST'])
+@login_required
+def api_student_record_wrong():
+    data = request.get_json(silent=True) or {}
+    TrackingModel.record_wrong_question(session['user_id'], data)
+    return jsonify({'success': True})
+
+
+@app.route('/api/student/activity', methods=['POST'])
+@login_required
+def api_student_record_activity():
+    data = request.get_json(silent=True) or {}
+    TrackingModel.record_activity_session(session['user_id'], data)
+    reason = str(data.get('reason') or '')
+    if reason in ('manual_logout', 'idle_timeout_15m'):
+        ip = get_client_ip(request)
+        ua = request.headers.get('User-Agent', '')
+        AdminModel.record_login_log(
+            user_id=session['user_id'],
+            username=session.get('username', ''),
+            event_type='idle_timeout' if reason == 'idle_timeout_15m' else 'logout',
+            ip_address=ip,
+            device_label=parse_device_label(ua),
+            user_agent=ua,
+            success=True,
+        )
+    return jsonify({'success': True})
+
+
+@app.route('/api/admin/student_tracking', methods=['GET'])
+@admin_required
+def api_admin_student_tracking():
+    target = request.args.get('username', '').strip()
+    if not target:
+        return jsonify({'success': False, 'error': '缺少目标学生参数'}), 400
+    res = TrackingModel.get_student_tracking(target)
+    if not res:
+        return jsonify({'success': False, 'error': '目标账号不存在'}), 404
+    return jsonify({'success': True, **res})
+
+
+@app.route('/api/teacher/student_tracking', methods=['GET'])
+@teacher_required
+def api_teacher_student_tracking():
+    target = request.args.get('username', '').strip()
+    if not target:
+        return jsonify({'success': False, 'error': '缺少目标学生参数'}), 400
+    res = TrackingModel.get_student_tracking(target)
+    owned_ids = [c['id'] for c in ClassModel.get_teacher_classes(session['user_id'])]
+    if not res or res.get('role') == 'teacher' or res.get('class_id') not in owned_ids:
+        return _neon_json_response({'success': False, 'error': '无权查看非本班学生学情'}, 403, reason='Cross-Class Tracking Denied', inspect_text=request.path)
+    return jsonify({'success': True, **res})
 
 
 if __name__ == '__main__':

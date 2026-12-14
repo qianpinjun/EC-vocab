@@ -407,10 +407,24 @@ function validateAndSanitizeSyncStore(
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Superhuman Speed Burst)' };
   }
 
+  const rawWrongs = Array.isArray(incoming.wrong_questions) ? incoming.wrong_questions : (Array.isArray(prev.wrong_questions) ? prev.wrong_questions : []);
+  const cleanWrongs = rawWrongs.slice(0, 250).map((item: any) => ({
+    type: ['vocab', 'vocab_game', 'grammar'].includes(String(item?.type || '')) ? String(item.type) : 'vocab',
+    word: String(item?.word || '').slice(0, 120),
+    meaning: String(item?.meaning || '').slice(0, 240),
+    prompt: String(item?.prompt || '').slice(0, 360),
+    chosen: String(item?.chosen || '').slice(0, 240),
+    correct: String(item?.correct || '').slice(0, 240),
+    diagnosis: String(item?.diagnosis || '').slice(0, 300),
+    mode: String(item?.mode || '').slice(0, 80),
+    created_at: String(item?.created_at || new Date().toISOString()).slice(0, 40),
+  }));
+
   const sanitized: Record<string, unknown> = {
     ...incoming,
     lists,
     words,
+    wrong_questions: cleanWrongs,
     stats: {
       ...inStats,
       vocab_reviewed: vr,
@@ -420,13 +434,18 @@ function validateAndSanitizeSyncStore(
       grammar_unique_ids: validUniq,
       last_active_at: new Date().toISOString(),
     },
-    // Strictly preserve server-controlled role, class_id & disabled flags (prevent privilege escalation / class hopping!)
+    // Strictly preserve server-controlled role, class_id, disabled & activity tracking records!
     role: prev.role === 'teacher' ? 'teacher' : 'student',
     class_id: (prev.class_id !== undefined && prev.class_id !== null && prev.class_id !== '') ? Number(prev.class_id) : null,
     disabled: false,
   };
   if (prev.last_login) sanitized.last_login = prev.last_login;
   if (Array.isArray(prev.login_history)) sanitized.login_history = prev.login_history;
+  if (Array.isArray(prev.activity_sessions)) sanitized.activity_sessions = prev.activity_sessions;
+  if (Array.isArray(prev.activity_alerts)) sanitized.activity_alerts = prev.activity_alerts;
+  if (prev.last_logout_at) sanitized.last_logout_at = prev.last_logout_at;
+  if (typeof prev.total_web_seconds === 'number') sanitized.total_web_seconds = prev.total_web_seconds;
+  if (typeof prev.total_game_seconds === 'number') sanitized.total_game_seconds = prev.total_game_seconds;
   return { ok: true, sanitized };
 }
 
@@ -625,6 +644,31 @@ async function getAuthSession(req: Request, includeFullData = false) {
   };
 }
 
+function extractTrackingSummary(d: Record<string, any>) {
+  const wrongs = Array.isArray(d.wrong_questions) ? d.wrong_questions : [];
+  const sessions = Array.isArray(d.activity_sessions) ? d.activity_sessions : [];
+  const alerts = Array.isArray(d.activity_alerts) ? d.activity_alerts : [];
+  const totalWeb = typeof d.total_web_seconds === 'number'
+    ? d.total_web_seconds
+    : sessions.reduce((a: number, s: any) => a + Math.max(0, Number(s?.web_seconds || 0)), 0);
+  const totalGame = typeof d.total_game_seconds === 'number'
+    ? d.total_game_seconds
+    : sessions.reduce((a: number, s: any) => a + Math.max(0, Number(s?.game_seconds || 0)), 0);
+  const over1h = sessions.filter((s: any) => Number(s?.web_seconds || 0) >= 3600 || (Array.isArray(s?.alerts) && s.alerts.includes('over_1h_web'))).length;
+  const over30m = sessions.filter((s: any) => Number(s?.game_seconds || 0) >= 1800 || (Array.isArray(s?.alerts) && s.alerts.includes('over_30m_games'))).length;
+  const idle15 = sessions.filter((s: any) => String(s?.reason || '') === 'idle_timeout_15m' || Number(s?.idle_seconds || 0) >= 900).length;
+  return {
+    wrong_question_count: wrongs.length,
+    total_web_seconds: Math.round(totalWeb),
+    total_game_seconds: Math.round(totalGame),
+    last_logout_at: String(d.last_logout_at || ''),
+    over_1h_count: over1h,
+    over_30m_game_count: over30m,
+    idle_timeout_count: idle15,
+    alert_count: alerts.length,
+  };
+}
+
 async function buildAdminOverviewPayload() {
   const [{ data: rows }, classMap] = await Promise.all([
     supabase.from('ec_users').select('username, display_name, email, data, updated_at').limit(MAX_ACCOUNT_QUERY_LIMIT),
@@ -661,6 +705,7 @@ async function buildAdminOverviewPayload() {
       totalGrammar += gc;
     }
     const lastLogin = (d.last_login && typeof d.last_login === 'object') ? d.last_login : {};
+    const trk = extractTrackingSummary(d);
     return {
       id: k,
       username: u.display_name || u.username || k,
@@ -684,6 +729,7 @@ async function buildAdminOverviewPayload() {
       total_score: score,
       list_count: lists.length,
       word_count: words.length,
+      ...trk,
     };
   });
   accounts.sort((a, b) => Number(b.is_admin) - Number(a.is_admin) || Number(b.is_teacher) - Number(a.is_teacher) || b.total_score - a.total_score);
@@ -778,6 +824,7 @@ async function buildTeacherOverviewPayload(teacherSub: string, requestedClassId:
     const score = vr * 2 + vc + gc * 3 + gok * 2 + mastered * 4;
     totV += vr;
     totG += gc;
+    const trk = extractTrackingSummary(d);
     students.push({
       id: k,
       username: String(u.display_name || u.username || k),
@@ -791,6 +838,7 @@ async function buildTeacherOverviewPayload(teacherSub: string, requestedClassId:
       accuracy_pct: acc,
       total_score: score,
       last_active_at: st.last_active_at || u.updated_at || '',
+      ...trk,
     });
   }
   students.sort((a, b) => (b.total_score - a.total_score) || a.username.localeCompare(b.username));
@@ -1308,6 +1356,77 @@ Deno.serve(async (req: Request) => {
       return jsonResp(req, await buildStudentAnnouncementsPayload(sess.class_id));
     }
 
+    // ---- POST /student/activity (Record student session time, logout, 15m inactivity, >1h web & >30m game alerts) ----
+    if (req.method === 'POST' && path === '/student/activity') {
+      const sess = await getAuthSession(req);
+      if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
+      if (sess.is_admin || sess.is_teacher) return jsonResp(req, { success: true });
+
+      const body = await req.json().catch(() => ({}));
+      const sessionId = String(body.session_id || '').trim().slice(0, 64) || `sess_${Date.now()}`;
+      const startedAt = String(body.started_at || new Date().toISOString()).slice(0, 40);
+      const logoutAt = String(body.logout_at || '').slice(0, 40);
+      const reason = String(body.reason || 'active_checkpoint').slice(0, 40);
+      const webSec = Math.max(0, Math.min(86400, Math.round(Number(body.web_seconds || 0))));
+      const activeSec = Math.max(0, Math.min(86400, Math.round(Number(body.active_seconds || 0))));
+      const idleSec = Math.max(0, Math.min(86400, Math.round(Number(body.idle_seconds || 0))));
+      const gameSec = Math.max(0, Math.min(86400, Math.round(Number(body.game_seconds || 0))));
+      const rawAlerts = Array.isArray(body.alerts) ? body.alerts : [];
+      const alerts = Array.from(new Set(
+        rawAlerts.map((a: unknown) => String(a || '')).filter((a: string) => ['over_1h_web', 'over_30m_games', 'idle_timeout_15m'].includes(a)),
+      ));
+      if (webSec >= 3600 && !alerts.includes('over_1h_web')) alerts.push('over_1h_web');
+      if (gameSec >= 1800 && !alerts.includes('over_30m_games')) alerts.push('over_30m_games');
+      if ((reason === 'idle_timeout_15m' || idleSec >= 900) && !alerts.includes('idle_timeout_15m')) alerts.push('idle_timeout_15m');
+
+      const { data: row } = await supabase.from('ec_users').select('username, display_name, data').eq('username', sess.sub).maybeSingle();
+      if (!row) return jsonResp(req, { success: false, error: '账号不存在' }, 404);
+      const d: Record<string, any> = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
+      const sessions: Array<Record<string, any>> = Array.isArray(d.activity_sessions) ? d.activity_sessions.slice() : [];
+      const existingIdx = sessions.findIndex((s) => String(s?.session_id || '') === sessionId);
+      const nowIso = new Date().toISOString();
+      const entry = {
+        session_id: sessionId,
+        started_at: startedAt,
+        updated_at: nowIso,
+        logout_at: logoutAt || (existingIdx >= 0 ? String(sessions[existingIdx]?.logout_at || '') : ''),
+        reason,
+        web_seconds: Math.max(webSec, existingIdx >= 0 ? Number(sessions[existingIdx]?.web_seconds || 0) : 0),
+        active_seconds: Math.max(activeSec, existingIdx >= 0 ? Number(sessions[existingIdx]?.active_seconds || 0) : 0),
+        idle_seconds: Math.max(idleSec, existingIdx >= 0 ? Number(sessions[existingIdx]?.idle_seconds || 0) : 0),
+        game_seconds: Math.max(gameSec, existingIdx >= 0 ? Number(sessions[existingIdx]?.game_seconds || 0) : 0),
+        alerts: Array.from(new Set([...(existingIdx >= 0 && Array.isArray(sessions[existingIdx]?.alerts) ? sessions[existingIdx].alerts : []), ...alerts])),
+      };
+      if (existingIdx >= 0) sessions[existingIdx] = entry;
+      else sessions.unshift(entry);
+      d.activity_sessions = sessions.slice(0, 40);
+
+      const alertLog: Array<Record<string, any>> = Array.isArray(d.activity_alerts) ? d.activity_alerts.slice() : [];
+      for (const code of entry.alerts) {
+        const dup = alertLog.some((a) => a.session_id === sessionId && a.code === code);
+        if (!dup) {
+          alertLog.unshift({
+            session_id: sessionId,
+            code,
+            web_seconds: entry.web_seconds,
+            game_seconds: entry.game_seconds,
+            idle_seconds: entry.idle_seconds,
+            created_at: nowIso,
+          });
+        }
+      }
+      d.activity_alerts = alertLog.slice(0, 50);
+      d.total_web_seconds = d.activity_sessions.reduce((acc: number, s: any) => acc + Number(s?.web_seconds || 0), 0);
+      d.total_game_seconds = d.activity_sessions.reduce((acc: number, s: any) => acc + Number(s?.game_seconds || 0), 0);
+      if (logoutAt) d.last_logout_at = logoutAt;
+
+      await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', sess.sub);
+      if (reason === 'manual_logout' || reason === 'idle_timeout_15m') {
+        runInBackground(recordLoginLog(sess.display_name || sess.sub, reason === 'idle_timeout_15m' ? 'idle_timeout' : 'logout', req, true));
+      }
+      return jsonResp(req, { success: true });
+    }
+
     // ---- ADMIN ROUTES (Strictly server-verified admin JWT) ----
     if (path.startsWith('/admin/')) {
       const sess = await getAuthSession(req);
@@ -1319,6 +1438,23 @@ Deno.serve(async (req: Request) => {
 
       if (req.method === 'GET' && path === '/admin/overview') {
         return jsonResp(req, await buildAdminOverviewPayload());
+      }
+
+      // ---- GET /admin/student_tracking (Inspect all wrong questions + session/logout/overtime/idle logs) ----
+      if (req.method === 'GET' && path === '/admin/student_tracking') {
+        const k = String(url.searchParams.get('username') || '').trim().toLowerCase();
+        if (!k || k === ADMIN_USERNAME) return jsonResp(req, { success: false, error: '无效的学生账号' }, 400);
+        const { data: row } = await supabase.from('ec_users').select('username, display_name, data').eq('username', k).maybeSingle();
+        if (!row) return jsonResp(req, { success: false, error: '目标账号不存在' }, 404);
+        const d = (row.data && typeof row.data === 'object') ? row.data : {};
+        return jsonResp(req, {
+          success: true,
+          username: String(row.display_name || row.username || k),
+          summary: extractTrackingSummary(d),
+          wrong_questions: Array.isArray(d.wrong_questions) ? d.wrong_questions : [],
+          activity_sessions: Array.isArray(d.activity_sessions) ? d.activity_sessions : [],
+          activity_alerts: Array.isArray(d.activity_alerts) ? d.activity_alerts : [],
+        });
       }
 
       if (req.method === 'GET' && path === '/admin/login_logs') {
@@ -1875,6 +2011,27 @@ Deno.serve(async (req: Request) => {
           return neonJsonResp(req, { success: false, error: '无权访问非本人负责的班级' }, 403, 'Cross-Class Teacher Access Denied', path);
         }
         return jsonResp(req, tRes.payload);
+      }
+
+      // ---- GET /teacher/student_tracking (Strictly scoped to teacher's owned classes) ----
+      if (req.method === 'GET' && path === '/teacher/student_tracking') {
+        const targetKey = String(url.searchParams.get('username') || '').trim().toLowerCase();
+        if (!ownedIds.length || !targetKey || targetKey === ADMIN_USERNAME) {
+          return neonJsonResp(req, { success: false, error: '无权查看非本班学生学情' }, 403, 'Cross-Class Tracking Denied', path);
+        }
+        const { data: row } = await supabase.from('ec_users').select('username, display_name, data').eq('username', targetKey).maybeSingle();
+        if (!row || row.data?.role === 'teacher' || !ownedIds.includes(Number(row.data?.class_id || 0))) {
+          return neonJsonResp(req, { success: false, error: '权限不足：该学生不属于您负责的班级' }, 403, 'Cross-Class Tracking Denied', path);
+        }
+        const d = (row.data && typeof row.data === 'object') ? row.data : {};
+        return jsonResp(req, {
+          success: true,
+          username: String(row.display_name || row.username || targetKey),
+          summary: extractTrackingSummary(d),
+          wrong_questions: Array.isArray(d.wrong_questions) ? d.wrong_questions : [],
+          activity_sessions: Array.isArray(d.activity_sessions) ? d.activity_sessions : [],
+          activity_alerts: Array.isArray(d.activity_alerts) ? d.activity_alerts : [],
+        });
       }
 
       // ---- GET /teacher/leaderboard ----

@@ -220,19 +220,36 @@ const QuizModule = {
     },
 
     setStartMode(mode = 'unit') {
-        const isSelf = mode === 'selftest';
+        const valid = ['unit', 'selftest', 'flashcards', 'games'].includes(mode) ? mode : 'unit';
         document.querySelectorAll('#quizModeSwitch .quiz-mode-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.getAttribute('data-quiz-mode') === (isSelf ? 'selftest' : 'unit'));
+            btn.classList.toggle('active', btn.getAttribute('data-quiz-mode') === valid);
         });
         const unitPanel = document.getElementById('quizUnitModePanel');
         const stPanel = document.getElementById('quizSelfTestPanel');
-        if (unitPanel) unitPanel.style.display = isSelf ? 'none' : 'block';
-        if (stPanel) stPanel.style.display = isSelf ? 'block' : 'none';
-        if (isSelf) this.renderSelfTestPool();
+        const fcPanel = document.getElementById('quizFlashcardsPanel');
+        const gmPanel = document.getElementById('quizGamesPanel');
+        if (unitPanel) unitPanel.style.display = valid === 'unit' ? 'block' : 'none';
+        if (stPanel) stPanel.style.display = valid === 'selftest' ? 'block' : 'none';
+        if (fcPanel) fcPanel.style.display = valid === 'flashcards' ? 'block' : 'none';
+        if (gmPanel) gmPanel.style.display = valid === 'games' ? 'block' : 'none';
+
+        if (valid !== 'games' && window.VocabGamesModule) {
+            VocabGamesModule.stopAllGames();
+        }
+        if (valid === 'selftest') {
+            this.renderSelfTestPool();
+        } else if (valid === 'flashcards' && window.VocabGamesModule) {
+            VocabGamesModule.startFlashcards();
+        } else if (valid === 'games' && window.VocabGamesModule) {
+            VocabGamesModule.showGameLobby();
+        }
     },
 
     syncSelfTestLists(lists, preferredId = null) {
         this.selfTestLists = Array.isArray(lists) ? lists : [];
+        if (window.VocabGamesModule && typeof VocabGamesModule.syncLists === 'function') {
+            VocabGamesModule.syncLists(this.selfTestLists, preferredId);
+        }
         const validIds = new Set(this.selfTestLists.map(l => Number(l.id)));
         // Drop deleted IDs
         this.selfTestSelectedIds = new Set(
@@ -595,6 +612,19 @@ const QuizModule = {
                 context: question.scenario_en
             });
             document.getElementById('qMistakeCount').textContent = this.roundMistakes.length;
+
+            // Log full wrong question to student's persistent wrong-question archive
+            if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
+                API.tracking.recordWrong({
+                    type: 'vocab',
+                    word: question.target_word || '',
+                    meaning: question.correct_meaning || '',
+                    prompt: question.scenario_en || '',
+                    chosen: `${chosenOpt.word || ''} (${chosenOpt.meaning || ''})`,
+                    correct: `${question.target_word || ''} (${question.correct_meaning || ''})`,
+                    mode: this.currentMode === 'selftest' ? '自主自测' : `单单元通关 · 第 ${this.currentRound} 轮`
+                });
+            }
         }
 
         // Persist progress right after answering (advance saved pointer to next question so refresh won't repeat this question)

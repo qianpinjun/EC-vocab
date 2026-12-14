@@ -1309,3 +1309,141 @@ class ClassModel:
             'teacher_username': row['teacher_username'] or '',
             'announcements': ClassModel.get_class_announcements(row['class_id']),
         }
+
+
+class TrackingModel:
+    @staticmethod
+    def record_wrong_question(user_id, data):
+        q_type = str(data.get('type') or 'vocab')
+        if q_type not in ('vocab', 'vocab_game', 'grammar'):
+            q_type = 'vocab'
+        with db_cursor() as cur:
+            cur.execute("""
+                INSERT INTO student_wrong_questions (user_id, q_type, word, meaning, prompt, chosen, correct, diagnosis, mode)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                int(user_id),
+                q_type,
+                str(data.get('word') or '')[:120],
+                str(data.get('meaning') or '')[:240],
+                str(data.get('prompt') or '')[:360],
+                str(data.get('chosen') or '')[:240],
+                str(data.get('correct') or '')[:240],
+                str(data.get('diagnosis') or '')[:300],
+                str(data.get('mode') or '')[:80],
+            ))
+
+    @staticmethod
+    def record_activity_session(user_id, data):
+        session_id = str(data.get('session_id') or '').strip()[:64] or f"sess_{int(user_id)}"
+        started_at = str(data.get('started_at') or '')[:40]
+        logout_at = str(data.get('logout_at') or '')[:40]
+        reason = str(data.get('reason') or 'active_checkpoint')[:40]
+        web_sec = max(0, min(86400, int(data.get('web_seconds') or 0)))
+        active_sec = max(0, min(86400, int(data.get('active_seconds') or 0)))
+        idle_sec = max(0, min(86400, int(data.get('idle_seconds') or 0)))
+        game_sec = max(0, min(86400, int(data.get('game_seconds') or 0)))
+        raw_alerts = data.get('alerts') if isinstance(data.get('alerts'), list) else []
+        alerts = sorted({str(a) for a in raw_alerts if str(a) in ('over_1h_web', 'over_30m_games', 'idle_timeout_15m')})
+        if web_sec >= 3600 and 'over_1h_web' not in alerts:
+            alerts.append('over_1h_web')
+        if game_sec >= 1800 and 'over_30m_games' not in alerts:
+            alerts.append('over_30m_games')
+        if (reason == 'idle_timeout_15m' or idle_sec >= 900) and 'idle_timeout_15m' not in alerts:
+            alerts.append('idle_timeout_15m')
+
+        with db_cursor() as cur:
+            cur.execute("""
+                SELECT web_seconds, active_seconds, idle_seconds, game_seconds, logout_at, alerts_json
+                FROM student_activity_sessions
+                WHERE user_id = ? AND session_id = ?
+            """, (int(user_id), session_id))
+            ex = cur.fetchone()
+            if ex:
+                try:
+                    prev_alerts = json.loads(ex['alerts_json'] or '[]')
+                except Exception:
+                    prev_alerts = []
+                merged_alerts = sorted(set(prev_alerts) | set(alerts))
+                cur.execute("""
+                    UPDATE student_activity_sessions
+                    SET logout_at = ?, reason = ?, web_seconds = ?, active_seconds = ?, idle_seconds = ?,
+                        game_seconds = ?, alerts_json = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = ? AND session_id = ?
+                """, (
+                    logout_at or ex['logout_at'] or '',
+                    reason,
+                    max(web_sec, int(ex['web_seconds'] or 0)),
+                    max(active_sec, int(ex['active_seconds'] or 0)),
+                    max(idle_sec, int(ex['idle_seconds'] or 0)),
+                    max(game_sec, int(ex['game_seconds'] or 0)),
+                    json.dumps(merged_alerts),
+                    int(user_id),
+                    session_id,
+                ))
+            else:
+                cur.execute("""
+                    INSERT INTO student_activity_sessions
+                        (user_id, session_id, started_at, logout_at, reason, web_seconds, active_seconds, idle_seconds, game_seconds, alerts_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    int(user_id), session_id, started_at, logout_at, reason,
+                    web_sec, active_sec, idle_sec, game_sec, json.dumps(alerts),
+                ))
+
+    @staticmethod
+    def get_student_tracking(target_identifier):
+        with db_cursor(commit=False) as cur:
+            if str(target_identifier).isdigit():
+                cur.execute("SELECT id, username, class_id, role FROM users WHERE id = ?", (int(target_identifier),))
+            else:
+                cur.execute("SELECT id, username, class_id, role FROM users WHERE LOWER(username) = LOWER(?)", (str(target_identifier).strip(),))
+            u = cur.fetchone()
+            if not u:
+                return None
+            uid = u['id']
+            cur.execute("""
+                SELECT q_type AS type, word, meaning, prompt, chosen, correct, diagnosis, mode, created_at
+                FROM student_wrong_questions
+                WHERE user_id = ?
+                ORDER BY id DESC LIMIT 250
+            """, (uid,))
+            wrongs = [dict(r) for r in cur.fetchall()]
+            cur.execute("""
+                SELECT session_id, started_at, logout_at, reason, web_seconds, active_seconds, idle_seconds, game_seconds, alerts_json, updated_at
+                FROM student_activity_sessions
+                WHERE user_id = ?
+                ORDER BY id DESC LIMIT 40
+            """, (uid,))
+            sessions = []
+            for r in cur.fetchall():
+                d = dict(r)
+                try:
+                    d['alerts'] = json.loads(d.pop('alerts_json', '[]') or '[]')
+                except Exception:
+                    d['alerts'] = []
+                sessions.append(d)
+
+        total_web = sum(int(s.get('web_seconds') or 0) for s in sessions)
+        total_game = sum(int(s.get('game_seconds') or 0) for s in sessions)
+        last_logout = next((s['logout_at'] for s in sessions if s.get('logout_at')), '')
+        over_1h = sum(1 for s in sessions if int(s.get('web_seconds') or 0) >= 3600 or 'over_1h_web' in s.get('alerts', []))
+        over_30m = sum(1 for s in sessions if int(s.get('game_seconds') or 0) >= 1800 or 'over_30m_games' in s.get('alerts', []))
+        idle_15 = sum(1 for s in sessions if s.get('reason') == 'idle_timeout_15m' or int(s.get('idle_seconds') or 0) >= 900)
+        return {
+            'user_id': uid,
+            'username': u['username'],
+            'class_id': u['class_id'],
+            'role': u['role'],
+            'summary': {
+                'wrong_question_count': len(wrongs),
+                'total_web_seconds': total_web,
+                'total_game_seconds': total_game,
+                'last_logout_at': last_logout,
+                'over_1h_count': over_1h,
+                'over_30m_game_count': over_30m,
+                'idle_timeout_count': idle_15,
+            },
+            'wrong_questions': wrongs,
+            'activity_sessions': sessions,
+        }

@@ -226,6 +226,46 @@ def init_db():
         cur.execute("CREATE INDEX IF NOT EXISTS idx_login_logs_created ON login_logs (created_at DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_login_logs_user ON login_logs (LOWER(username))")
 
+        # Comprehensive wrong-question archive (vocab, flashcards/games, grammar)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS student_wrong_questions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                q_type TEXT DEFAULT 'vocab',
+                word TEXT DEFAULT '',
+                meaning TEXT DEFAULT '',
+                prompt TEXT DEFAULT '',
+                chosen TEXT DEFAULT '',
+                correct TEXT DEFAULT '',
+                diagnosis TEXT DEFAULT '',
+                mode TEXT DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_swq_user ON student_wrong_questions (user_id, id DESC)")
+
+        # Student activity, logout, 15m inactivity, >1h web & >30m game overtime sessions
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS student_activity_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                session_id TEXT NOT NULL,
+                started_at TEXT DEFAULT '',
+                logout_at TEXT DEFAULT '',
+                reason TEXT DEFAULT 'active_checkpoint',
+                web_seconds INTEGER DEFAULT 0,
+                active_seconds INTEGER DEFAULT 0,
+                idle_seconds INTEGER DEFAULT 0,
+                game_seconds INTEGER DEFAULT 0,
+                alerts_json TEXT DEFAULT '[]',
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, session_id),
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_sas_user ON student_activity_sessions (user_id, id DESC)")
+
         # Ensure default local seed user (id=1) exists
         cur.execute("""
             INSERT OR IGNORE INTO users (id, email, username, password_hash)

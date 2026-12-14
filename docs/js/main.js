@@ -4,6 +4,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     initTabs();
     initPortal();
     VocabModule.init();
+    if (window.VocabGamesModule) VocabGamesModule.init();
     QuizModule.init();
     if (window.GrammarModule) GrammarModule.init();
     if (window.LeaderboardModule) LeaderboardModule.init();
@@ -42,6 +43,10 @@ function forceSessionLogout(reason = '该账号已被管理员停用或登录状
     if (window.GrammarModule && typeof GrammarModule.clearActiveGrammarState === 'function') {
         GrammarModule.clearActiveGrammarState();
     }
+    if (window.VocabGamesModule) VocabGamesModule.stopAllGames();
+    if (window.ActivityTracker) ActivityTracker.stop();
+    const otBar = document.getElementById('activityOvertimeBanner');
+    if (otBar) otBar.style.display = 'none';
     if (window.GrammarVideoPlayer) GrammarVideoPlayer.stop();
     if (window.StorySpeech) StorySpeech.stop(true);
     if (window.OnboardingModule) OnboardingModule.finish(false);
@@ -143,6 +148,9 @@ function switchMode(mode, subTab = 'vocab', opts = {}) {
     if ((mode !== 'vocab' || subTab !== 'quiz') && window.QuizModule && QuizModule.autoNextTimer) {
         clearTimeout(QuizModule.autoNextTimer);
         QuizModule.autoNextTimer = null;
+    }
+    if ((mode !== 'vocab' || subTab !== 'quiz') && window.VocabGamesModule) {
+        VocabGamesModule.stopAllGames();
     }
     if (window.StorySpeech) {
         StorySpeech.stop(true);
@@ -410,6 +418,7 @@ function setAuthenticatedUI(user) {
             LeaderboardModule.syncScopeControls(user);
         }
         startSessionWatchdog(user);
+        if (window.ActivityTracker) ActivityTracker.start(user);
         const resumedQuiz = window.QuizModule && typeof QuizModule.tryRestoreActiveQuiz === 'function'
             ? QuizModule.tryRestoreActiveQuiz(user)
             : false;
@@ -442,6 +451,10 @@ function setAuthenticatedUI(user) {
         }
     } else {
         stopSessionWatchdog();
+        if (window.ActivityTracker) ActivityTracker.stop();
+        if (window.VocabGamesModule) VocabGamesModule.stopAllGames();
+        const otBar = document.getElementById('activityOvertimeBanner');
+        if (otBar) otBar.style.display = 'none';
         if (window.OnboardingModule) OnboardingModule.finish(false);
         if (authGate) authGate.style.display = 'block';
         if (mainNav) mainNav.style.display = 'none';
@@ -584,6 +597,10 @@ function initAuth() {
     const btnLogout = document.getElementById('btnLogout');
     if (btnLogout) {
         btnLogout.addEventListener('click', async () => {
+            if (window.VocabGamesModule) VocabGamesModule.stopAllGames();
+            if (window.ActivityTracker) {
+                try { await ActivityTracker.recordLogout('manual_logout'); } catch (e) {}
+            }
             try {
                 await API.auth.logout();
             } catch (e) {}

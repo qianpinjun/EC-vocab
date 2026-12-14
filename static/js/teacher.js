@@ -181,11 +181,17 @@ const TeacherModule = {
             const statusHtml = s.is_disabled
                 ? '<span class="admin-status-pill status-disabled">已停用</span>'
                 : '<span class="admin-status-pill status-active">正常</span>';
+            const trkBadges = [];
+            if (s.over_1h_count > 0) trkBadges.push('<span class="track-alert-pill is-web" title="单次在线超过 1 小时">⏰ 超时>1h</span>');
+            if (s.over_30m_game_count > 0) trkBadges.push('<span class="track-alert-pill is-game" title="游玩词汇游戏超过 30 分钟">🎮 词游>30m</span>');
+            if (s.idle_timeout_count > 0) trkBadges.push(`<span class="track-alert-pill is-idle" title="15 分钟无操作自动登出">💤 15m静默×${s.idle_timeout_count}</span>`);
+            const trkHtml = trkBadges.length ? `<div style="display:flex; gap:0.3rem; flex-wrap:wrap; margin-top:0.25rem;">${trkBadges.join('')}</div>` : '';
             return `
                 <tr class="${s.is_disabled ? 'admin-row-disabled' : ''}">
                     <td>
                         <strong>${this.esc(s.username)}</strong>
                         <div style="font-size:0.76rem; color:var(--text-muted);">${this.esc(s.email || '')}</div>
+                        ${trkHtml}
                     </td>
                     <td>${statusHtml}</td>
                     <td class="lb-num">${s.vocab_reviewed}</td>
@@ -195,6 +201,7 @@ const TeacherModule = {
                     <td class="lb-time">${this.esc(this.fmtTime(s.last_active_at))}</td>
                     <td>
                         <div class="admin-row-actions">
+                            <button type="button" class="btn-mini is-ok" data-t-act="tracking" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">学情${s.wrong_question_count ? `(${s.wrong_question_count})` : ''}</button>
                             <button type="button" class="btn-mini" data-t-act="reset_password" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">改密</button>
                             <button type="button" class="btn-mini" data-t-act="reset_stats" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">清零</button>
                             <button type="button" class="btn-mini ${s.is_disabled ? 'is-ok' : 'is-warn'}" data-t-act="toggle_status" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">${s.is_disabled ? '启用' : '停用'}</button>
@@ -210,7 +217,9 @@ const TeacherModule = {
                 const uid = btn.getAttribute('data-id');
                 const uname = btn.getAttribute('data-name') || uid;
                 try {
-                    if (act === 'reset_password') {
+                    if (act === 'tracking') {
+                        if (window.openStudentTrackingModal) window.openStudentTrackingModal(uid, uname, 'teacher');
+                    } else if (act === 'reset_password') {
                         const np = prompt(`为本班学生「${uname}」设置新密码（至少 4 位）：`);
                         if (np === null) return;
                         const res = await API.teacher.studentAction(uid, 'reset_password', np);

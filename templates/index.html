@@ -134,6 +134,14 @@
 
         <!-- Main Workspace -->
         <main class="main-container" id="mainWorkspace" style="display: none;">
+            <!-- Student Wellness / Overtime Reminder Banner (>1h Web or >30m Games) -->
+            <div class="activity-overtime-bar" id="activityOvertimeBanner" style="display: none;">
+                <div class="activity-overtime-left">
+                    <i class="fa-solid fa-clock"></i>
+                    <span id="activityOvertimeText">已连续在线较长时间，请注意休息！</span>
+                </div>
+                <button type="button" class="btn-mini" id="btnDismissOvertime" onclick="document.getElementById('activityOvertimeBanner').style.display='none'">知道了</button>
+            </div>
             <!-- Entry Mode Portal: Editorial School Study Desk -->
             <section id="modePortal" class="portal-wrap">
                 <div class="portal-masthead">
@@ -374,13 +382,19 @@ dialogue 对话，对白"></textarea>
                 <!-- Start View -->
                 <div id="quizStartCard" class="start-panel">
                     <div class="start-content">
-                        <h2>情境选择题训练</h2>
+                        <h2>词汇研习与趣味训练</h2>
                         <div class="quiz-mode-switch" id="quizModeSwitch">
                             <button type="button" class="quiz-mode-btn active" data-quiz-mode="unit">
                                 <i class="fa-solid fa-layer-group"></i> 单单元通关
                             </button>
                             <button type="button" class="quiz-mode-btn" data-quiz-mode="selftest">
-                                <i class="fa-solid fa-sliders"></i> 自主组卷自测 (Self-Test)
+                                <i class="fa-solid fa-sliders"></i> 自主自测
+                            </button>
+                            <button type="button" class="quiz-mode-btn" data-quiz-mode="flashcards">
+                                <i class="fa-solid fa-clone"></i> 闪卡记忆 (Flashcards)
+                            </button>
+                            <button type="button" class="quiz-mode-btn" data-quiz-mode="games">
+                                <i class="fa-solid fa-gamepad"></i> 趣味词游 (Match / 词雨)
                             </button>
                         </div>
 
@@ -452,6 +466,180 @@ dialogue 对话，对白"></textarea>
                             <button type="button" class="btn btn-primary btn-large" id="btnLaunchSelfTest" style="margin-top: 1.15rem;">
                                 <i class="fa-solid fa-bolt"></i> 开始自主自测
                             </button>
+                        </div>
+
+                        <!-- Mode C: Quizlet-Style 3D Flip Flashcards -->
+                        <div id="quizFlashcardsPanel" style="display: none;">
+                            <div class="vg-toolbar">
+                                <div class="vg-toolbar-left">
+                                    <label for="fcListSelect"><i class="fa-solid fa-folder-tree"></i> 单元：</label>
+                                    <select id="fcListSelect" class="form-select"></select>
+                                    <label class="st-weak-toggle" style="margin-left: 0.35rem;">
+                                        <input type="checkbox" id="fcOnlyUnmastered">
+                                        <span>仅看未掌握</span>
+                                    </label>
+                                </div>
+                                <div class="vg-toolbar-right">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btnFcShuffle">
+                                        <i class="fa-solid fa-shuffle"></i> 打乱顺序
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="vg-fc-progress-row">
+                                <span id="fcCounterText">0 / 0</span>
+                                <div class="progress-track" style="flex:1;">
+                                    <div class="progress-fill" id="fcProgressFill" style="width: 0%;"></div>
+                                </div>
+                                <span class="vg-fc-tally">
+                                    <b class="text-success" id="fcKnowCount">0</b> 掌握 ·
+                                    <b class="text-error" id="fcLearnCount">0</b> 需再练
+                                </span>
+                            </div>
+
+                            <div id="fcStageWrap">
+                                <div class="vg-fc-scene" id="fcCardScene" title="点击或按空格键翻转卡片">
+                                    <div class="vg-fc-inner" id="fcCardInner">
+                                        <div class="vg-fc-face vg-fc-front">
+                                            <span class="vg-fc-side-tag">FRONT · 点击或按空格翻转</span>
+                                            <div class="vg-fc-word" id="fcFrontWord">word</div>
+                                            <div class="vg-fc-phonetic" id="fcFrontPhonetic">/wɜːrd/</div>
+                                            <button type="button" class="btn btn-secondary btn-sm vg-fc-speak-btn" id="btnFcSpeak">
+                                                <i class="fa-solid fa-volume-high"></i> 朗读发音
+                                            </button>
+                                        </div>
+                                        <div class="vg-fc-face vg-fc-back">
+                                            <span class="vg-fc-side-tag">BACK · 释义与语境</span>
+                                            <div class="vg-fc-meaning" id="fcBackMeaning">中文释义</div>
+                                            <div class="syn-ant-row" id="fcBackSynAnt" style="display:none; justify-content:center; margin-top:0.4rem;"></div>
+                                            <div class="vg-fc-example-en" id="fcBackExampleEn"></div>
+                                            <div class="vg-fc-example-cn" id="fcBackExampleCn"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="vg-fc-actions">
+                                    <button type="button" class="btn vg-btn-learn" id="btnFcStillLearning">
+                                        <i class="fa-solid fa-rotate-left"></i> 需再练 (←)
+                                    </button>
+                                    <button type="button" class="btn vg-btn-know" id="btnFcKnowIt">
+                                        <i class="fa-solid fa-check"></i> 已掌握 (→)
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="fcDoneWrap" class="vg-done-box" style="display: none;">
+                                <h3 id="fcDoneTitle">本组闪卡完成！</h3>
+                                <p id="fcDoneSub"></p>
+                                <div class="vg-done-actions">
+                                    <button type="button" class="btn btn-primary" id="btnFcRetryWeak" style="display:none;">仅重练「需再练」</button>
+                                    <button type="button" class="btn btn-secondary" id="btnFcRestartAll">重新开始全部卡片</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Mode D: Quizlet-Style Vocab Games (Match + Meteor Rain / Gravity) -->
+                        <div id="quizGamesPanel" style="display: none;">
+                            <div class="vg-toolbar">
+                                <div class="vg-toolbar-left">
+                                    <label for="gameListSelect"><i class="fa-solid fa-folder-tree"></i> 游戏词库：</label>
+                                    <select id="gameListSelect" class="form-select"></select>
+                                </div>
+                                <div class="vg-toolbar-right">
+                                    <span class="vg-live-timer-pill" id="vgLiveGameTimer">词游计时 00:00 / 30:00</span>
+                                </div>
+                            </div>
+
+                            <!-- Game Lobby -->
+                            <div id="vocabGamesLobby">
+                                <div class="vg-lobby-grid">
+                                    <div class="vg-game-card">
+                                        <div class="vg-game-card-top">
+                                            <span class="round-tag">QUIZLET MATCH</span>
+                                            <span class="domain-tag" id="matchBestTimeBadge">个人最佳：—</span>
+                                        </div>
+                                        <h3><i class="fa-solid fa-bolt"></i> 极速配对 (Speed Match)</h3>
+                                        <p>12 张中英文词汇卡片同屏乱序展开！眼疾手快点击配对消除，连击刷出个人最快纪录。错配将罚时 +1.5 秒并自动记入错题档案。</p>
+                                        <button type="button" class="btn btn-primary" id="btnStartMatchGame">
+                                            <i class="fa-solid fa-play"></i> 开始极速配对
+                                        </button>
+                                    </div>
+
+                                    <div class="vg-game-card">
+                                        <div class="vg-game-card-top">
+                                            <span class="round-tag">QUIZLET GRAVITY</span>
+                                            <span class="domain-tag">3 护盾 · 渐进波次</span>
+                                        </div>
+                                        <h3><i class="fa-solid fa-meteor"></i> 词雨防线 (Meteor Defense)</h3>
+                                        <p>词汇陨石从天而降！支持手机/平板一键「极速点选」拦截，也支持电脑键盘「拼写打字」拦截。漏掉的词自动加入错题档案！</p>
+                                        <div style="display:flex; gap:0.55rem; flex-wrap:wrap;">
+                                            <button type="button" class="btn btn-primary" id="btnStartMeteorGame">
+                                                <i class="fa-solid fa-hand-pointer"></i> 极速点选模式
+                                            </button>
+                                            <button type="button" class="btn btn-secondary" id="btnStartMeteorTypeGame">
+                                                <i class="fa-solid fa-keyboard"></i> 拼写打字模式
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Game 1 Arena: Match -->
+                            <div id="matchGameArena" style="display: none;">
+                                <div class="vg-hud-bar">
+                                    <div class="vg-hud-stats">
+                                        <span>用时 <b id="matchTimerText">0.0s</b></span>
+                                        <span>进度 <b id="matchPairsLeft">0 / 6</b></span>
+                                        <span>连击 <b id="matchComboText">0x</b></span>
+                                    </div>
+                                    <div class="vg-hud-actions">
+                                        <button type="button" class="btn btn-secondary btn-sm" id="btnMatchReplay">换一组词</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" id="btnMatchExit">返回大厅</button>
+                                    </div>
+                                </div>
+                                <div class="vg-match-grid" id="matchBoardGrid"></div>
+                                <div class="vg-match-result" id="matchResultBanner" style="display: none;">
+                                    <div>
+                                        <h4 id="matchResultTitle">通关完成！</h4>
+                                        <p id="matchResultSub"></p>
+                                    </div>
+                                    <button type="button" class="btn btn-primary" onclick="VocabGamesModule.startMatchGame()">
+                                        <i class="fa-solid fa-rotate-right"></i> 再来一局
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Game 2 Arena: Meteor Rain -->
+                            <div id="meteorGameArena" style="display: none;">
+                                <div class="vg-hud-bar">
+                                    <div class="vg-hud-stats">
+                                        <span class="domain-tag" id="meteorModeBadge">极速点选模式</span>
+                                        <span>得分 <b id="meteorScoreText">0</b></span>
+                                        <span>连击 <b id="meteorComboText">0x</b></span>
+                                        <span id="meteorWaveText">Wave 1</span>
+                                        <span id="meteorLivesText">❤️❤️❤️</span>
+                                    </div>
+                                    <div class="vg-hud-actions">
+                                        <button type="button" class="btn btn-secondary btn-sm" id="btnMeteorExit">退出返回</button>
+                                    </div>
+                                </div>
+                                <div class="vg-meteor-sky-wrap">
+                                    <div class="vg-meteor-sky" id="meteorSky"></div>
+                                    <div class="vg-meteor-shield-line">CAMPUS SHIELD · 校园防线</div>
+                                    <div class="vg-meteor-over" id="meteorGameOver" style="display: none;">
+                                        <h4 id="meteorOverTitle">防线结束</h4>
+                                        <p id="meteorOverSub"></p>
+                                        <div style="display:flex; gap:0.6rem; justify-content:center; margin-top:0.75rem;">
+                                            <button type="button" class="btn btn-primary" id="btnMeteorReplay">再来一局</button>
+                                            <button type="button" class="btn btn-secondary" onclick="VocabGamesModule.showGameLobby()">返回大厅</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="vg-tap-grid" id="meteorTapChoices" style="display: none;"></div>
+                                <div class="vg-type-bar" id="meteorTypeControls" style="display: none;">
+                                    <input type="text" id="meteorTypeInput" class="form-input" placeholder="输入对应英文单词，按 Enter 发射拦截..." autocomplete="off">
+                                    <button type="button" class="btn btn-primary" id="btnMeteorShoot">拦截</button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1447,6 +1635,61 @@ dialogue 对话，对白"></textarea>
             </div>
         </div>
 
+        <!-- Student Tracking & Wrong-Questions Modal (Admin & Teacher) -->
+        <div class="modal-overlay" id="studentTrackingModal" style="display: none;">
+            <div class="modal-card tracking-modal-card">
+                <div class="modal-header">
+                    <div>
+                        <h3 id="trackingModalTitle">学生学情与错题追踪</h3>
+                        <p class="subtitle" id="trackingModalSub" style="margin:0; font-size:0.82rem;"></p>
+                    </div>
+                    <button type="button" class="btn-close" id="btnCloseTrackingModal">&times;</button>
+                </div>
+
+                <div class="tracking-kpi-strip">
+                    <div class="tracking-kpi-cell">
+                        <span>累计错题记录</span>
+                        <strong id="trkStatWrongs">0</strong>
+                    </div>
+                    <div class="tracking-kpi-cell">
+                        <span>累计在线时长</span>
+                        <strong id="trkStatWebTime">0 分钟</strong>
+                    </div>
+                    <div class="tracking-kpi-cell">
+                        <span>累计词游时长</span>
+                        <strong id="trkStatGameTime">0 分钟</strong>
+                    </div>
+                    <div class="tracking-kpi-cell">
+                        <span>最近登出 / 超时</span>
+                        <strong id="trkStatLastLogout">—</strong>
+                    </div>
+                </div>
+
+                <div class="tracking-alert-summary" id="trackingAlertSummary" style="display: none;"></div>
+
+                <div class="lb-sort-group" id="trackingModalTabs" style="margin: 0.75rem 0;">
+                    <button type="button" class="lb-sort-btn active" data-trk-tab="wrongs">全部错题档案</button>
+                    <button type="button" class="lb-sort-btn" data-trk-tab="sessions">在线时长 / 登出与预警记录</button>
+                </div>
+
+                <!-- Tab 1: Wrong Questions -->
+                <div id="trackingWrongsPane">
+                    <div class="tracking-filter-row" id="trackingWrongFilter">
+                        <button type="button" class="st-quick-btn active" data-wfilter="all">全部</button>
+                        <button type="button" class="st-quick-btn" data-wfilter="vocab">词汇测验</button>
+                        <button type="button" class="st-quick-btn" data-wfilter="vocab_game">闪卡 / 词游</button>
+                        <button type="button" class="st-quick-btn" data-wfilter="grammar">语法 Packet 4</button>
+                    </div>
+                    <div class="tracking-scroll-area" id="trackingWrongsList"></div>
+                </div>
+
+                <!-- Tab 2: Sessions, Logout, 15m Idle, >1h Web & >30m Game Alerts -->
+                <div id="trackingSessionsPane" style="display: none;">
+                    <div class="tracking-scroll-area" id="trackingSessionsList"></div>
+                </div>
+            </div>
+        </div>
+
         <!-- New-Account Interactive Spotlight Focus-Mode Tour (Shown Once Automatically, Replayable Anytime) -->
         <div class="ob-tour-layer" id="onboardingTourLayer" style="display: none;">
             <div class="ob-fallback-backdrop" id="obFallbackBackdrop" style="display: none;"></div>
@@ -1494,14 +1737,16 @@ dialogue 对话，对白"></textarea>
     <script defer src="/static/js/story_ai.js?v=20261213a"></script>
     <script defer src="/static/js/api.js?v=20261213b"></script>
     <script defer src="/static/js/vocab.js?v=20261205c"></script>
-    <script defer src="/static/js/quiz.js?v=20261205d"></script>
+    <script defer src="/static/js/vocab_games.js?v=20261214a"></script>
+    <script defer src="/static/js/quiz.js?v=20261214a"></script>
     <script defer src="/static/js/grammar_data.js?v=20261127a"></script>
-    <script defer src="/static/js/grammar.js?v=20261210d"></script>
+    <script defer src="/static/js/grammar.js?v=20261214a"></script>
     <script defer src="/static/js/leaderboard.js?v=20261210b"></script>
-    <script defer src="/static/js/admin.js?v=20261213b"></script>
-    <script defer src="/static/js/teacher.js?v=20261213b"></script>
+    <script defer src="/static/js/admin.js?v=20261214a"></script>
+    <script defer src="/static/js/teacher.js?v=20261214a"></script>
+    <script defer src="/static/js/activity_tracker.js?v=20261214a"></script>
     <script defer src="/static/js/onboarding.js?v=20261201a"></script>
     <script defer src="/static/js/neon_shield.js?v=20261201a"></script>
-    <script defer src="/static/js/main.js?v=20261210d"></script>
+    <script defer src="/static/js/main.js?v=20261214a"></script>
 </body>
 </html>
