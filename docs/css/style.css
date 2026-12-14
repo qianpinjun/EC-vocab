@@ -5310,6 +5310,11 @@ html.ec-auth-checking #ecBootSplash {
 
 /* Student Tracking Modal & Alert Pills */
 .tracking-modal-card {
+    background: var(--card-surface, #fffefb);
+    border: 1px solid var(--border-subtle, #e2dbce);
+    border-radius: 14px;
+    padding: 1.45rem 1.55rem;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
     max-width: 780px;
     width: 94%;
     max-height: 86vh;

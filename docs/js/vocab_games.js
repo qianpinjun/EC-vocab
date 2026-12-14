@@ -110,13 +110,17 @@ const VocabGamesModule = {
             sel.innerHTML = this.lists.map(l =>
                 `<option value="${l.id}">${this.esc(l.name)} (${l.word_count || 0} 词)</option>`
             ).join('');
-            if (prev && this.lists.some(l => String(l.id) === String(prev))) {
+            const p4 = this.lists.find(l => /packet\s*4/i.test(l.name || '') && (l.word_count || 0) >= 6);
+            const firstReal = this.lists.find(l => !String(l.name || '').includes('测试专用') && (l.word_count || 0) >= 6);
+            const isPrevTest = prev && this.lists.some(l => String(l.id) === String(prev) && String(l.name || '').includes('测试专用'));
+            if (prev && !isPrevTest && this.lists.some(l => String(l.id) === String(prev))) {
                 sel.value = prev;
+            } else if (p4) {
+                sel.value = String(p4.id);
+            } else if (firstReal) {
+                sel.value = String(firstReal.id);
             } else if (preferredId && this.lists.some(l => String(l.id) === String(preferredId))) {
                 sel.value = String(preferredId);
-            } else {
-                const p4 = this.lists.find(l => /packet\s*4/i.test(l.name || '') && (l.word_count || 0) > 0);
-                if (p4) sel.value = String(p4.id);
             }
         });
     },
