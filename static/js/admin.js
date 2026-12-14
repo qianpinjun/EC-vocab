@@ -159,6 +159,9 @@ const AdminModule = {
         if (ev === 'failed') return '<span class="admin-event-tag ev-failed">密码错误</span>';
         if (ev === 'disabled') return '<span class="admin-event-tag ev-disabled">停用拦截</span>';
         if (ev === 'hack_attempt') return '<span class="admin-event-tag ev-disabled">入侵拦截</span>';
+        if (ev === 'speed_anomaly') return '<span class="admin-event-tag ev-disabled">异常刷题速率</span>';
+        if (ev === 'session_resume') return '<span class="admin-event-tag ev-resume">自动续登</span>';
+        if (ev === 'tab_close') return '<span class="admin-event-tag ev-leave">关闭离开</span>';
         if (ev === 'logout') return '<span class="admin-event-tag ev-login">主动登出</span>';
         if (ev === 'idle_timeout') return '<span class="admin-event-tag ev-failed">15m无操作登出</span>';
         return '<span class="admin-event-tag ev-login">登录</span>';
@@ -377,6 +380,7 @@ const AdminModule = {
                 if (a.over_1h_count > 0) trkBadges.push(`<span class="track-alert-pill is-web" title="单次在线超过 1 小时">⏰ 超时>1h</span>`);
                 if (a.over_30m_game_count > 0) trkBadges.push(`<span class="track-alert-pill is-game" title="游玩词汇游戏超过 30 分钟">🎮 词游>30m</span>`);
                 if (a.idle_timeout_count > 0) trkBadges.push(`<span class="track-alert-pill is-idle" title="15 分钟无操作自动登出">💤 15m静默×${a.idle_timeout_count}</span>`);
+                if (a.speed_anomaly_count > 0) trkBadges.push(`<span class="track-alert-pill is-speed" title="短时间刷题速率异常偏高">⚡ 刷题过快×${a.speed_anomaly_count}</span>`);
             }
             const trkBadgesHtml = trkBadges.length ? `<div style="display:flex; gap:0.3rem; flex-wrap:wrap; margin-top:0.25rem;">${trkBadges.join('')}</div>` : '';
 
@@ -1002,11 +1006,14 @@ const AdminModule = {
             document.getElementById('trkStatLastLogout').textContent = sum.last_logout_at ? this.fmtExactTime(sum.last_logout_at) : '—';
 
             const alertWrap = document.getElementById('trackingAlertSummary');
+            const speedAlerts = (Array.isArray(res.activity_alerts) ? res.activity_alerts : []).filter(a => a && a.code === 'speed_anomaly');
+            const speedCount = Math.max(Number(sum.speed_anomaly_count || 0), speedAlerts.length);
             if (alertWrap) {
                 const pills = [];
                 if (sum.over_1h_count > 0) pills.push(`<span class="track-alert-pill is-web">⏰ 在线超 1 小时预警：${sum.over_1h_count} 次</span>`);
                 if (sum.over_30m_game_count > 0) pills.push(`<span class="track-alert-pill is-game">🎮 词游超 30 分钟预警：${sum.over_30m_game_count} 次</span>`);
                 if (sum.idle_timeout_count > 0) pills.push(`<span class="track-alert-pill is-idle">💤 15 分钟无操作登出（已计入时长）：${sum.idle_timeout_count} 次</span>`);
+                if (speedCount > 0) pills.push(`<span class="track-alert-pill is-speed">⚡ 异常刷题速率预警：${speedCount} 次</span>`);
                 alertWrap.innerHTML = pills.join('');
                 alertWrap.style.display = pills.length ? 'flex' : 'none';
             }
@@ -1049,9 +1056,22 @@ const AdminModule = {
             filterBtns.forEach((b, i) => b.classList.toggle('active', i === 0));
             renderWrongs('all');
 
-            // Render sessions & overtime/idle alerts
+            // Render sessions & overtime/idle/speed alerts
             const sListEl = document.getElementById('trackingSessionsList');
-            if (!sessions.length) {
+            const speedCardsHtml = speedAlerts.map(a => `
+                <div class="tracking-item-card" style="border-color:#fca5a5; background:#fff5f5;">
+                    <div class="tracking-item-head">
+                        <strong style="color:#991b1b;">⚡ 异常刷题速率预警</strong>
+                        <span style="font-size:0.75rem; color:var(--text-muted);">${this.esc(this.fmtExactTime(a.created_at))}</span>
+                    </div>
+                    <div class="tracking-item-diff">
+                        <span>近 5 分钟词汇增量：<b>+${Number(a.vocab_5m || a.delta_v || 0)} 题</b></span>
+                        <span>近 5 分钟语法增量：<b>+${Number(a.grammar_5m || a.delta_g || 0)} 题</b></span>
+                        <span>本次提交增量：<b>词汇 +${Number(a.delta_v || 0)} / 语法 +${Number(a.delta_g || 0)}</b></span>
+                    </div>
+                </div>
+            `).join('');
+            if (!sessions.length && !speedCardsHtml) {
                 sListEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无在线会话与登出时长记录。</div>';
             } else {
                 const reasonLabel = (r) => {
@@ -1062,7 +1082,7 @@ const AdminModule = {
                     if (r === 'over_30m_game_alert') return '触发词游超 30 分钟预警';
                     return '在线学习中 / 定时快照';
                 };
-                sListEl.innerHTML = sessions.map(s => {
+                sListEl.innerHTML = speedCardsHtml + sessions.map(s => {
                     const flags = Array.isArray(s.alerts) ? s.alerts : [];
                     const pills = [];
                     if (flags.includes('over_1h_web') || Number(s.web_seconds || 0) >= 3600) pills.push('<span class="track-alert-pill is-web">⏰ 在线 >1h</span>');

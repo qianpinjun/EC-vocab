@@ -334,7 +334,7 @@ function validateAndSanitizeSyncStore(
   incoming: Record<string, unknown>,
   prevData: Record<string, unknown> | null | undefined,
   prevUpdatedAt: string | null | undefined,
-): { ok: boolean; cheatReason?: string; sanitized?: Record<string, unknown> } {
+): { ok: boolean; cheatReason?: string; speedAnomaly?: { vocab_5m: number; grammar_5m: number; delta_v: number; delta_g: number }; sanitized?: Record<string, unknown> } {
   const prev = (prevData && typeof prevData === 'object') ? prevData : {};
   const prevStats = (prev.stats && typeof prev.stats === 'object') ? (prev.stats as Record<string, any>) : {};
   const prevWords = Array.isArray(prev.words) ? prev.words : [];
@@ -396,15 +396,66 @@ function validateAndSanitizeSyncStore(
   const deltaGc = gc - prevGc;
   const deltaMastered = masteredNow.size - prevMastered;
 
-  const elapsedSec = prevUpdatedAt ? Math.max(0, (Date.now() - Date.parse(prevUpdatedAt)) / 1000) : 9999;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const elapsedSec = prevUpdatedAt ? Math.max(0, (nowMs - Date.parse(prevUpdatedAt)) / 1000) : 9999;
 
-  // Hard anti-cheat ceilings per single sync & high-velocity bursts
-  // Generous enough for offline-reconnect or large 60-word Self-Tests, strict against score forging
-  if (deltaVr > 120 || deltaGc > 80 || deltaMastered > 80) {
+  // Rolling 5-minute server-side velocity window (tamper-proof: never accepted from client)
+  const prevVelLog: Array<{ ts: number; dv: number; dg: number; dm: number }> = Array.isArray(prev.sync_velocity_log)
+    ? (prev.sync_velocity_log as any[])
+        .filter((e) => e && Number.isFinite(Number(e.ts)) && (nowMs - Number(e.ts)) <= 300_000)
+        .map((e) => ({
+          ts: Number(e.ts),
+          dv: Math.max(0, Number(e.dv || 0)),
+          dg: Math.max(0, Number(e.dg || 0)),
+          dm: Math.max(0, Number(e.dm || 0)),
+        }))
+    : [];
+
+  const dv = Math.max(0, deltaVr);
+  const dg = Math.max(0, deltaGc);
+  const dm = Math.max(0, deltaMastered);
+  const dv5m = prevVelLog.reduce((s, e) => s + e.dv, 0) + dv;
+  const dg5m = prevVelLog.reduce((s, e) => s + e.dg, 0) + dg;
+  const dm5m = prevVelLog.reduce((s, e) => s + e.dm, 0) + dm;
+
+  // Tightened anti-cheat ceilings per single sync, short burst & rolling 5-minute window
+  if (deltaVr > 45 || deltaGc > 35 || deltaMastered > 30) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Impossible Single-Sync Jump)' };
   }
-  if (elapsedSec < 20 && (deltaVr > 60 || deltaGc > 45 || deltaMastered > 50)) {
+  if (elapsedSec < 20 && (deltaVr > 18 || deltaGc > 15 || deltaMastered > 15)) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Superhuman Speed Burst)' };
+  }
+  if (dv5m > 120 || dg5m > 90 || dm5m > 80) {
+    return { ok: false, cheatReason: 'Leaderboard Score Tampering (5-Min Velocity Cap Exceeded)' };
+  }
+
+  const nextVelLog = (dv > 0 || dg > 0 || dm > 0)
+    ? [...prevVelLog, { ts: nowMs, dv, dg, dm }].slice(-50)
+    : prevVelLog.slice(-50);
+
+  // Soft suspicious velocity flag (logs anomaly for teachers/admins without dropping legit student work)
+  const isSuspiciousSpeed = (dv > 0 || dg > 0) && (
+    dv5m >= 70 || dg5m >= 50 || (elapsedSec < 15 && (dv >= 10 || dg >= 8))
+  );
+  let speedAnomaly: { vocab_5m: number; grammar_5m: number; delta_v: number; delta_g: number } | undefined = undefined;
+  const nextAlerts: Array<Record<string, any>> = Array.isArray(prev.activity_alerts) ? (prev.activity_alerts as any[]).slice() : [];
+  if (isSuspiciousSpeed) {
+    const recentDup = nextAlerts.some((a) =>
+      a && a.code === 'speed_anomaly' && (nowMs - (Date.parse(String(a.created_at || '')) || 0)) < 300_000,
+    );
+    if (!recentDup) {
+      speedAnomaly = { vocab_5m: dv5m, grammar_5m: dg5m, delta_v: dv, delta_g: dg };
+      nextAlerts.unshift({
+        session_id: `vel_${nowMs}`,
+        code: 'speed_anomaly',
+        vocab_5m: dv5m,
+        grammar_5m: dg5m,
+        delta_v: dv,
+        delta_g: dg,
+        created_at: nowIso,
+      });
+    }
   }
 
   const rawWrongs = Array.isArray(incoming.wrong_questions) ? incoming.wrong_questions : (Array.isArray(prev.wrong_questions) ? prev.wrong_questions : []);
@@ -417,7 +468,7 @@ function validateAndSanitizeSyncStore(
     correct: String(item?.correct || '').slice(0, 240),
     diagnosis: String(item?.diagnosis || '').slice(0, 300),
     mode: String(item?.mode || '').slice(0, 80),
-    created_at: String(item?.created_at || new Date().toISOString()).slice(0, 40),
+    created_at: String(item?.created_at || nowIso).slice(0, 40),
   }));
 
   const sanitized: Record<string, unknown> = {
@@ -432,21 +483,23 @@ function validateAndSanitizeSyncStore(
       grammar_completed: gc,
       grammar_correct: Math.min(gok, gc),
       grammar_unique_ids: validUniq,
-      last_active_at: new Date().toISOString(),
+      last_active_at: nowIso,
     },
-    // Strictly preserve server-controlled role, class_id, disabled & activity tracking records!
+    // Strictly preserve server-controlled role, class_id, disabled, velocity & activity tracking records!
     role: prev.role === 'teacher' ? 'teacher' : 'student',
     class_id: (prev.class_id !== undefined && prev.class_id !== null && prev.class_id !== '') ? Number(prev.class_id) : null,
     disabled: false,
+    sync_velocity_log: nextVelLog,
   };
   if (prev.last_login) sanitized.last_login = prev.last_login;
+  if (prev.last_resume_logged_at) sanitized.last_resume_logged_at = prev.last_resume_logged_at;
   if (Array.isArray(prev.login_history)) sanitized.login_history = prev.login_history;
   if (Array.isArray(prev.activity_sessions)) sanitized.activity_sessions = prev.activity_sessions;
-  if (Array.isArray(prev.activity_alerts)) sanitized.activity_alerts = prev.activity_alerts;
+  if (nextAlerts.length > 0 || Array.isArray(prev.activity_alerts)) sanitized.activity_alerts = nextAlerts.slice(0, 50);
   if (prev.last_logout_at) sanitized.last_logout_at = prev.last_logout_at;
   if (typeof prev.total_web_seconds === 'number') sanitized.total_web_seconds = prev.total_web_seconds;
   if (typeof prev.total_game_seconds === 'number') sanitized.total_game_seconds = prev.total_game_seconds;
-  return { ok: true, sanitized };
+  return { ok: true, speedAnomaly, sanitized };
 }
 
 const NEON_SIGNATURE = 'd@w&!d@!';
@@ -657,6 +710,7 @@ function extractTrackingSummary(d: Record<string, any>) {
   const over1h = sessions.filter((s: any) => Number(s?.web_seconds || 0) >= 3600 || (Array.isArray(s?.alerts) && s.alerts.includes('over_1h_web'))).length;
   const over30m = sessions.filter((s: any) => Number(s?.game_seconds || 0) >= 1800 || (Array.isArray(s?.alerts) && s.alerts.includes('over_30m_games'))).length;
   const idle15 = sessions.filter((s: any) => String(s?.reason || '') === 'idle_timeout_15m' || Number(s?.idle_seconds || 0) >= 900).length;
+  const speedAnomalies = alerts.filter((a: any) => String(a?.code || '') === 'speed_anomaly').length;
   return {
     wrong_question_count: wrongs.length,
     total_web_seconds: Math.round(totalWeb),
@@ -665,6 +719,7 @@ function extractTrackingSummary(d: Record<string, any>) {
     over_1h_count: over1h,
     over_30m_game_count: over30m,
     idle_timeout_count: idle15,
+    speed_anomaly_count: speedAnomalies,
     alert_count: alerts.length,
   };
 }
@@ -1218,6 +1273,28 @@ Deno.serve(async (req: Request) => {
       };
       if (!isLight) resp.data = userData;
 
+      // Record returning student visits via saved 7-day JWT (throttled to once per 15 min, 0ms added latency)
+      if (!isLight && !sess.is_admin && !sess.is_teacher && userData && typeof userData === 'object') {
+        const lastLoginMs = Date.parse(String((userData as any).last_login?.at || '')) || 0;
+        const lastResumeMs = Date.parse(String((userData as any).last_resume_logged_at || '')) || 0;
+        const lastSeenMs = Math.max(lastLoginMs, lastResumeMs);
+        if ((Date.now() - lastSeenMs) >= 15 * 60 * 1000) {
+          const unameForLog = sess.display_name || sess.sub;
+          const subKey = sess.sub;
+          runInBackground((async () => {
+            try {
+              const meta = await recordLoginLog(unameForLog, 'session_resume', req, true);
+              const { data: fresh } = await supabase.from('ec_users').select('data').eq('username', subKey).maybeSingle();
+              if (fresh && fresh.data && typeof fresh.data === 'object') {
+                const updated = attachLoginMetaToData(fresh.data as Record<string, unknown>, 'session_resume', meta, true);
+                updated.last_resume_logged_at = meta.at;
+                await supabase.from('ec_users').update({ data: updated }).eq('username', subKey);
+              }
+            } catch {}
+          })());
+        }
+      }
+
       if (isBoot) {
         if (sess.is_teacher) {
           const tRes = await buildTeacherOverviewPayload(sess.sub, null);
@@ -1269,6 +1346,9 @@ Deno.serve(async (req: Request) => {
         .update({ data: check.sanitized, updated_at: nowIso })
         .eq('username', sess.sub);
       upsertLbCacheFromUser(sess.sub, sess.display_name || sess.sub, check.sanitized, nowIso);
+      if (check.speedAnomaly) {
+        runInBackground(recordLoginLog(sess.display_name || sess.sub, 'speed_anomaly', req, false));
+      }
       return jsonResp(req, { success: true });
     }
 
@@ -1384,6 +1464,7 @@ Deno.serve(async (req: Request) => {
       const d: Record<string, any> = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
       const sessions: Array<Record<string, any>> = Array.isArray(d.activity_sessions) ? d.activity_sessions.slice() : [];
       const existingIdx = sessions.findIndex((s) => String(s?.session_id || '') === sessionId);
+      const prevReason = existingIdx >= 0 ? String(sessions[existingIdx]?.reason || '') : '';
       const nowIso = new Date().toISOString();
       const entry = {
         session_id: sessionId,
@@ -1423,6 +1504,12 @@ Deno.serve(async (req: Request) => {
       await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', sess.sub);
       if (reason === 'manual_logout' || reason === 'idle_timeout_15m') {
         runInBackground(recordLoginLog(sess.display_name || sess.sub, reason === 'idle_timeout_15m' ? 'idle_timeout' : 'logout', req, true));
+      } else if (
+        reason === 'tab_close' &&
+        entry.web_seconds >= 5 &&
+        !['tab_close', 'manual_logout', 'idle_timeout_15m'].includes(prevReason)
+      ) {
+        runInBackground(recordLoginLog(sess.display_name || sess.sub, 'tab_close', req, true));
       }
       return jsonResp(req, { success: true });
     }

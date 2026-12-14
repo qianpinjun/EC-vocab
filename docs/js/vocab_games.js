@@ -355,19 +355,19 @@ const VocabGamesModule = {
 
     gradeFlashcard(knowIt) {
         if (!this.fcDeck.length || this.fcIndex >= this.fcDeck.length) return;
+        const now = Date.now();
+        if (this._lastFcGradeMs && (now - this._lastFcGradeMs) < 250) return;
+        this._lastFcGradeMs = now;
+
         const card = this.fcDeck[this.fcIndex];
+        // Flashcards are strictly for self-paced memory & weak-word tracking —
+        // never inflate leaderboard vocab_reviewed / mastered counters via rapid self-grading.
         if (knowIt) {
             this.fcKnowSet.add(card.word);
             if (window.sounds) sounds.playCorrect();
-            if (card.id) {
-                API.quiz.submitAnswer(card.id, true).catch(() => {});
-            }
         } else {
             this.fcLearnList.push(card);
             if (window.sounds) sounds.playWrong();
-            if (card.id) {
-                API.quiz.submitAnswer(card.id, false).catch(() => {});
-            }
             if (window.API && API.tracking && typeof API.tracking.recordWrong === 'function') {
                 API.tracking.recordWrong({
                     type: 'vocab_game',

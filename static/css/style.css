@@ -2612,6 +2612,18 @@ h1, h2, h3, .brand-text h1, .panel-header h2, .portal-card h3 {
     border: 1px solid #efc6c6;
 }
 
+.admin-event-tag.ev-resume {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+}
+
+.admin-event-tag.ev-leave {
+    background: #f5f5f4;
+    color: #57534e;
+    border: 1px solid #d6d3d1;
+}
+
 .admin-device-cell {
     display: inline-flex;
     align-items: center;
@@ -5370,6 +5382,11 @@ html.ec-auth-checking #ecBootSplash {
     background: #e0f2fe;
     color: #075985;
     border: 1px solid #7dd3fc;
+}
+.track-alert-pill.is-speed {
+    background: #fff1f2;
+    color: #9f1239;
+    border: 1px solid #fb7185;
 }
 .tracking-filter-row {
     display: flex;

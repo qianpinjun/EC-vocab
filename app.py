@@ -2,6 +2,7 @@ import html
 import os
 import re
 import random
+import time
 from datetime import timedelta
 from functools import wraps
 from flask import Flask, request, jsonify, render_template, session, send_from_directory
@@ -200,6 +201,24 @@ def api_auth_status():
         session.pop('username', None)
         session.pop('is_admin', None)
         return jsonify({'success': True, 'logged_in': False, 'user': None})
+    if not request.args.get('light') and not user.get('is_admin') and not user.get('is_teacher'):
+        now_ts = time.time()
+        last_seen_ts = max(float(session.get('last_login_ts') or 0), float(session.get('last_resume_log_ts') or 0))
+        if last_seen_ts > 0 and (now_ts - last_seen_ts) >= 900:
+            ip = get_client_ip(request)
+            ua = request.headers.get('User-Agent', '')
+            AdminModel.record_login_log(
+                user_id=user['id'],
+                username=user['username'],
+                event_type='session_resume',
+                ip_address=ip,
+                device_label=parse_device_label(ua),
+                user_agent=ua,
+                success=True,
+            )
+            session['last_resume_log_ts'] = now_ts
+        elif last_seen_ts == 0:
+            session['last_resume_log_ts'] = now_ts
     return jsonify({'success': True, 'logged_in': True, 'user': minimize_user_payload(user)})
 
 
@@ -244,6 +263,7 @@ def api_auth_register():
         session['user_id'] = user['id']
         session['username'] = user['username']
         session['is_admin'] = False
+        session['last_login_ts'] = time.time()
         return jsonify({
             'success': True,
             'logged_in': True,
@@ -313,6 +333,7 @@ def api_auth_login():
     session['username'] = user['username']
     session['is_admin'] = bool(user.get('is_admin'))
     session['role'] = user.get('role', 'student')
+    session['last_login_ts'] = time.time()
     welcome_msg = (
         f"欢迎回来，{user['username']}（管理员）！" if user.get('is_admin')
         else (f"欢迎回来，{user['username']}（教师）！" if user.get('is_teacher') else f"欢迎回来，{user['username']}！")
@@ -562,10 +583,36 @@ def api_quiz_start_custom():
     })
 
 
+_velocity_windows = {}  # { (user_id, kind): [timestamps...] }
+_velocity_alerted_at = {}  # { (user_id, kind): last_alert_ts }
+
+
+def _check_answer_velocity(user_id, username, kind='vocab'):
+    now_ts = time.time()
+    key = (int(user_id), kind)
+    win = [t for t in _velocity_windows.get(key, []) if (now_ts - t) <= 300]
+    win.append(now_ts)
+    _velocity_windows[key] = win[-150:]
+    count_5m = len(win)
+    hard_cap = 120 if kind == 'vocab' else 90
+    soft_cap = 70 if kind == 'vocab' else 50
+    ip = get_client_ip(request)
+    ua = request.headers.get('User-Agent', '')
+    if count_5m > hard_cap:
+        AdminModel.record_login_log(user_id, username, 'hack_attempt', ip, parse_device_label(ua), ua, success=False)
+        return False
+    if count_5m >= soft_cap and (now_ts - _velocity_alerted_at.get(key, 0)) >= 300:
+        _velocity_alerted_at[key] = now_ts
+        AdminModel.record_login_log(user_id, username, 'speed_anomaly', ip, parse_device_label(ua), ua, success=False)
+    return True
+
+
 @app.route('/api/quiz/submit_answer', methods=['POST'])
 @login_required
 def api_quiz_submit_answer():
     user_id = session['user_id']
+    if not _check_answer_velocity(user_id, session.get('username', ''), 'vocab'):
+        return jsonify({'success': False, 'error': '检测到异常刷题速率，请求已被安全策略拦截'}), 429
     data = request.get_json() or {}
     word_id = data.get('word_id')
     is_correct = bool(data.get('is_correct'))
@@ -701,6 +748,8 @@ def api_health():
 @login_required
 def api_grammar_record():
     user_id = session['user_id']
+    if not _check_answer_velocity(user_id, session.get('username', ''), 'grammar'):
+        return jsonify({'success': False, 'error': '检测到异常刷题速率，请求已被安全策略拦截'}), 429
     data = request.get_json() or {}
     question_id = data.get('question_id', '')
     topic_id = data.get('topic_id', '')
@@ -1117,8 +1166,9 @@ def api_student_record_wrong():
 @login_required
 def api_student_record_activity():
     data = request.get_json(silent=True) or {}
-    TrackingModel.record_activity_session(session['user_id'], data)
+    prev_reason = TrackingModel.record_activity_session(session['user_id'], data)
     reason = str(data.get('reason') or '')
+    web_sec = int(data.get('web_seconds') or 0)
     if reason in ('manual_logout', 'idle_timeout_15m'):
         ip = get_client_ip(request)
         ua = request.headers.get('User-Agent', '')
@@ -1126,6 +1176,18 @@ def api_student_record_activity():
             user_id=session['user_id'],
             username=session.get('username', ''),
             event_type='idle_timeout' if reason == 'idle_timeout_15m' else 'logout',
+            ip_address=ip,
+            device_label=parse_device_label(ua),
+            user_agent=ua,
+            success=True,
+        )
+    elif reason == 'tab_close' and web_sec >= 5 and prev_reason not in ('tab_close', 'manual_logout', 'idle_timeout_15m'):
+        ip = get_client_ip(request)
+        ua = request.headers.get('User-Agent', '')
+        AdminModel.record_login_log(
+            user_id=session['user_id'],
+            username=session.get('username', ''),
+            event_type='tab_close',
             ip_address=ip,
             device_label=parse_device_label(ua),
             user_agent=ua,

@@ -185,6 +185,7 @@ const TeacherModule = {
             if (s.over_1h_count > 0) trkBadges.push('<span class="track-alert-pill is-web" title="单次在线超过 1 小时">⏰ 超时>1h</span>');
             if (s.over_30m_game_count > 0) trkBadges.push('<span class="track-alert-pill is-game" title="游玩词汇游戏超过 30 分钟">🎮 词游>30m</span>');
             if (s.idle_timeout_count > 0) trkBadges.push(`<span class="track-alert-pill is-idle" title="15 分钟无操作自动登出">💤 15m静默×${s.idle_timeout_count}</span>`);
+            if (s.speed_anomaly_count > 0) trkBadges.push(`<span class="track-alert-pill is-speed" title="短时间刷题速率异常偏高">⚡ 刷题过快×${s.speed_anomaly_count}</span>`);
             const trkHtml = trkBadges.length ? `<div style="display:flex; gap:0.3rem; flex-wrap:wrap; margin-top:0.25rem;">${trkBadges.join('')}</div>` : '';
             return `
                 <tr class="${s.is_disabled ? 'admin-row-disabled' : ''}">

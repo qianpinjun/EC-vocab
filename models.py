@@ -550,7 +550,12 @@ class AdminModel:
                     COALESCE((SELECT COUNT(DISTINCT LOWER(w.word)) FROM words w WHERE w.user_id = u.id AND w.mastered = 1), 0) AS vocab_mastered,
                     (SELECT ll.ip_address FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.success = 1 ORDER BY ll.id DESC LIMIT 1) AS last_login_ip,
                     (SELECT ll.device_label FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.success = 1 ORDER BY ll.id DESC LIMIT 1) AS last_login_device,
-                    (SELECT ll.created_at FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.success = 1 ORDER BY ll.id DESC LIMIT 1) AS last_login_at
+                    (SELECT ll.created_at FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.success = 1 ORDER BY ll.id DESC LIMIT 1) AS last_login_at,
+                    COALESCE((SELECT COUNT(*) FROM student_wrong_questions wq WHERE wq.user_id = u.id), 0) AS wrong_question_count,
+                    COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.web_seconds >= 3600), 0) AS over_1h_count,
+                    COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.game_seconds >= 1800), 0) AS over_30m_game_count,
+                    COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND (sas.reason = 'idle_timeout_15m' OR sas.idle_seconds >= 900)), 0) AS idle_timeout_count,
+                    COALESCE((SELECT COUNT(*) FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.event_type = 'speed_anomaly'), 0) AS speed_anomaly_count
                 FROM users u
                 LEFT JOIN user_stats s ON s.user_id = u.id
                 LEFT JOIN classes c ON c.id = u.class_id
@@ -602,6 +607,11 @@ class AdminModel:
                 'last_login_ip': r['last_login_ip'] or '',
                 'last_login_device': r['last_login_device'] or '',
                 'last_login_at': r['last_login_at'] or '',
+                'wrong_question_count': int(r['wrong_question_count'] or 0),
+                'over_1h_count': int(r['over_1h_count'] or 0),
+                'over_30m_game_count': int(r['over_30m_game_count'] or 0),
+                'idle_timeout_count': int(r['idle_timeout_count'] or 0),
+                'speed_anomaly_count': int(r['speed_anomaly_count'] or 0),
             })
 
         tpl = AdminModel.load_template()
@@ -1138,7 +1148,12 @@ class ClassModel:
                     COALESCE(s.grammar_completed, 0) AS grammar_completed,
                     COALESCE(s.grammar_correct, 0) AS grammar_correct,
                     COALESCE(s.last_active_at, u.created_at) AS last_active_at,
-                    COALESCE((SELECT COUNT(DISTINCT LOWER(w.word)) FROM words w WHERE w.user_id = u.id AND w.mastered = 1), 0) AS vocab_mastered
+                    COALESCE((SELECT COUNT(DISTINCT LOWER(w.word)) FROM words w WHERE w.user_id = u.id AND w.mastered = 1), 0) AS vocab_mastered,
+                    COALESCE((SELECT COUNT(*) FROM student_wrong_questions wq WHERE wq.user_id = u.id), 0) AS wrong_question_count,
+                    COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.web_seconds >= 3600), 0) AS over_1h_count,
+                    COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.game_seconds >= 1800), 0) AS over_30m_game_count,
+                    COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND (sas.reason = 'idle_timeout_15m' OR sas.idle_seconds >= 900)), 0) AS idle_timeout_count,
+                    COALESCE((SELECT COUNT(*) FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.event_type = 'speed_anomaly'), 0) AS speed_anomaly_count
                 FROM users u
                 LEFT JOIN user_stats s ON s.user_id = u.id
                 WHERE u.class_id = ?
@@ -1177,6 +1192,11 @@ class ClassModel:
                 'accuracy_pct': acc,
                 'total_score': score,
                 'last_active_at': r['last_active_at'] or '',
+                'wrong_question_count': int(r['wrong_question_count'] or 0),
+                'over_1h_count': int(r['over_1h_count'] or 0),
+                'over_30m_game_count': int(r['over_30m_game_count'] or 0),
+                'idle_timeout_count': int(r['idle_timeout_count'] or 0),
+                'speed_anomaly_count': int(r['speed_anomaly_count'] or 0),
             })
         students.sort(key=lambda x: (-x['total_score'], x['username'].lower()))
         return {
@@ -1354,11 +1374,12 @@ class TrackingModel:
 
         with db_cursor() as cur:
             cur.execute("""
-                SELECT web_seconds, active_seconds, idle_seconds, game_seconds, logout_at, alerts_json
+                SELECT reason, web_seconds, active_seconds, idle_seconds, game_seconds, logout_at, alerts_json
                 FROM student_activity_sessions
                 WHERE user_id = ? AND session_id = ?
             """, (int(user_id), session_id))
             ex = cur.fetchone()
+            prev_reason = str(ex['reason'] or '') if ex else ''
             if ex:
                 try:
                     prev_alerts = json.loads(ex['alerts_json'] or '[]')
@@ -1390,6 +1411,7 @@ class TrackingModel:
                     int(user_id), session_id, started_at, logout_at, reason,
                     web_sec, active_sec, idle_sec, game_sec, json.dumps(alerts),
                 ))
+        return prev_reason
 
     @staticmethod
     def get_student_tracking(target_identifier):
@@ -1423,6 +1445,12 @@ class TrackingModel:
                 except Exception:
                     d['alerts'] = []
                 sessions.append(d)
+            cur.execute("""
+                SELECT created_at FROM login_logs
+                WHERE LOWER(username) = LOWER(?) AND event_type = 'speed_anomaly'
+                ORDER BY id DESC LIMIT 30
+            """, (u['username'],))
+            speed_alerts = [{'code': 'speed_anomaly', 'created_at': r['created_at'] or ''} for r in cur.fetchall()]
 
         total_web = sum(int(s.get('web_seconds') or 0) for s in sessions)
         total_game = sum(int(s.get('game_seconds') or 0) for s in sessions)
@@ -1443,7 +1471,9 @@ class TrackingModel:
                 'over_1h_count': over_1h,
                 'over_30m_game_count': over_30m,
                 'idle_timeout_count': idle_15,
+                'speed_anomaly_count': len(speed_alerts),
             },
             'wrong_questions': wrongs,
             'activity_sessions': sessions,
+            'activity_alerts': speed_alerts,
         }
