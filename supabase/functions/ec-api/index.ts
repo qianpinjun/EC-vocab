@@ -1435,14 +1435,23 @@ Deno.serve(async (req: Request) => {
       });
 
       const cappedEntries = entries.slice(0, MAX_LEADERBOARD_ENTRIES);
+      const isStaff = Boolean(sess.is_admin || sess.is_teacher);
+      let visibleEntries = cappedEntries;
+      if (!isStaff) {
+        visibleEntries = cappedEntries.slice(0, 3);
+        if (myRank && Number((myRank as any).rank) > 3) {
+          visibleEntries.push(myRank as any);
+        }
+      }
       return jsonResp(req, {
         success: true,
         sort: sortKey,
         scope: filterClassId ? 'class' : 'school',
         class_name: filterClassId ? sess.class_name : '',
         total_students: cappedEntries.length,
+        student_top3_only: !isStaff,
         my_rank: myRank,
-        entries: cappedEntries,
+        entries: visibleEntries,
       });
     }
 

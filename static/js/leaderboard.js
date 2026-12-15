@@ -152,16 +152,16 @@ const LeaderboardModule = {
                 }
             }
 
-            // Render Top 3 Podium only when at least 2 students exist (avoids awkward 2-empty-slots look!)
+            // Render Top 3 Podium only when at least 2 top-3 students exist
+            const topThree = entries.filter(e => Number(e.rank || 0) <= 3);
             if (podium) {
-                if (entries.length < 2) {
+                if (topThree.length < 2) {
                     podium.style.display = 'none';
                     podium.innerHTML = '';
                 } else {
-                    const topN = entries.slice(0, 3);
                     const labels = ['FIRST PLACE · 榜首', 'SECOND PLACE · 榜眼', 'THIRD PLACE · 探花'];
                     podium.style.display = 'grid';
-                    podium.innerHTML = topN.map((e, i) => `
+                    podium.innerHTML = topThree.map((e, i) => `
                         <div class="lb-podium-card rank-${i + 1} ${e.is_me ? 'is-me' : ''}">
                             <div class="lb-podium-top">
                                 <span class="lb-rank-num">0${e.rank}</span>
@@ -178,15 +178,29 @@ const LeaderboardModule = {
                 }
             }
 
-            // Render Full Table with crisp padding, avatar, accuracy bar, and active sort column
+            // Render Table: Admins & Teachers see full list; Students see Top 3 + their own position if below #3
             if (tbody) {
                 if (!entries.length) {
                     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:2.5rem; color:var(--text-muted);">暂无已注册同学的刷题记录，完成第一道词汇或语法题即可上榜！</td></tr>';
                 } else {
-                    tbody.innerHTML = entries.map(e => {
+                    const isTop3Only = Boolean(res.student_top3_only);
+                    const rowsHtml = [];
+                    entries.forEach((e, idx) => {
+                        const prev = idx > 0 ? entries[idx - 1] : null;
+                        if (isTop3Only && prev && Number(prev.rank) <= 3 && Number(e.rank) > 3) {
+                            const skipped = Math.max(0, Number(e.rank) - Number(prev.rank) - 1);
+                            const gapText = skipped > 0
+                                ? `··· 仅展示前 3 名及你的当前位置（中间省略 ${skipped} 位同学） ···`
+                                : '··· 以上为前 3 名荣誉榜 · 以下为你的当前位置 ···';
+                            rowsHtml.push(`
+                                <tr class="lb-gap-row">
+                                    <td colspan="8">${gapText}</td>
+                                </tr>
+                            `);
+                        }
                         const acc = Math.max(0, Math.min(100, Number(e.accuracy_pct || 0)));
                         const accClass = acc >= 80 ? 'acc-high' : (acc >= 60 ? 'acc-mid' : 'acc-low');
-                        return `
+                        rowsHtml.push(`
                             <tr class="${e.is_me ? 'lb-row-me' : ''}">
                                 <td class="lb-col-rank"><span class="lb-rank-badge ${e.rank <= 3 ? 'top-' + e.rank : ''}">${e.rank}</span></td>
                                 <td class="lb-col-user">
@@ -216,15 +230,19 @@ const LeaderboardModule = {
                                 </td>
                                 <td class="lb-time">${this.escape(this.formatTime(e.last_active_at))}</td>
                             </tr>
-                        `;
-                    }).join('');
+                        `);
+                    });
+                    tbody.innerHTML = rowsHtml.join('');
                 }
             }
 
             if (inviteNote) {
-                if (entries.length === 1) {
+                if (entries.length === 1 && Number(res.total_students || 1) === 1) {
                     inviteNote.style.display = 'block';
                     inviteNote.textContent = '目前榜单已有 1 位同学上榜；当更多班级同学注册并开始刷词汇或语法题后，前三名荣誉展台与实时排名对比将自动展开。';
+                } else if (res.student_top3_only && Number(res.total_students || 0) > 3) {
+                    inviteNote.style.display = 'block';
+                    inviteNote.textContent = `学生端仅公开前 3 名及本人当前位置（当前共有 ${res.total_students} 位同学参与排名）。`;
                 } else {
                     inviteNote.style.display = 'none';
                 }

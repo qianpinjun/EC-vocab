@@ -5388,6 +5388,16 @@ html.ec-auth-checking #ecBootSplash {
     color: #9f1239;
     border: 1px solid #fb7185;
 }
+.lb-gap-row td {
+    text-align: center;
+    padding: 0.65rem 1rem !important;
+    background: rgba(23, 59, 44, 0.03);
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    border-top: 1px dashed var(--border-subtle);
+    border-bottom: 1px dashed var(--border-subtle);
+}
 .tracking-filter-row {
     display: flex;
     gap: 0.45rem;

@@ -772,12 +772,19 @@ def api_leaderboard():
     sort_by = request.args.get('sort', 'total')
     scope = request.args.get('scope', 'school')
     user = UserModel.get_by_id(session['user_id'])
+    is_staff = bool(user and (user.get('is_admin') or user.get('is_teacher')))
     class_id = None
     class_name = ''
     if scope == 'class' and user and user.get('class_id'):
         class_id = user['class_id']
         class_name = user.get('class_name', '')
-    data = StatsModel.get_leaderboard(sort_by=sort_by, current_user_id=session['user_id'], limit=360, class_id=class_id)
+    data = StatsModel.get_leaderboard(
+        sort_by=sort_by,
+        current_user_id=session['user_id'],
+        limit=360,
+        class_id=class_id,
+        top3_plus_self=(not is_staff),
+    )
     return jsonify({'success': True, 'scope': 'class' if class_id else 'school', 'class_name': class_name, **data})
 
 

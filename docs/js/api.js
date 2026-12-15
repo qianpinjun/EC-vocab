@@ -1633,14 +1633,22 @@ const API = {
             });
 
             const capped = entries.slice(0, 360);
+            const claims = decodeEdgeClaims();
+            const isStaff = me === ADMIN_USERNAME || Boolean(claims && (claims.is_admin || claims.is_teacher || claims.role === 'teacher'));
+            let visible = capped;
+            if (!isStaff) {
+                visible = capped.slice(0, 3);
+                if (myRank && myRank.rank > 3) visible.push(myRank);
+            }
             return {
                 success: true,
                 sort: sortKey,
                 scope: 'school',
                 class_name: '',
                 total_students: capped.length,
+                student_top3_only: !isStaff,
                 my_rank: myRank,
-                entries: capped
+                entries: visible
             };
         }
     },
