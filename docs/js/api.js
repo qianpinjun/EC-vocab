@@ -454,6 +454,7 @@ function loadUserStore() {
 let _syncInFlight = false;
 let _syncPending = null;
 let _syncDrainPromise = null;
+let _syncDebounceTimer = null;
 
 async function _flushQueuedCloudSync() {
     if (_syncInFlight) return _syncDrainPromise;
@@ -508,14 +509,23 @@ async function saveUserStore(store) {
     saveLocalAccounts(accounts);
 
     if ((getEdgeUrl() && getEdgeToken()) || getCloudConfig()) {
-        // Non-blocking 0ms UI response: localStorage is persisted immediately, while cloud sync
-        // runs serialized & coalesced in the background so rapid clicks never freeze the UI or race.
+        // 0ms local persistence + 60ms micro-batch coalescing so back-to-back recordQuestion() +
+        // submitAnswer() calls always arrive in ONE atomic /sync/store request (halving traffic & zero races!).
         _syncPending = { key, store: JSON.parse(JSON.stringify(store)) };
-        _flushQueuedCloudSync().catch(() => {});
+        if (_syncDebounceTimer) clearTimeout(_syncDebounceTimer);
+        _syncDebounceTimer = setTimeout(() => {
+            _syncDebounceTimer = null;
+            _flushQueuedCloudSync().catch(() => {});
+        }, 60);
     }
 }
 
 async function waitForPendingCloudSync() {
+    if (_syncDebounceTimer) {
+        clearTimeout(_syncDebounceTimer);
+        _syncDebounceTimer = null;
+        _flushQueuedCloudSync().catch(() => {});
+    }
     if (_syncDrainPromise) {
         try { await _syncDrainPromise; } catch (e) {}
     }
@@ -2299,6 +2309,8 @@ const API = {
         },
         async recordSession(payload) {
             if (getEdgeUrl() && getEdgeToken()) {
+                // Serialize after any in-flight /sync/store so /student/activity can NEVER overwrite fresh quiz answers!
+                await waitForPendingCloudSync();
                 return await edgeFetch('/student/activity', {
                     method: 'POST',
                     body: JSON.stringify(payload || {})

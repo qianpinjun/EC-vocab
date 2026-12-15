@@ -505,12 +505,19 @@ function validateAndSanitizeSyncStore(
     }
     const synthQLogs: Array<Record<string, any>> = [];
     const synthWrongs: Array<Record<string, any>> = [];
-    let neededQ = Math.max(0, (dv + dg) - newlyAddedClientQLogs.length);
+    // Also count client logs written within the last 10s (guards against back-to-back recordQuestion + submitAnswer split)
+    const recentClientQCount = mergedQLogs.filter((q) =>
+      q && !String(q.mode || '').includes('服务端同步记录') && (nowMs - (Date.parse(String(q.created_at || '')) || 0)) <= 10_000,
+    ).length;
+    const recentClientWCount = mergedWrongs.filter((w) =>
+      w && !String(w.mode || '').includes('服务端同步记录') && (nowMs - (Date.parse(String(w.created_at || '')) || 0)) <= 10_000,
+    ).length;
+    let neededQ = Math.max(0, (dv + dg) - Math.max(newlyAddedClientQLogs.length, recentClientQCount));
     const prevVc = Math.min(prevVr, Math.max(Number(prevStats.vocab_correct || 0), prevWords.reduce((a: number, w: any) => a + Number(w?.correct_count || 0), 0)));
     const prevGok = Math.min(prevGc, Number(prevStats.grammar_correct || 0));
     const vocabWrongDelta = Math.max(0, (Math.max(vr, wordAtt) - Math.max(vc, wordOk)) - (prevVr - prevVc));
     const grammarWrongDelta = Math.max(0, (gc - gok) - (prevGc - prevGok));
-    let neededW = Math.max(0, (vocabWrongDelta + grammarWrongDelta) - newlyAddedClientWrongs.length);
+    let neededW = Math.max(0, (vocabWrongDelta + grammarWrongDelta) - Math.max(newlyAddedClientWrongs.length, recentClientWCount));
 
     if (neededQ > 0 || neededW > 0) {
       for (const w of words as any[]) {
@@ -976,6 +983,15 @@ function extractTrackingSummary(d: Record<string, any>) {
   const qLogs = Array.isArray(d.question_logs) ? d.question_logs : [];
   const sessions = Array.isArray(d.activity_sessions) ? d.activity_sessions : [];
   const alerts = Array.isArray(d.activity_alerts) ? d.activity_alerts : [];
+  const words = Array.isArray(d.words) ? d.words : [];
+  const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
+  const wordAtt = words.reduce((a: number, w: any) => a + Number(w?.correct_count || 0) + Number(w?.wrong_count || 0), 0);
+  const wordOk = words.reduce((a: number, w: any) => a + Number(w?.correct_count || 0), 0);
+  const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+  const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
+  const gc = Number(st.grammar_completed || 0);
+  const gok = Math.min(gc, Number(st.grammar_correct || 0));
+  const histWrongTotal = Math.max(0, vr - vc) + Math.max(0, gc - gok);
   const totalWeb = typeof d.total_web_seconds === 'number'
     ? d.total_web_seconds
     : sessions.reduce((a: number, s: any) => a + Math.max(0, Number(s?.web_seconds || 0)), 0);
@@ -988,6 +1004,7 @@ function extractTrackingSummary(d: Record<string, any>) {
   const speedAnomalies = alerts.filter((a: any) => String(a?.code || '') === 'speed_anomaly').length;
   return {
     wrong_question_count: wrongs.length,
+    total_wrong_count: Math.max(wrongs.length, histWrongTotal),
     question_log_count: qLogs.length,
     total_web_seconds: Math.round(totalWeb),
     total_game_seconds: Math.round(totalGame),
@@ -1747,23 +1764,42 @@ Deno.serve(async (req: Request) => {
       const { data: row } = await supabase.from('ec_users').select('username, display_name, data').eq('username', sess.sub).maybeSingle();
       if (!row) return jsonResp(req, { success: false, error: '账号不存在' }, 404);
       const d: Record<string, any> = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
-      const sessions: Array<Record<string, any>> = Array.isArray(d.activity_sessions) ? d.activity_sessions.slice() : [];
+      let sessions: Array<Record<string, any>> = Array.isArray(d.activity_sessions) ? d.activity_sessions.slice() : [];
       const existingIdx = sessions.findIndex((s) => String(s?.session_id || '') === sessionId);
       const prevReason = existingIdx >= 0 ? String(sessions[existingIdx]?.reason || '') : '';
       const nowIso = new Date().toISOString();
+      const startMs = Date.parse(startedAt) || Date.now();
+      let absorbedSrvWeb = 0;
+      let absorbedSrvActive = 0;
+      if (!sessionId.startsWith('srv_')) {
+        // Absorb any overlapping temporary server-fallback session so real client time is NEVER double-counted!
+        sessions = sessions.filter((s) => {
+          if (!String(s?.session_id || '').startsWith('srv_')) return true;
+          const sStart = Date.parse(String(s.started_at || '')) || 0;
+          const sEnd = Date.parse(String(s.updated_at || s.started_at || '')) || 0;
+          const overlaps = (sEnd >= startMs - 300_000) && (sStart <= Date.now() + 60_000);
+          if (overlaps) {
+            absorbedSrvWeb = Math.max(absorbedSrvWeb, Number(s.web_seconds || 0));
+            absorbedSrvActive = Math.max(absorbedSrvActive, Number(s.active_seconds || 0));
+            return false;
+          }
+          return true;
+        });
+      }
+      const nextIdx = sessions.findIndex((s) => String(s?.session_id || '') === sessionId);
       const entry = {
         session_id: sessionId,
         started_at: startedAt,
         updated_at: nowIso,
-        logout_at: logoutAt || (existingIdx >= 0 ? String(sessions[existingIdx]?.logout_at || '') : ''),
+        logout_at: logoutAt || (nextIdx >= 0 ? String(sessions[nextIdx]?.logout_at || '') : ''),
         reason,
-        web_seconds: Math.max(webSec, existingIdx >= 0 ? Number(sessions[existingIdx]?.web_seconds || 0) : 0),
-        active_seconds: Math.max(activeSec, existingIdx >= 0 ? Number(sessions[existingIdx]?.active_seconds || 0) : 0),
-        idle_seconds: Math.max(idleSec, existingIdx >= 0 ? Number(sessions[existingIdx]?.idle_seconds || 0) : 0),
-        game_seconds: Math.max(gameSec, existingIdx >= 0 ? Number(sessions[existingIdx]?.game_seconds || 0) : 0),
-        alerts: Array.from(new Set([...(existingIdx >= 0 && Array.isArray(sessions[existingIdx]?.alerts) ? sessions[existingIdx].alerts : []), ...alerts])),
+        web_seconds: Math.max(webSec, absorbedSrvWeb, nextIdx >= 0 ? Number(sessions[nextIdx]?.web_seconds || 0) : 0),
+        active_seconds: Math.max(activeSec, absorbedSrvActive, nextIdx >= 0 ? Number(sessions[nextIdx]?.active_seconds || 0) : 0),
+        idle_seconds: Math.max(idleSec, nextIdx >= 0 ? Number(sessions[nextIdx]?.idle_seconds || 0) : 0),
+        game_seconds: Math.max(gameSec, nextIdx >= 0 ? Number(sessions[nextIdx]?.game_seconds || 0) : 0),
+        alerts: Array.from(new Set([...(nextIdx >= 0 && Array.isArray(sessions[nextIdx]?.alerts) ? sessions[nextIdx].alerts : []), ...alerts])),
       };
-      if (existingIdx >= 0) sessions[existingIdx] = entry;
+      if (nextIdx >= 0) sessions[nextIdx] = entry;
       else sessions.unshift(entry);
       d.activity_sessions = sessions.slice(0, 40);
 
@@ -1786,7 +1822,8 @@ Deno.serve(async (req: Request) => {
       d.total_game_seconds = d.activity_sessions.reduce((acc: number, s: any) => acc + Number(s?.game_seconds || 0), 0);
       if (logoutAt) d.last_logout_at = logoutAt;
 
-      await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', sess.sub);
+      // Do NOT overwrite ec_users.updated_at on pure heartbeat pings so "最近学习" reflects actual study, not idle page opens!
+      await supabase.from('ec_users').update({ data: d }).eq('username', sess.sub);
       if (reason === 'manual_logout' || reason === 'idle_timeout_15m') {
         runInBackground(recordLoginLog(sess.display_name || sess.sub, reason === 'idle_timeout_15m' ? 'idle_timeout' : 'logout', req, true));
       } else if (
@@ -1828,6 +1865,7 @@ Deno.serve(async (req: Request) => {
           question_logs: Array.isArray(d.question_logs) ? d.question_logs : [],
           activity_sessions: Array.isArray(d.activity_sessions) ? d.activity_sessions : [],
           activity_alerts: Array.isArray(d.activity_alerts) ? d.activity_alerts : [],
+          login_history: Array.isArray(d.login_history) ? d.login_history.slice(0, 20) : [],
         });
       }
 
@@ -2407,6 +2445,7 @@ Deno.serve(async (req: Request) => {
           question_logs: Array.isArray(d.question_logs) ? d.question_logs : [],
           activity_sessions: Array.isArray(d.activity_sessions) ? d.activity_sessions : [],
           activity_alerts: Array.isArray(d.activity_alerts) ? d.activity_alerts : [],
+          login_history: Array.isArray(d.login_history) ? d.login_history.slice(0, 20) : [],
         });
       }
 

@@ -202,7 +202,7 @@ const TeacherModule = {
                     <td class="lb-time">${this.esc(this.fmtTime(s.last_active_at))}</td>
                     <td>
                         <div class="admin-row-actions">
-                            <button type="button" class="btn-mini is-ok" data-t-act="tracking" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">学情${s.wrong_question_count ? `(${s.wrong_question_count})` : ''}</button>
+                            <button type="button" class="btn-mini is-ok" data-t-act="tracking" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">学情${(s.total_wrong_count || s.wrong_question_count) ? `(${s.total_wrong_count || s.wrong_question_count})` : ''}</button>
                             <button type="button" class="btn-mini" data-t-act="reset_password" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">改密</button>
                             <button type="button" class="btn-mini" data-t-act="reset_stats" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">清零</button>
                             <button type="button" class="btn-mini ${s.is_disabled ? 'is-ok' : 'is-warn'}" data-t-act="toggle_status" data-id="${this.esc(s.id)}" data-name="${this.esc(s.username)}">${s.is_disabled ? '启用' : '停用'}</button>

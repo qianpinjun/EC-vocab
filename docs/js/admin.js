@@ -365,7 +365,7 @@ const AdminModule = {
                 `
                 : `
                     <div class="admin-row-actions">
-                        ${isTeacher ? '' : `<button type="button" class="btn-mini is-ok" data-act="tracking" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}" title="查看全部错题、在线时长与超时预警">学情${a.wrong_question_count ? `(${a.wrong_question_count})` : ''}</button>`}
+                        ${isTeacher ? '' : `<button type="button" class="btn-mini is-ok" data-act="tracking" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}" title="查看全部做题日志、错题与在线时长">学情${(a.total_wrong_count || a.wrong_question_count) ? `(${a.total_wrong_count || a.wrong_question_count})` : ''}</button>`}
                         <button type="button" class="btn-mini" data-act="logs" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}" title="查看登录时间、设备与 IP">日志</button>
                         ${isTeacher ? '' : `<button type="button" class="btn-mini" data-act="banks" data-id="${this.esc(a.id)}">词库</button>`}
                         <button type="button" class="btn-mini" data-act="pwd" data-id="${this.esc(a.id)}" data-name="${this.esc(a.username)}">改密</button>
@@ -1005,16 +1005,25 @@ const AdminModule = {
             const wrongs = Array.isArray(res.wrong_questions) ? res.wrong_questions : [];
             const qLogs = Array.isArray(res.question_logs) ? res.question_logs : [];
             const sessions = Array.isArray(res.activity_sessions) ? res.activity_sessions : [];
+            const loginHist = Array.isArray(res.login_history) ? res.login_history : [];
             const histTotalQ = hist ? Number(hist.total_questions || 0) : 0;
             const histTotalW = hist ? Number(hist.total_wrong || 0) : 0;
             const histWrongWords = (hist && Array.isArray(hist.historical_wrong_words)) ? hist.historical_wrong_words : [];
+            const trackedWebSec = Number(sum.total_web_seconds || 0);
+            const trackedGameSec = Number(sum.total_game_seconds || 0);
 
-            const displayTotalQ = Math.max(histTotalQ, qLogs.length);
-            const displayTotalW = Math.max(histTotalW, wrongs.length);
+            const displayTotalQ = hist ? histTotalQ : qLogs.length;
+            const displayTotalW = hist ? Math.max(histTotalW, wrongs.length) : wrongs.length;
             document.getElementById('trkStatWrongs').textContent = `${displayTotalQ} 题 / ${displayTotalW} 错`;
-            document.getElementById('trkStatWebTime').textContent = this.fmtDuration(sum.total_web_seconds || 0);
-            document.getElementById('trkStatGameTime').textContent = this.fmtDuration(sum.total_game_seconds || 0);
-            document.getElementById('trkStatLastLogout').textContent = sum.last_logout_at ? this.fmtExactTime(sum.last_logout_at) : (hist?.last_active_at ? `活跃 ${this.fmtTime(hist.last_active_at)}` : '—');
+            document.getElementById('trkStatWebTime').textContent = (trackedWebSec === 0 && histTotalQ > 0)
+                ? '历史未计时'
+                : this.fmtDuration(trackedWebSec);
+            document.getElementById('trkStatGameTime').textContent = (trackedGameSec === 0 && sessions.length === 0 && histTotalQ > 0)
+                ? '—'
+                : this.fmtDuration(trackedGameSec);
+            document.getElementById('trkStatLastLogout').textContent = sum.last_logout_at
+                ? this.fmtExactTime(sum.last_logout_at)
+                : (hist?.last_active_at ? `最近做题 ${this.fmtTime(hist.last_active_at)}` : '—');
 
             const alertWrap = document.getElementById('trackingAlertSummary');
             const speedAlerts = (Array.isArray(res.activity_alerts) ? res.activity_alerts : []).filter(a => a && a.code === 'speed_anomaly');
@@ -1183,7 +1192,7 @@ const AdminModule = {
             filterBtns.forEach((b, i) => b.classList.toggle('active', i === 0));
             renderWrongs('all');
 
-            // Render sessions & overtime/idle/speed alerts
+            // Render sessions & overtime/idle/speed alerts + historical login/activity timeline
             const sListEl = document.getElementById('trackingSessionsList');
             const speedCardsHtml = speedAlerts.map(a => `
                 <div class="tracking-item-card" style="border-color:#fca5a5; background:#fff5f5;">
@@ -1198,8 +1207,33 @@ const AdminModule = {
                     </div>
                 </div>
             `).join('');
-            if (!sessions.length && !speedCardsHtml) {
-                sListEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无在线会话与登出时长记录。</div>';
+
+            const loginTimelineHtml = loginHist.length > 0 ? `
+                <div class="tracking-hist-card" style="margin-top:${(sessions.length || speedCardsHtml) ? '0.75rem' : '0'};">
+                    <div class="tracking-hist-card-head">
+                        <strong><i class="fa-solid fa-right-to-bracket"></i> 登录与学习活跃时间线（最近 ${loginHist.length} 条）</strong>
+                        ${hist?.last_active_at ? `<span style="font-size:0.74rem; color:var(--text-muted);">最近做题时间：${this.esc(this.fmtExactTime(hist.last_active_at))}</span>` : ''}
+                    </div>
+                    ${(!sessions.length && histTotalQ > 0) ? '<div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:0.45rem;">注：该同学此前的刷题完成于在线时长计时上线前，以下为其登录与做题时间记录；后续访问将自动精确计时并记录登出。</div>' : ''}
+                    <div style="display:flex; flex-direction:column; gap:0.35rem;">
+                        ${loginHist.slice(0, 12).map(lg => `
+                            <div class="tracking-item-card" style="margin:0; padding:0.45rem 0.7rem;">
+                                <div class="tracking-item-head">
+                                    <div style="display:flex; align-items:center; gap:0.35rem; flex-wrap:wrap;">
+                                        ${this.eventTagHtml(lg.event_type)}
+                                        <span style="font-size:0.8rem; color:var(--text-secondary);">${this.esc(lg.device_label || 'Unknown Device')}</span>
+                                        ${lg.ip_address ? `<code class="admin-ip-chip" style="font-size:0.72rem;">${this.esc(lg.ip_address)}</code>` : ''}
+                                    </div>
+                                    <span style="font-size:0.75rem; color:var(--text-muted);">${this.esc(this.fmtExactTime(lg.created_at))}</span>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            ` : '';
+
+            if (!sessions.length && !speedCardsHtml && !loginTimelineHtml) {
+                sListEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无在线会话与登录记录。</div>';
             } else {
                 const reasonLabel = (r) => {
                     if (r === 'manual_logout') return '主动退出登录';
@@ -1210,7 +1244,7 @@ const AdminModule = {
                     if (r === 'server_sync_tracked') return '服务端自动估算学习会话';
                     return '在线学习中 / 定时快照';
                 };
-                sListEl.innerHTML = speedCardsHtml + sessions.map(s => {
+                const sessionsHtml = sessions.map(s => {
                     const flags = Array.isArray(s.alerts) ? s.alerts : [];
                     const pills = [];
                     if (flags.includes('over_1h_web') || Number(s.web_seconds || 0) >= 3600) pills.push('<span class="track-alert-pill is-web">⏰ 在线 >1h</span>');
@@ -1232,6 +1266,7 @@ const AdminModule = {
                         </div>
                     `;
                 }).join('');
+                sListEl.innerHTML = speedCardsHtml + sessionsHtml + loginTimelineHtml;
             }
         } catch (err) {
             const errHtml = `<div style="padding:1.25rem; text-align:center; color:var(--state-error);">加载失败：${this.esc(err.message)}</div>`;

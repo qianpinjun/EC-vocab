@@ -54,6 +54,13 @@ const VocabGamesModule = {
     },
 
     isPlayingGame() {
+        const viewQuiz = document.getElementById('viewQuiz');
+        const gamesPanel = document.getElementById('quizGamesPanel');
+        const visible = Boolean(
+            viewQuiz && viewQuiz.classList.contains('active') &&
+            gamesPanel && gamesPanel.style.display !== 'none'
+        );
+        if (!visible) return false;
         return this.activeGame === 'match' || (this.activeGame === 'meteor' && this.meteorRunning);
     },
 
@@ -586,6 +593,7 @@ const VocabGamesModule = {
     },
 
     finishMatchGame() {
+        this.activeGame = 'none';
         if (this.matchTimerInterval) {
             clearInterval(this.matchTimerInterval);
             this.matchTimerInterval = null;

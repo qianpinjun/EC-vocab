@@ -8,7 +8,8 @@
 // ============================================================================
 
 const ActivityTracker = {
-    IDLE_TIMEOUT_SEC: 15 * 60,     // 15 minutes doing nothing -> counted & auto-logout
+    IDLE_SOFT_SEC: 60,             // After 60s of no input, time counts as idle (not active/game!)
+    IDLE_TIMEOUT_SEC: 15 * 60,     // 15 minutes doing nothing -> counted once (never double-counted) & auto-logout
     WEB_OVERTIME_SEC: 60 * 60,     // 1 hour on the web -> alert + teacher/admin flag
     GAME_OVERTIME_SEC: 30 * 60,    // 30 minutes playing games -> alert + teacher/admin flag
     FIRST_CHECKPOINT_SEC: 20,      // Early checkpoint at 20s so short Safari/WeChat visits never show 0s
@@ -20,6 +21,7 @@ const ActivityTracker = {
     startedAt: '',
     lastInteractionMs: 0,
     lastActivityTickMs: 0,
+    currentIdleRunCredited: 0,
     activeSeconds: 0,
     idleSeconds: 0,
     gameSeconds: 0,
@@ -45,6 +47,7 @@ const ActivityTracker = {
         this.idleFired = false;
         this.lastInteractionMs = nowMs;
         this.lastActivityTickMs = nowMs;
+        this.currentIdleRunCredited = 0;
         this.secondsSinceCheckpoint = 0;
         this.firstCheckpointSent = false;
 
@@ -117,8 +120,9 @@ const ActivityTracker = {
         const markInteraction = () => {
             if (!this.active) return;
             const now = Date.now();
-            if (now - this.lastInteractionMs > 3000) {
+            if (now - this.lastInteractionMs > 2000) {
                 this.lastInteractionMs = now;
+                this.currentIdleRunCredited = 0;
             }
         };
         ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => {
@@ -134,25 +138,37 @@ const ActivityTracker = {
     _tick() {
         if (!this.active) return;
         const now = Date.now();
-        const deltaSec = Math.max(1, Math.min(10, Math.round((now - this.lastActivityTickMs) / 1000)));
+        const rawDeltaSec = Math.max(1, Math.round((now - this.lastActivityTickMs) / 1000));
         this.lastActivityTickMs = now;
 
         const idleElapsedSec = Math.floor((now - this.lastInteractionMs) / 1000);
 
-        // 1. 15-minute continuous inactivity rule: count those 15 minutes in & auto-logout!
+        // 1. 15-minute continuous inactivity rule:
+        //    Credit ONLY the uncredited remainder of the 15-minute idle stretch (ZERO double-counting!),
+        //    even if the laptop slept for hours (capped strictly at 15 min = 900s).
         if (idleElapsedSec >= this.IDLE_TIMEOUT_SEC && !this.idleFired) {
             this.idleFired = true;
-            this.idleSeconds += this.IDLE_TIMEOUT_SEC;
+            const remainingIdleToCredit = Math.max(0, this.IDLE_TIMEOUT_SEC - this.currentIdleRunCredited);
+            this.idleSeconds += remainingIdleToCredit;
+            this.currentIdleRunCredited = this.IDLE_TIMEOUT_SEC;
             this._persistSession();
             this._triggerIdleTimeoutLogout();
             return;
         }
 
-        // 2. Count active time & game time while tab is visible and not deeply idle
-        if (document.visibilityState === 'visible') {
-            this.activeSeconds += deltaSec;
+        // 2. Mutually exclusive active vs idle accounting (web_seconds === active + idle, never double-counted!)
+        if (document.visibilityState === 'visible' && idleElapsedSec < this.IDLE_SOFT_SEC) {
+            const activeAdd = Math.min(rawDeltaSec, 15);
+            this.activeSeconds += activeAdd;
             if (window.VocabGamesModule && typeof VocabGamesModule.isPlayingGame === 'function' && VocabGamesModule.isPlayingGame()) {
-                this.gameSeconds += deltaSec;
+                this.gameSeconds += activeAdd;
+            }
+        } else if (idleElapsedSec >= this.IDLE_SOFT_SEC) {
+            const maxCreditable = Math.max(0, Math.min(idleElapsedSec, this.IDLE_TIMEOUT_SEC) - this.currentIdleRunCredited);
+            const idleAdd = Math.min(rawDeltaSec, maxCreditable);
+            if (idleAdd > 0) {
+                this.idleSeconds += idleAdd;
+                this.currentIdleRunCredited += idleAdd;
             }
         }
 
@@ -182,7 +198,7 @@ const ActivityTracker = {
         this._persistSession();
 
         // 5. Periodic silent checkpoint (early 20s checkpoint + every 60s after)
-        this.secondsSinceCheckpoint += deltaSec;
+        this.secondsSinceCheckpoint += Math.min(rawDeltaSec, 60);
         const nextInterval = this.firstCheckpointSent ? this.CHECKPOINT_INTERVAL_SEC : this.FIRST_CHECKPOINT_SEC;
         if (this.secondsSinceCheckpoint >= nextInterval) {
             this.secondsSinceCheckpoint = 0;
@@ -244,10 +260,12 @@ const ActivityTracker = {
 
     async recordLogout(reason = 'manual_logout') {
         if (!this.active) return;
-        // Include any ongoing idle stretch up to logout if student sat idle for >= 15 min
+        // Credit only the uncredited remainder of an idle stretch up to 15 min (never double-count!)
         const idleElapsedSec = Math.floor((Date.now() - this.lastInteractionMs) / 1000);
         if (idleElapsedSec >= this.IDLE_TIMEOUT_SEC && !this.idleFired) {
-            this.idleSeconds += this.IDLE_TIMEOUT_SEC;
+            const rem = Math.max(0, this.IDLE_TIMEOUT_SEC - this.currentIdleRunCredited);
+            this.idleSeconds += rem;
+            this.currentIdleRunCredited = this.IDLE_TIMEOUT_SEC;
         }
         await this._flushToServer(reason, true);
         this.stop();

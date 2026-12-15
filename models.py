@@ -616,6 +616,7 @@ class AdminModel:
                 'last_login_device': r['last_login_device'] or '',
                 'last_login_at': r['last_login_at'] or '',
                 'wrong_question_count': int(r['wrong_question_count'] or 0),
+                'total_wrong_count': max(int(r['wrong_question_count'] or 0), max(0, vr - vc) + max(0, gc - gok)),
                 'question_log_count': int(r['question_log_count'] or 0),
                 'over_1h_count': int(r['over_1h_count'] or 0),
                 'over_30m_game_count': int(r['over_30m_game_count'] or 0),
@@ -1203,6 +1204,7 @@ class ClassModel:
                 'total_score': score,
                 'last_active_at': r['last_active_at'] or '',
                 'wrong_question_count': int(r['wrong_question_count'] or 0),
+                'total_wrong_count': max(int(r['wrong_question_count'] or 0), max(0, vr - vc) + max(0, gc - gok)),
                 'question_log_count': int(r['question_log_count'] or 0),
                 'over_1h_count': int(r['over_1h_count'] or 0),
                 'over_30m_game_count': int(r['over_30m_game_count'] or 0),
@@ -1501,6 +1503,23 @@ class TrackingModel:
             speed_alerts = [{'code': 'speed_anomaly', 'created_at': r['created_at'] or ''} for r in cur.fetchall()]
 
             cur.execute("""
+                SELECT event_type, ip_address, device_label, success, created_at
+                FROM login_logs
+                WHERE LOWER(username) = LOWER(?)
+                ORDER BY id DESC LIMIT 20
+            """, (u['username'],))
+            login_hist = [
+                {
+                    'event_type': r['event_type'] or 'login',
+                    'ip_address': r['ip_address'] or '',
+                    'device_label': r['device_label'] or 'Unknown Device',
+                    'success': bool(r['success']),
+                    'created_at': r['created_at'] or '',
+                }
+                for r in cur.fetchall()
+            ]
+
+            cur.execute("""
                 SELECT COALESCE(vocab_reviewed, 0) AS vr, COALESCE(vocab_correct, 0) AS vc,
                        COALESCE(grammar_completed, 0) AS gc, COALESCE(grammar_correct, 0) AS gok,
                        COALESCE(last_active_at, '') AS last_active_at
@@ -1560,6 +1579,7 @@ class TrackingModel:
             'role': u['role'],
             'summary': {
                 'wrong_question_count': len(wrongs),
+                'total_wrong_count': max(len(wrongs), historical_stats['total_wrong']),
                 'question_log_count': len(q_logs),
                 'total_web_seconds': total_web,
                 'total_game_seconds': total_game,
@@ -1574,4 +1594,5 @@ class TrackingModel:
             'question_logs': q_logs,
             'activity_sessions': sessions,
             'activity_alerts': speed_alerts,
+            'login_history': login_hist,
         }
