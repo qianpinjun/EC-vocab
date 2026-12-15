@@ -956,10 +956,16 @@ function extractHistoricalStats(d: Record<string, any>) {
     }
   }
   practicedWords = wordAgg.size;
+  const historicalPracticedWords = Array.from(wordAgg.values())
+    .sort((a, b) => ((b.wrong_count + b.correct_count) - (a.wrong_count + a.correct_count)) || a.word.localeCompare(b.word))
+    .slice(0, 200);
   const historicalWrongWords = Array.from(wordAgg.values())
     .filter((w) => w.wrong_count > 0)
     .sort((a, b) => (b.wrong_count - a.wrong_count) || a.word.localeCompare(b.word))
     .slice(0, 150);
+  const historicalGrammarIds = Array.isArray(st.grammar_unique_ids)
+    ? Array.from(new Set(st.grammar_unique_ids.map((x: any) => String(x || '').trim()).filter(Boolean))).sort()
+    : [];
 
   return {
     vocab_reviewed: vr,
@@ -974,7 +980,9 @@ function extractHistoricalStats(d: Record<string, any>) {
     practiced_word_count: practicedWords,
     wrong_word_count: historicalWrongWords.length,
     last_active_at: String(st.last_active_at || ''),
+    historical_practiced_words: historicalPracticedWords,
     historical_wrong_words: historicalWrongWords,
+    historical_grammar_ids: historicalGrammarIds,
   };
 }
 

@@ -1540,7 +1540,7 @@ class TrackingModel:
         vc = min(vr, int(st_row['vc'])) if st_row else 0
         gc = int(st_row['gc']) if st_row else 0
         gok = min(gc, int(st_row['gok'])) if st_row else 0
-        hist_wrong_words = [
+        hist_practiced_words = [
             {
                 'word': r['word'],
                 'meaning': r['meaning'] or '',
@@ -1548,8 +1548,9 @@ class TrackingModel:
                 'correct_count': int(r['wc'] or 0),
                 'mastered': bool(r['m']),
             }
-            for r in practiced_rows if int(r['ww'] or 0) > 0
-        ][:150]
+            for r in practiced_rows
+        ][:200]
+        hist_wrong_words = [w for w in hist_practiced_words if w['wrong_count'] > 0][:150]
         historical_stats = {
             'vocab_reviewed': vr,
             'vocab_correct': vc,
@@ -1563,7 +1564,9 @@ class TrackingModel:
             'practiced_word_count': len(practiced_rows),
             'wrong_word_count': len(hist_wrong_words),
             'last_active_at': st_row['last_active_at'] if st_row else '',
+            'historical_practiced_words': hist_practiced_words,
             'historical_wrong_words': hist_wrong_words,
+            'historical_grammar_ids': [],
         }
 
         total_web = sum(int(s.get('web_seconds') or 0) for s in sessions)
