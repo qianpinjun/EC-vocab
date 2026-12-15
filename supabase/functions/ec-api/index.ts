@@ -420,13 +420,13 @@ function validateAndSanitizeSyncStore(
   const dm5m = prevVelLog.reduce((s, e) => s + e.dm, 0) + dm;
 
   // Tightened anti-cheat ceilings per single sync, short burst & rolling 5-minute window
-  if (deltaVr > 45 || deltaGc > 35 || deltaMastered > 30) {
+  if (deltaVr > 40 || deltaGc > 30 || deltaMastered > 25) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Impossible Single-Sync Jump)' };
   }
-  if (elapsedSec < 20 && (deltaVr > 18 || deltaGc > 15 || deltaMastered > 15)) {
+  if (elapsedSec < 20 && (deltaVr > 15 || deltaGc > 12 || deltaMastered > 12)) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (Superhuman Speed Burst)' };
   }
-  if (dv5m > 120 || dg5m > 90 || dm5m > 80) {
+  if (dv5m > 90 || dg5m > 70 || dm5m > 60) {
     return { ok: false, cheatReason: 'Leaderboard Score Tampering (5-Min Velocity Cap Exceeded)' };
   }
 
@@ -434,9 +434,9 @@ function validateAndSanitizeSyncStore(
     ? [...prevVelLog, { ts: nowMs, dv, dg, dm }].slice(-50)
     : prevVelLog.slice(-50);
 
-  // Soft suspicious velocity flag (logs anomaly for teachers/admins without dropping legit student work)
+  // Soft suspicious velocity flag (>=45 vocab or >=35 grammar in 5 min, or fast burst)
   const isSuspiciousSpeed = (dv > 0 || dg > 0) && (
-    dv5m >= 70 || dg5m >= 50 || (elapsedSec < 15 && (dv >= 10 || dg >= 8))
+    dv5m >= 45 || dg5m >= 35 || (elapsedSec < 15 && (dv >= 8 || dg >= 6))
   );
   let speedAnomaly: { vocab_5m: number; grammar_5m: number; delta_v: number; delta_g: number } | undefined = undefined;
   const nextAlerts: Array<Record<string, any>> = Array.isArray(prev.activity_alerts) ? (prev.activity_alerts as any[]).slice() : [];
@@ -458,8 +458,8 @@ function validateAndSanitizeSyncStore(
     }
   }
 
-  const rawWrongs = Array.isArray(incoming.wrong_questions) ? incoming.wrong_questions : (Array.isArray(prev.wrong_questions) ? prev.wrong_questions : []);
-  const cleanWrongs = rawWrongs.slice(0, 250).map((item: any) => ({
+  // Merge (never allow stale cached clients to wipe previously persisted wrong_questions or question_logs!)
+  const sanitizeWrongItem = (item: any) => ({
     type: ['vocab', 'vocab_game', 'grammar'].includes(String(item?.type || '')) ? String(item.type) : 'vocab',
     word: String(item?.word || '').slice(0, 120),
     meaning: String(item?.meaning || '').slice(0, 240),
@@ -469,10 +469,8 @@ function validateAndSanitizeSyncStore(
     diagnosis: String(item?.diagnosis || '').slice(0, 300),
     mode: String(item?.mode || '').slice(0, 80),
     created_at: String(item?.created_at || nowIso).slice(0, 40),
-  }));
-
-  const rawQLogs = Array.isArray(incoming.question_logs) ? incoming.question_logs : (Array.isArray(prev.question_logs) ? prev.question_logs : []);
-  const cleanQLogs = rawQLogs.slice(0, 500).map((item: any) => ({
+  });
+  const sanitizeQLogItem = (item: any) => ({
     type: ['vocab', 'vocab_game', 'grammar'].includes(String(item?.type || '')) ? String(item.type) : 'vocab',
     word: String(item?.word || '').slice(0, 120),
     meaning: String(item?.meaning || '').slice(0, 200),
@@ -483,7 +481,207 @@ function validateAndSanitizeSyncStore(
     diagnosis: String(item?.diagnosis || '').slice(0, 260),
     mode: String(item?.mode || '').slice(0, 80),
     created_at: String(item?.created_at || nowIso).slice(0, 40),
-  }));
+  });
+
+  const prevWrongs = Array.isArray(prev.wrong_questions) ? (prev.wrong_questions as any[]).map(sanitizeWrongItem) : [];
+  const inWrongs = Array.isArray(incoming.wrong_questions) ? (incoming.wrong_questions as any[]).map(sanitizeWrongItem) : [];
+  const prevWrongKeys = new Set(prevWrongs.map((x) => `${x.created_at}|${x.type}|${x.word}|${x.chosen}`));
+  const newlyAddedClientWrongs = inWrongs.filter((x) => !prevWrongKeys.has(`${x.created_at}|${x.type}|${x.word}|${x.chosen}`));
+  const mergedWrongs: Array<Record<string, any>> = [...newlyAddedClientWrongs, ...prevWrongs];
+
+  const prevQLogs = Array.isArray(prev.question_logs) ? (prev.question_logs as any[]).map(sanitizeQLogItem) : [];
+  const inQLogs = Array.isArray(incoming.question_logs) ? (incoming.question_logs as any[]).map(sanitizeQLogItem) : [];
+  const prevQLogKeys = new Set(prevQLogs.map((x) => `${x.created_at}|${x.type}|${x.word}|${x.chosen}|${x.is_correct}`));
+  const newlyAddedClientQLogs = inQLogs.filter((x) => !prevQLogKeys.has(`${x.created_at}|${x.type}|${x.word}|${x.chosen}|${x.is_correct}`));
+  const mergedQLogs: Array<Record<string, any>> = [...newlyAddedClientQLogs, ...prevQLogs];
+
+  // Unbypassable server-side diff reconciliation:
+  // If a student's stats/words increased (e.g. stale cached Safari tab or direct sync) without matching client logs,
+  // automatically synthesize timestamped question_logs & wrong_questions from the exact word/grammar diff!
+  if (dv > 0 || dg > 0) {
+    const prevWordById = new Map<number, any>();
+    for (const pw of prevWords as any[]) {
+      if (pw && pw.id !== undefined && pw.id !== null) prevWordById.set(Number(pw.id), pw);
+    }
+    const synthQLogs: Array<Record<string, any>> = [];
+    const synthWrongs: Array<Record<string, any>> = [];
+    let neededQ = Math.max(0, (dv + dg) - newlyAddedClientQLogs.length);
+    const prevVc = Math.min(prevVr, Math.max(Number(prevStats.vocab_correct || 0), prevWords.reduce((a: number, w: any) => a + Number(w?.correct_count || 0), 0)));
+    const prevGok = Math.min(prevGc, Number(prevStats.grammar_correct || 0));
+    const vocabWrongDelta = Math.max(0, (Math.max(vr, wordAtt) - Math.max(vc, wordOk)) - (prevVr - prevVc));
+    const grammarWrongDelta = Math.max(0, (gc - gok) - (prevGc - prevGok));
+    let neededW = Math.max(0, (vocabWrongDelta + grammarWrongDelta) - newlyAddedClientWrongs.length);
+
+    if (neededQ > 0 || neededW > 0) {
+      for (const w of words as any[]) {
+        if (neededQ <= 0 && neededW <= 0) break;
+        const pw = prevWordById.get(Number(w?.id));
+        const dc = Math.max(0, Math.floor(Number(w?.correct_count || 0)) - Math.floor(Number(pw?.correct_count || 0)));
+        const dw = Math.max(0, Math.floor(Number(w?.wrong_count || 0)) - Math.floor(Number(pw?.wrong_count || 0)));
+        const wText = String(w?.word || '').slice(0, 120);
+        const mText = String(w?.meaning || '').slice(0, 200);
+        for (let i = 0; i < dw && (neededQ > 0 || neededW > 0); i++) {
+          if (neededQ > 0) {
+            synthQLogs.push({
+              type: 'vocab',
+              word: wText,
+              meaning: mText,
+              prompt: `词汇作答 · ${wText}`,
+              chosen: '答错（服务端自动补录）',
+              correct: `${wText} (${mText})`,
+              is_correct: false,
+              diagnosis: '',
+              mode: '词汇训练 · 服务端同步记录',
+              created_at: nowIso,
+            });
+            neededQ--;
+          }
+          if (neededW > 0) {
+            synthWrongs.push({
+              type: 'vocab',
+              word: wText,
+              meaning: mText,
+              prompt: `词汇作答 · ${wText}`,
+              chosen: '答错（服务端自动补录）',
+              correct: `${wText} (${mText})`,
+              diagnosis: '',
+              mode: '词汇训练 · 服务端同步记录',
+              created_at: nowIso,
+            });
+            neededW--;
+          }
+        }
+        for (let i = 0; i < dc && neededQ > 0; i++) {
+          synthQLogs.push({
+            type: 'vocab',
+            word: wText,
+            meaning: mText,
+            prompt: `词汇作答 · ${wText}`,
+            chosen: `${wText} (${mText})`,
+            correct: `${wText} (${mText})`,
+            is_correct: true,
+            diagnosis: '',
+            mode: '词汇训练 · 服务端同步记录',
+            created_at: nowIso,
+          });
+          neededQ--;
+        }
+      }
+      // Fallback for grammar delta not already logged by client
+      if (dg > 0 && (neededQ > 0 || neededW > 0)) {
+        const prevUniqSet = new Set(Array.isArray(prevStats.grammar_unique_ids) ? prevStats.grammar_unique_ids.map(String) : []);
+        const newGIds = validUniq.filter((id) => !prevUniqSet.has(id));
+        const gOkDelta = Math.max(0, dg - grammarWrongDelta);
+        for (let i = 0; i < grammarWrongDelta && (neededQ > 0 || neededW > 0); i++) {
+          const tag = newGIds[i] || 'Packet 4 Grammar';
+          if (neededQ > 0) {
+            synthQLogs.push({
+              type: 'grammar',
+              word: tag,
+              meaning: 'Packet 4 Grammar',
+              prompt: `语法作答 · ${tag}`,
+              chosen: '答错（服务端自动补录）',
+              correct: '详见语法解析',
+              is_correct: false,
+              diagnosis: '',
+              mode: '语法 Packet 4 · 服务端同步记录',
+              created_at: nowIso,
+            });
+            neededQ--;
+          }
+          if (neededW > 0) {
+            synthWrongs.push({
+              type: 'grammar',
+              word: tag,
+              meaning: 'Packet 4 Grammar',
+              prompt: `语法作答 · ${tag}`,
+              chosen: '答错（服务端自动补录）',
+              correct: '详见语法解析',
+              is_correct: false,
+              diagnosis: '',
+              mode: '语法 Packet 4 · 服务端同步记录',
+              created_at: nowIso,
+            });
+            neededW--;
+          }
+        }
+        for (let i = 0; i < gOkDelta && neededQ > 0; i++) {
+          const tag = newGIds[grammarWrongDelta + i] || 'Packet 4 Grammar';
+          synthQLogs.push({
+            type: 'grammar',
+            word: tag,
+            meaning: 'Packet 4 Grammar',
+            prompt: `语法作答 · ${tag}`,
+            chosen: '回答正确',
+            correct: '回答正确',
+            is_correct: true,
+            diagnosis: '',
+            mode: '语法 Packet 4 · 服务端同步记录',
+            created_at: nowIso,
+          });
+          neededQ--;
+        }
+      }
+      if (synthQLogs.length > 0) mergedQLogs.unshift(...synthQLogs);
+      if (synthWrongs.length > 0) mergedWrongs.unshift(...synthWrongs);
+    }
+  }
+
+  const cleanWrongs = mergedWrongs.slice(0, 250);
+  const cleanQLogs = mergedQLogs.slice(0, 500);
+
+  // Unbypassable server-side session duration fallback:
+  // If student is answering questions (dv > 0 || dg > 0) and client ActivityTracker hasn't checked in recently
+  // (e.g. stale Safari cache or <20s brief session), accumulate active web time directly on the server!
+  const nextSessions: Array<Record<string, any>> = Array.isArray(prev.activity_sessions)
+    ? (prev.activity_sessions as any[]).map((s) => ({ ...s }))
+    : [];
+  let nextTotalWeb = typeof prev.total_web_seconds === 'number'
+    ? prev.total_web_seconds
+    : nextSessions.reduce((a, s) => a + Math.max(0, Number(s?.web_seconds || 0)), 0);
+
+  if (dv > 0 || dg > 0) {
+    const latest = nextSessions[0];
+    const latestUpdMs = latest ? (Date.parse(String(latest.updated_at || latest.started_at || '')) || 0) : 0;
+    const clientTrackerActive = Boolean(
+      latest &&
+      !String(latest.session_id || '').startsWith('srv_') &&
+      (nowMs - latestUpdMs) <= 150_000 &&
+      Number(latest.web_seconds || 0) > 0,
+    );
+    if (!clientTrackerActive) {
+      if (latest && String(latest.session_id || '').startsWith('srv_') && (nowMs - latestUpdMs) <= 900_000) {
+        const addSec = Math.max(3, Math.min(900, Math.round((nowMs - latestUpdMs) / 1000)));
+        latest.web_seconds = Number(latest.web_seconds || 0) + addSec;
+        latest.active_seconds = Number(latest.active_seconds || 0) + addSec;
+        latest.updated_at = nowIso;
+        if (latest.web_seconds >= 3600) {
+          const al = Array.isArray(latest.alerts) ? latest.alerts.slice() : [];
+          if (!al.includes('over_1h_web')) al.push('over_1h_web');
+          latest.alerts = al;
+        }
+      } else {
+        const lastLoginMs = Date.parse(String((prev.last_login as any)?.at || '')) || 0;
+        const seedStartMs = (lastLoginMs > 0 && (nowMs - lastLoginMs) <= 900_000)
+          ? lastLoginMs
+          : ((prevUpdatedAt && (nowMs - Date.parse(prevUpdatedAt)) <= 900_000) ? Date.parse(prevUpdatedAt) : (nowMs - Math.max(5, (dv + dg) * 4) * 1000));
+        const initSec = Math.max(4, Math.min(900, Math.round((nowMs - seedStartMs) / 1000)));
+        nextSessions.unshift({
+          session_id: `srv_${nowMs}`,
+          started_at: new Date(seedStartMs).toISOString(),
+          updated_at: nowIso,
+          logout_at: '',
+          reason: 'server_sync_tracked',
+          web_seconds: initSec,
+          active_seconds: initSec,
+          idle_seconds: 0,
+          game_seconds: 0,
+          alerts: [],
+        });
+      }
+      nextTotalWeb = nextSessions.slice(0, 40).reduce((a, s) => a + Math.max(0, Number(s?.web_seconds || 0)), 0);
+    }
+  }
 
   const sanitized: Record<string, unknown> = {
     ...incoming,
@@ -509,10 +707,10 @@ function validateAndSanitizeSyncStore(
   if (prev.last_login) sanitized.last_login = prev.last_login;
   if (prev.last_resume_logged_at) sanitized.last_resume_logged_at = prev.last_resume_logged_at;
   if (Array.isArray(prev.login_history)) sanitized.login_history = prev.login_history;
-  if (Array.isArray(prev.activity_sessions)) sanitized.activity_sessions = prev.activity_sessions;
+  if (nextSessions.length > 0 || Array.isArray(prev.activity_sessions)) sanitized.activity_sessions = nextSessions.slice(0, 40);
   if (nextAlerts.length > 0 || Array.isArray(prev.activity_alerts)) sanitized.activity_alerts = nextAlerts.slice(0, 50);
   if (prev.last_logout_at) sanitized.last_logout_at = prev.last_logout_at;
-  if (typeof prev.total_web_seconds === 'number') sanitized.total_web_seconds = prev.total_web_seconds;
+  if (nextTotalWeb > 0 || typeof prev.total_web_seconds === 'number') sanitized.total_web_seconds = Math.round(nextTotalWeb);
   if (typeof prev.total_game_seconds === 'number') sanitized.total_game_seconds = prev.total_game_seconds;
   return { ok: true, speedAnomaly, sanitized };
 }
@@ -709,6 +907,67 @@ async function getAuthSession(req: Request, includeFullData = false) {
     class_id: classId,
     class_name: className,
     user_data: userData,
+  };
+}
+
+function extractHistoricalStats(d: Record<string, any>) {
+  const words = Array.isArray(d.words) ? d.words : [];
+  const st = (d.stats && typeof d.stats === 'object') ? d.stats : {};
+  const wordAtt = words.reduce((a: number, w: any) => a + Number(w?.correct_count || 0) + Number(w?.wrong_count || 0), 0);
+  const wordOk = words.reduce((a: number, w: any) => a + Number(w?.correct_count || 0), 0);
+  const vr = Math.max(Number(st.vocab_reviewed || 0), wordAtt);
+  const vc = Math.min(vr, Math.max(Number(st.vocab_correct || 0), wordOk));
+  const vw = Math.max(0, vr - vc);
+  const gc = Number(st.grammar_completed || 0);
+  const gok = Math.min(gc, Number(st.grammar_correct || 0));
+  const gw = Math.max(0, gc - gok);
+  const mastered = new Set(words.filter((w: any) => w?.mastered).map((w: any) => String(w?.word || '').toLowerCase())).size;
+
+  // Aggregate unique words that have historical wrong_count > 0 (or practiced counts)
+  const wordAgg = new Map<string, { word: string; meaning: string; wrong_count: number; correct_count: number; mastered: boolean }>();
+  let practicedWords = 0;
+  for (const w of words as any[]) {
+    const key = String(w?.word || '').trim().toLowerCase();
+    if (!key) continue;
+    const wc = Math.max(0, Number(w?.correct_count || 0));
+    const ww = Math.max(0, Number(w?.wrong_count || 0));
+    if (wc + ww === 0) continue;
+    const prev = wordAgg.get(key);
+    if (!prev) {
+      wordAgg.set(key, {
+        word: String(w.word || ''),
+        meaning: String(w.meaning || ''),
+        wrong_count: ww,
+        correct_count: wc,
+        mastered: Boolean(w.mastered),
+      });
+    } else {
+      prev.wrong_count += ww;
+      prev.correct_count += wc;
+      prev.mastered = prev.mastered || Boolean(w.mastered);
+      if (!prev.meaning && w.meaning) prev.meaning = String(w.meaning);
+    }
+  }
+  practicedWords = wordAgg.size;
+  const historicalWrongWords = Array.from(wordAgg.values())
+    .filter((w) => w.wrong_count > 0)
+    .sort((a, b) => (b.wrong_count - a.wrong_count) || a.word.localeCompare(b.word))
+    .slice(0, 150);
+
+  return {
+    vocab_reviewed: vr,
+    vocab_correct: vc,
+    vocab_wrong: vw,
+    vocab_mastered: mastered,
+    grammar_completed: gc,
+    grammar_correct: gok,
+    grammar_wrong: gw,
+    total_questions: vr + gc,
+    total_wrong: vw + gw,
+    practiced_word_count: practicedWords,
+    wrong_word_count: historicalWrongWords.length,
+    last_active_at: String(st.last_active_at || ''),
+    historical_wrong_words: historicalWrongWords,
   };
 }
 
@@ -1564,6 +1823,7 @@ Deno.serve(async (req: Request) => {
           success: true,
           username: String(row.display_name || row.username || k),
           summary: extractTrackingSummary(d),
+          historical_stats: extractHistoricalStats(d),
           wrong_questions: Array.isArray(d.wrong_questions) ? d.wrong_questions : [],
           question_logs: Array.isArray(d.question_logs) ? d.question_logs : [],
           activity_sessions: Array.isArray(d.activity_sessions) ? d.activity_sessions : [],
@@ -2142,6 +2402,7 @@ Deno.serve(async (req: Request) => {
           success: true,
           username: String(row.display_name || row.username || targetKey),
           summary: extractTrackingSummary(d),
+          historical_stats: extractHistoricalStats(d),
           wrong_questions: Array.isArray(d.wrong_questions) ? d.wrong_questions : [],
           question_logs: Array.isArray(d.question_logs) ? d.question_logs : [],
           activity_sessions: Array.isArray(d.activity_sessions) ? d.activity_sessions : [],

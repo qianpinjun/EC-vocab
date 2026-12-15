@@ -1001,14 +1001,20 @@ const AdminModule = {
                 ? await API.teacher.getStudentTracking(studentId)
                 : await API.admin.getStudentTracking(studentId);
             const sum = res.summary || {};
+            const hist = res.historical_stats || null;
             const wrongs = Array.isArray(res.wrong_questions) ? res.wrong_questions : [];
             const qLogs = Array.isArray(res.question_logs) ? res.question_logs : [];
             const sessions = Array.isArray(res.activity_sessions) ? res.activity_sessions : [];
+            const histTotalQ = hist ? Number(hist.total_questions || 0) : 0;
+            const histTotalW = hist ? Number(hist.total_wrong || 0) : 0;
+            const histWrongWords = (hist && Array.isArray(hist.historical_wrong_words)) ? hist.historical_wrong_words : [];
 
-            document.getElementById('trkStatWrongs').textContent = `${qLogs.length} 题 / ${wrongs.length} 错`;
+            const displayTotalQ = Math.max(histTotalQ, qLogs.length);
+            const displayTotalW = Math.max(histTotalW, wrongs.length);
+            document.getElementById('trkStatWrongs').textContent = `${displayTotalQ} 题 / ${displayTotalW} 错`;
             document.getElementById('trkStatWebTime').textContent = this.fmtDuration(sum.total_web_seconds || 0);
             document.getElementById('trkStatGameTime').textContent = this.fmtDuration(sum.total_game_seconds || 0);
-            document.getElementById('trkStatLastLogout').textContent = sum.last_logout_at ? this.fmtExactTime(sum.last_logout_at) : '—';
+            document.getElementById('trkStatLastLogout').textContent = sum.last_logout_at ? this.fmtExactTime(sum.last_logout_at) : (hist?.last_active_at ? `活跃 ${this.fmtTime(hist.last_active_at)}` : '—');
 
             const alertWrap = document.getElementById('trackingAlertSummary');
             const speedAlerts = (Array.isArray(res.activity_alerts) ? res.activity_alerts : []).filter(a => a && a.code === 'speed_anomaly');
@@ -1025,6 +1031,25 @@ const AdminModule = {
 
             const typeLabels = { vocab: '词汇测验', vocab_game: '闪卡/词游', grammar: '语法 Packet 4' };
 
+            const buildHistSummaryBanner = () => {
+                if (!hist || histTotalQ <= 0) return '';
+                const preLogCount = Math.max(0, histTotalQ - qLogs.length);
+                if (preLogCount <= 0 && qLogs.length > 0) return '';
+                return `
+                    <div class="tracking-hist-card">
+                        <div class="tracking-hist-card-head">
+                            <strong><i class="fa-solid fa-clock-rotate-left"></i> 历史累计刷题统计（逐题日志开启前未含逐秒时间戳）</strong>
+                            <span style="font-size:0.74rem; color:var(--text-muted);">已覆盖 ${hist.practiced_word_count || 0} 个词汇 · 历史错词 ${hist.wrong_word_count || 0} 个</span>
+                        </div>
+                        <div class="tracking-hist-metrics">
+                            <span>词汇刷题：<b>${hist.vocab_reviewed || 0} 题</b>（对 ${hist.vocab_correct || 0} / 错 ${hist.vocab_wrong || 0}）</span>
+                            <span>已掌握：<b>${hist.vocab_mastered || 0} 词</b></span>
+                            <span>语法刷题：<b>${hist.grammar_completed || 0} 题</b>（对 ${hist.grammar_correct || 0} / 错 ${hist.grammar_wrong || 0}）</span>
+                        </div>
+                    </div>
+                `;
+            };
+
             // Render Tab 0: Full chronological question logs (both correct & wrong)
             let qTypeFilter = 'all';
             let qResFilter = 'all';
@@ -1039,14 +1064,15 @@ const AdminModule = {
                 if (countEl) {
                     const okN = rows.filter(r => r.is_correct === true).length;
                     const errN = rows.length - okN;
-                    countEl.textContent = `共 ${rows.length} 条 · 对 ${okN} / 错 ${errN}`;
+                    countEl.textContent = `逐题日志 ${rows.length} 条 · 对 ${okN} / 错 ${errN}`;
                 }
 
+                const histHtml = (qTypeFilter === 'all' && qResFilter === 'all') ? buildHistSummaryBanner() : '';
                 if (!rows.length) {
-                    qLogsListEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无该条件下的做题日志（学生完成任意词汇题、闪卡/词游或语法题后将按秒自动记录）。</div>';
+                    qLogsListEl.innerHTML = histHtml + '<div style="padding:1.25rem; text-align:center; color:var(--text-muted);">暂无新的逐题时间戳日志（学生之后完成的每一道词汇、闪卡/词游或语法题都将由前端与服务端双重实时记录）。</div>';
                     return;
                 }
-                qLogsListEl.innerHTML = rows.map(q => {
+                qLogsListEl.innerHTML = histHtml + rows.map(q => {
                     const ok = q.is_correct === true;
                     const resBadge = ok
                         ? '<span class="admin-status-pill status-active" style="font-size:0.7rem; padding:0.1rem 0.45rem;">✓ 正确</span>'
@@ -1096,11 +1122,37 @@ const AdminModule = {
             const renderWrongs = (filterType = 'all') => {
                 const listEl = document.getElementById('trackingWrongsList');
                 const rows = filterType === 'all' ? wrongs : wrongs.filter(w => w.type === filterType);
-                if (!rows.length) {
+                const showHistWords = (filterType === 'all' || filterType === 'vocab') && histWrongWords.length > 0;
+                const histWordsHtml = showHistWords ? `
+                    <div class="tracking-hist-card" style="margin-top:${rows.length ? '0.75rem' : '0'};">
+                        <div class="tracking-hist-card-head">
+                            <strong><i class="fa-solid fa-book-bookmark"></i> 历史累计错词明细（共 ${histWrongWords.length} 个词曾答错）</strong>
+                            <span style="font-size:0.74rem; color:var(--text-muted);">按历史错误次数排序</span>
+                        </div>
+                        <div style="display:flex; flex-direction:column; gap:0.4rem; margin-top:0.45rem;">
+                            ${histWrongWords.map(hw => `
+                                <div class="tracking-item-card" style="margin:0; padding:0.5rem 0.7rem;">
+                                    <div class="tracking-item-head">
+                                        <div>
+                                            <strong>${this.esc(hw.word)}</strong>
+                                            <span style="color:var(--text-secondary); margin-left:0.4rem;">${this.esc(hw.meaning || '')}</span>
+                                        </div>
+                                        <div style="display:flex; align-items:center; gap:0.4rem; font-size:0.75rem;">
+                                            <span class="tracking-chosen">错 ${hw.wrong_count} 次</span>
+                                            <span class="tracking-correct">对 ${hw.correct_count} 次</span>
+                                            ${hw.mastered ? '<span class="admin-status-pill status-active" style="font-size:0.68rem; padding:0.05rem 0.4rem;">已掌握</span>' : '<span class="admin-status-pill status-disabled" style="font-size:0.68rem; padding:0.05rem 0.4rem;">待巩固</span>'}
+                                        </div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                ` : '';
+                if (!rows.length && !histWordsHtml) {
                     listEl.innerHTML = '<div style="padding:1.5rem; text-align:center; color:var(--text-muted);">暂无该类别的错题记录。</div>';
                     return;
                 }
-                listEl.innerHTML = rows.map(w => `
+                const liveHtml = rows.map(w => `
                     <div class="tracking-item-card">
                         <div class="tracking-item-head">
                             <div>
@@ -1118,6 +1170,7 @@ const AdminModule = {
                         ${w.diagnosis ? `<div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.25rem;">诊断：${this.esc(w.diagnosis)}</div>` : ''}
                     </div>
                 `).join('');
+                listEl.innerHTML = liveHtml + histWordsHtml;
             };
 
             const filterBtns = document.querySelectorAll('#trackingWrongFilter .st-quick-btn');
@@ -1154,6 +1207,7 @@ const AdminModule = {
                     if (r === 'tab_close') return '关闭标签页离开';
                     if (r === 'over_1h_alert') return '触发在线超 1 小时预警';
                     if (r === 'over_30m_game_alert') return '触发词游超 30 分钟预警';
+                    if (r === 'server_sync_tracked') return '服务端自动估算学习会话';
                     return '在线学习中 / 定时快照';
                 };
                 sListEl.innerHTML = speedCardsHtml + sessions.map(s => {

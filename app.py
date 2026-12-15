@@ -594,8 +594,8 @@ def _check_answer_velocity(user_id, username, kind='vocab'):
     win.append(now_ts)
     _velocity_windows[key] = win[-150:]
     count_5m = len(win)
-    hard_cap = 120 if kind == 'vocab' else 90
-    soft_cap = 70 if kind == 'vocab' else 50
+    hard_cap = 90 if kind == 'vocab' else 70
+    soft_cap = 45 if kind == 'vocab' else 35
     ip = get_client_ip(request)
     ua = request.headers.get('User-Agent', '')
     if count_5m > hard_cap:

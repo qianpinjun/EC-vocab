@@ -1500,6 +1500,53 @@ class TrackingModel:
             """, (u['username'],))
             speed_alerts = [{'code': 'speed_anomaly', 'created_at': r['created_at'] or ''} for r in cur.fetchall()]
 
+            cur.execute("""
+                SELECT COALESCE(vocab_reviewed, 0) AS vr, COALESCE(vocab_correct, 0) AS vc,
+                       COALESCE(grammar_completed, 0) AS gc, COALESCE(grammar_correct, 0) AS gok,
+                       COALESCE(last_active_at, '') AS last_active_at
+                FROM user_stats WHERE user_id = ?
+            """, (uid,))
+            st_row = cur.fetchone()
+            cur.execute("""
+                SELECT word, meaning, SUM(COALESCE(wrong_count, 0)) AS ww,
+                       SUM(COALESCE(correct_count, 0)) AS wc, MAX(COALESCE(mastered, 0)) AS m
+                FROM words
+                WHERE user_id = ? AND (COALESCE(wrong_count, 0) > 0 OR COALESCE(correct_count, 0) > 0)
+                GROUP BY LOWER(word)
+                ORDER BY ww DESC, word COLLATE NOCASE ASC
+            """, (uid,))
+            practiced_rows = [dict(r) for r in cur.fetchall()]
+
+        vr = int(st_row['vr']) if st_row else 0
+        vc = min(vr, int(st_row['vc'])) if st_row else 0
+        gc = int(st_row['gc']) if st_row else 0
+        gok = min(gc, int(st_row['gok'])) if st_row else 0
+        hist_wrong_words = [
+            {
+                'word': r['word'],
+                'meaning': r['meaning'] or '',
+                'wrong_count': int(r['ww'] or 0),
+                'correct_count': int(r['wc'] or 0),
+                'mastered': bool(r['m']),
+            }
+            for r in practiced_rows if int(r['ww'] or 0) > 0
+        ][:150]
+        historical_stats = {
+            'vocab_reviewed': vr,
+            'vocab_correct': vc,
+            'vocab_wrong': max(0, vr - vc),
+            'vocab_mastered': sum(1 for r in practiced_rows if int(r['m'] or 0) > 0),
+            'grammar_completed': gc,
+            'grammar_correct': gok,
+            'grammar_wrong': max(0, gc - gok),
+            'total_questions': vr + gc,
+            'total_wrong': max(0, vr - vc) + max(0, gc - gok),
+            'practiced_word_count': len(practiced_rows),
+            'wrong_word_count': len(hist_wrong_words),
+            'last_active_at': st_row['last_active_at'] if st_row else '',
+            'historical_wrong_words': hist_wrong_words,
+        }
+
         total_web = sum(int(s.get('web_seconds') or 0) for s in sessions)
         total_game = sum(int(s.get('game_seconds') or 0) for s in sessions)
         last_logout = next((s['logout_at'] for s in sessions if s.get('logout_at')), '')
@@ -1522,6 +1569,7 @@ class TrackingModel:
                 'idle_timeout_count': idle_15,
                 'speed_anomaly_count': len(speed_alerts),
             },
+            'historical_stats': historical_stats,
             'wrong_questions': wrongs,
             'question_logs': q_logs,
             'activity_sessions': sessions,

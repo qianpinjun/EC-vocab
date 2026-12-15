@@ -11,7 +11,8 @@ const ActivityTracker = {
     IDLE_TIMEOUT_SEC: 15 * 60,     // 15 minutes doing nothing -> counted & auto-logout
     WEB_OVERTIME_SEC: 60 * 60,     // 1 hour on the web -> alert + teacher/admin flag
     GAME_OVERTIME_SEC: 30 * 60,    // 30 minutes playing games -> alert + teacher/admin flag
-    CHECKPOINT_INTERVAL_SEC: 120,  // Silent server checkpoint every 2 min
+    FIRST_CHECKPOINT_SEC: 20,      // Early checkpoint at 20s so short Safari/WeChat visits never show 0s
+    CHECKPOINT_INTERVAL_SEC: 60,   // Ongoing silent server checkpoint every 60s
 
     active: false,
     username: '',
@@ -25,6 +26,7 @@ const ActivityTracker = {
     alertsTriggered: new Set(),
     tickTimer: null,
     secondsSinceCheckpoint: 0,
+    firstCheckpointSent: false,
     listenersBound: false,
     idleFired: false,
 
@@ -44,6 +46,7 @@ const ActivityTracker = {
         this.lastInteractionMs = nowMs;
         this.lastActivityTickMs = nowMs;
         this.secondsSinceCheckpoint = 0;
+        this.firstCheckpointSent = false;
 
         if (restored) {
             this.sessionId = restored.sessionId;
@@ -178,10 +181,12 @@ const ActivityTracker = {
         this._updateLiveGameTimerBadge();
         this._persistSession();
 
-        // 5. Periodic silent checkpoint so closing laptop abruptly never loses time tracking
+        // 5. Periodic silent checkpoint (early 20s checkpoint + every 60s after)
         this.secondsSinceCheckpoint += deltaSec;
-        if (this.secondsSinceCheckpoint >= this.CHECKPOINT_INTERVAL_SEC) {
+        const nextInterval = this.firstCheckpointSent ? this.CHECKPOINT_INTERVAL_SEC : this.FIRST_CHECKPOINT_SEC;
+        if (this.secondsSinceCheckpoint >= nextInterval) {
             this.secondsSinceCheckpoint = 0;
+            this.firstCheckpointSent = true;
             this._flushToServer('active_checkpoint');
         }
     },
