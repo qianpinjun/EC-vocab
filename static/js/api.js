@@ -31,7 +31,13 @@ async function fetchJson(endpoint, options = {}) {
         if (data && data.neon_easter_egg && window.NeonShield) {
             NeonShield.handleServerPayload(data);
         }
-        if (response.status === 401 && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/register')) {
+        if (data && data.anti_addiction_banned && data.ban_until) {
+            try { localStorage.setItem('ec_aa_ban_until_v1', String(data.ban_until)); } catch (e) {}
+            if (window.ActivityTracker && typeof ActivityTracker.renderLoginCooldownBanner === 'function') {
+                ActivityTracker.renderLoginCooldownBanner();
+            }
+        }
+        if ((response.status === 401 || (response.status === 403 && data.anti_addiction_banned)) && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/register')) {
             if (typeof window.forceSessionLogout === 'function') {
                 window.forceSessionLogout(data.error || '账号登录状态已失效或已被管理员停用');
             }
@@ -414,12 +420,39 @@ const API = {
     tracking: {
         async recordQuestion(entry) {
             try {
+                if (window.ActivityTracker && typeof ActivityTracker.noteReviewedWord === 'function' && entry?.word) {
+                    ActivityTracker.noteReviewedWord(entry.word, entry.meaning || entry.correct || '', entry.type || 'vocab');
+                }
                 return await fetchJson('/student/question_log', {
                     method: 'POST',
                     body: JSON.stringify(entry || {})
                 });
             } catch (e) {
                 return { success: false };
+            }
+        },
+        async submitAntiAddiction(payload) {
+            try {
+                return await fetchJson('/student/anti_addiction', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+            } catch (e) {
+                return { success: false };
+            }
+        },
+        async getReviewCheckPool() {
+            try {
+                const listsRes = await API.vocab.getLists();
+                const lists = Array.isArray(listsRes?.lists) ? listsRes.lists : [];
+                const allWords = [];
+                for (const l of lists.slice(0, 8)) {
+                    const wr = await API.vocab.getWords(l.id).catch(() => null);
+                    if (wr && Array.isArray(wr.words)) allWords.push(...wr.words);
+                }
+                return { words: allWords, question_logs: [] };
+            } catch (e) {
+                return { words: [], question_logs: [] };
             }
         },
         async recordWrong(entry) {

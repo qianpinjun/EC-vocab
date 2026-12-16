@@ -53,6 +53,7 @@ def init_db():
             "ALTER TABLE users ADD COLUMN is_disabled INTEGER DEFAULT 0",
             "ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'student'",
             "ALTER TABLE users ADD COLUMN class_id INTEGER",
+            "ALTER TABLE users ADD COLUMN anti_addiction_ban_until TEXT DEFAULT ''",
         ):
             try:
                 cur.execute(col_sql)

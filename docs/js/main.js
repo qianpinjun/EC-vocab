@@ -457,6 +457,9 @@ function setAuthenticatedUI(user) {
         if (otBar) otBar.style.display = 'none';
         if (window.OnboardingModule) OnboardingModule.finish(false);
         if (authGate) authGate.style.display = 'block';
+        if (window.ActivityTracker && typeof ActivityTracker.renderLoginCooldownBanner === 'function') {
+            ActivityTracker.renderLoginCooldownBanner();
+        }
         if (mainNav) mainNav.style.display = 'none';
         if (userHeaderBox) userHeaderBox.style.display = 'none';
         if (mainWorkspace) mainWorkspace.style.display = 'none';

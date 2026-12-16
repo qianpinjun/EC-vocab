@@ -160,6 +160,8 @@ const AdminModule = {
         if (ev === 'disabled') return '<span class="admin-event-tag ev-disabled">停用拦截</span>';
         if (ev === 'hack_attempt') return '<span class="admin-event-tag ev-disabled">入侵拦截</span>';
         if (ev === 'speed_anomaly') return '<span class="admin-event-tag ev-disabled">异常刷题速率</span>';
+        if (ev === 'anti_addiction_ban') return '<span class="admin-event-tag ev-disabled">防沉迷封禁10m</span>';
+        if (ev === 'anti_addiction_pass') return '<span class="admin-event-tag ev-resume">防沉迷抽测通过</span>';
         if (ev === 'session_resume') return '<span class="admin-event-tag ev-resume">自动续登</span>';
         if (ev === 'tab_close') return '<span class="admin-event-tag ev-leave">关闭离开</span>';
         if (ev === 'logout') return '<span class="admin-event-tag ev-login">主动登出</span>';
@@ -381,6 +383,11 @@ const AdminModule = {
                 if (a.over_30m_game_count > 0) trkBadges.push(`<span class="track-alert-pill is-game" title="游玩词汇游戏超过 30 分钟">🎮 词游>30m</span>`);
                 if (a.idle_timeout_count > 0) trkBadges.push(`<span class="track-alert-pill is-idle" title="15 分钟无操作自动登出">💤 15m静默×${a.idle_timeout_count}</span>`);
                 if (a.speed_anomaly_count > 0) trkBadges.push(`<span class="track-alert-pill is-speed" title="短时间刷题速率异常偏高">⚡ 刷题过快×${a.speed_anomaly_count}</span>`);
+                if (a.anti_addiction_ban_until && Date.parse(a.anti_addiction_ban_until) > Date.now()) {
+                    trkBadges.push(`<span class="track-alert-pill is-speed" title="正在 10 分钟防沉迷冷却中">🔒 防沉迷冷却中</span>`);
+                } else if (a.anti_addiction_ban_count > 0) {
+                    trkBadges.push(`<span class="track-alert-pill is-game" title="30 分钟防沉迷抽测未达 60% 触发 10 分钟封禁">🛡️ 防沉迷封禁×${a.anti_addiction_ban_count}</span>`);
+                }
             }
             const trkBadgesHtml = trkBadges.length ? `<div style="display:flex; gap:0.3rem; flex-wrap:wrap; margin-top:0.25rem;">${trkBadges.join('')}</div>` : '';
 
@@ -1028,14 +1035,18 @@ const AdminModule = {
                 : (hist?.last_active_at ? `最近做题 ${this.fmtTime(hist.last_active_at)}` : '—');
 
             const alertWrap = document.getElementById('trackingAlertSummary');
-            const speedAlerts = (Array.isArray(res.activity_alerts) ? res.activity_alerts : []).filter(a => a && a.code === 'speed_anomaly');
+            const allAlerts = Array.isArray(res.activity_alerts) ? res.activity_alerts : [];
+            const speedAlerts = allAlerts.filter(a => a && a.code === 'speed_anomaly');
+            const aaAlerts = allAlerts.filter(a => a && (a.code === 'anti_addiction_ban' || a.code === 'anti_addiction_pass'));
             const speedCount = Math.max(Number(sum.speed_anomaly_count || 0), speedAlerts.length);
+            const aaBanCount = Math.max(Number(sum.anti_addiction_ban_count || 0), aaAlerts.filter(a => a.code === 'anti_addiction_ban').length);
             if (alertWrap) {
                 const pills = [];
                 if (sum.over_1h_count > 0) pills.push(`<span class="track-alert-pill is-web">⏰ 在线超 1 小时预警：${sum.over_1h_count} 次</span>`);
                 if (sum.over_30m_game_count > 0) pills.push(`<span class="track-alert-pill is-game">🎮 词游超 30 分钟预警：${sum.over_30m_game_count} 次</span>`);
                 if (sum.idle_timeout_count > 0) pills.push(`<span class="track-alert-pill is-idle">💤 15 分钟无操作登出（已计入时长）：${sum.idle_timeout_count} 次</span>`);
                 if (speedCount > 0) pills.push(`<span class="track-alert-pill is-speed">⚡ 异常刷题速率预警：${speedCount} 次</span>`);
+                if (aaBanCount > 0) pills.push(`<span class="track-alert-pill is-speed">🛡️ 防沉迷 30m 抽测未过封禁：${aaBanCount} 次</span>`);
                 alertWrap.innerHTML = pills.join('');
                 alertWrap.style.display = pills.length ? 'flex' : 'none';
             }
@@ -1251,7 +1262,19 @@ const AdminModule = {
                         <span>本次提交增量：<b>词汇 +${Number(a.delta_v || 0)} / 语法 +${Number(a.delta_g || 0)}</b></span>
                     </div>
                 </div>
-            `).join('');
+            `).join('') + aaAlerts.map(a => {
+                const isBan = a.code === 'anti_addiction_ban';
+                const scoreTxt = (a.total > 0) ? `得分 ${Number(a.score || 0)} / ${Number(a.total || 10)}（${Number(a.pct || 0)}%）` : '';
+                return `
+                    <div class="tracking-item-card" style="${isBan ? 'border-color:#fca5a5; background:#fff5f5;' : 'border-color:#bbf7d0; background:#f0fdf4;'}">
+                        <div class="tracking-item-head">
+                            <strong style="color:${isBan ? '#991b1b' : '#166534'};">${isBan ? '🛡️ 防沉迷 30 分钟抽测未达标 · 封禁 10 分钟' : '🛡️ 防沉迷 30 分钟抽测通过'}</strong>
+                            <span style="font-size:0.75rem; color:var(--text-muted);">${this.esc(this.fmtExactTime(a.created_at))}</span>
+                        </div>
+                        ${scoreTxt ? `<div class="tracking-item-diff"><span>${this.esc(scoreTxt)}</span>${a.ban_until ? `<span>解封时间：<b>${this.esc(this.fmtExactTime(a.ban_until))}</b></span>` : ''}</div>` : ''}
+                    </div>
+                `;
+            }).join('');
 
             const loginTimelineHtml = loginHist.length > 0 ? `
                 <div class="tracking-hist-card" style="margin-top:${(sessions.length || speedCardsHtml) ? '0.75rem' : '0'};">

@@ -563,7 +563,9 @@ class AdminModel:
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.web_seconds >= 3600), 0) AS over_1h_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.game_seconds >= 1800), 0) AS over_30m_game_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND (sas.reason = 'idle_timeout_15m' OR sas.idle_seconds >= 900)), 0) AS idle_timeout_count,
-                    COALESCE((SELECT COUNT(*) FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.event_type = 'speed_anomaly'), 0) AS speed_anomaly_count
+                    COALESCE((SELECT COUNT(*) FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.event_type = 'speed_anomaly'), 0) AS speed_anomaly_count,
+                    COALESCE((SELECT COUNT(*) FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.event_type = 'anti_addiction_ban'), 0) AS anti_addiction_ban_count,
+                    COALESCE(u.anti_addiction_ban_until, '') AS anti_addiction_ban_until
                 FROM users u
                 LEFT JOIN user_stats s ON s.user_id = u.id
                 LEFT JOIN classes c ON c.id = u.class_id
@@ -622,6 +624,8 @@ class AdminModel:
                 'over_30m_game_count': int(r['over_30m_game_count'] or 0),
                 'idle_timeout_count': int(r['idle_timeout_count'] or 0),
                 'speed_anomaly_count': int(r['speed_anomaly_count'] or 0),
+                'anti_addiction_ban_count': int(r['anti_addiction_ban_count'] or 0),
+                'anti_addiction_ban_until': r['anti_addiction_ban_until'] or '',
             })
 
         tpl = AdminModel.load_template()
@@ -1164,7 +1168,9 @@ class ClassModel:
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.web_seconds >= 3600), 0) AS over_1h_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND sas.game_seconds >= 1800), 0) AS over_30m_game_count,
                     COALESCE((SELECT COUNT(*) FROM student_activity_sessions sas WHERE sas.user_id = u.id AND (sas.reason = 'idle_timeout_15m' OR sas.idle_seconds >= 900)), 0) AS idle_timeout_count,
-                    COALESCE((SELECT COUNT(*) FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.event_type = 'speed_anomaly'), 0) AS speed_anomaly_count
+                    COALESCE((SELECT COUNT(*) FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.event_type = 'speed_anomaly'), 0) AS speed_anomaly_count,
+                    COALESCE((SELECT COUNT(*) FROM login_logs ll WHERE LOWER(ll.username) = LOWER(u.username) AND ll.event_type = 'anti_addiction_ban'), 0) AS anti_addiction_ban_count,
+                    COALESCE(u.anti_addiction_ban_until, '') AS anti_addiction_ban_until
                 FROM users u
                 LEFT JOIN user_stats s ON s.user_id = u.id
                 WHERE u.class_id = ?
@@ -1210,6 +1216,8 @@ class ClassModel:
                 'over_30m_game_count': int(r['over_30m_game_count'] or 0),
                 'idle_timeout_count': int(r['idle_timeout_count'] or 0),
                 'speed_anomaly_count': int(r['speed_anomaly_count'] or 0),
+                'anti_addiction_ban_count': int(r['anti_addiction_ban_count'] or 0),
+                'anti_addiction_ban_until': r['anti_addiction_ban_until'] or '',
             })
         students.sort(key=lambda x: (-x['total_score'], x['username'].lower()))
         return {
@@ -1345,6 +1353,43 @@ class ClassModel:
 
 
 class TrackingModel:
+    @staticmethod
+    def get_active_anti_addiction_ban(user_id):
+        from datetime import datetime, timezone
+        with db_cursor(commit=False) as cur:
+            cur.execute("SELECT COALESCE(role, 'student') AS role, COALESCE(is_admin, 0) AS is_admin, COALESCE(anti_addiction_ban_until, '') AS ban_until FROM users WHERE id = ?", (int(user_id),))
+            r = cur.fetchone()
+        if not r or r['is_admin'] or r['role'] == 'teacher':
+            return None
+        raw = str(r['ban_until'] or '').strip()
+        if not raw:
+            return None
+        try:
+            dt = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+            now = datetime.now(timezone.utc)
+            rem = int((dt - now).total_seconds())
+            if rem > 0:
+                return {'ban_until': dt.isoformat().replace('+00:00', 'Z'), 'remaining_seconds': rem}
+        except Exception:
+            pass
+        return None
+
+    @staticmethod
+    def record_anti_addiction(user_id, username, action, score, total, ip_address='', device_label='', user_agent=''):
+        from datetime import datetime, timedelta, timezone
+        score = max(0, min(100, int(score or 0)))
+        total = max(1, min(100, int(total or 10)))
+        pct = round((score / total) * 100)
+        passed = (str(action) == 'pass') and pct >= 60
+        if passed:
+            AdminModel.record_login_log(user_id, username, 'anti_addiction_pass', ip_address, device_label, user_agent, success=True)
+            return {'banned': False, 'score': score, 'total': total, 'pct': pct}
+        ban_until = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat().replace('+00:00', 'Z')
+        with db_cursor() as cur:
+            cur.execute("UPDATE users SET anti_addiction_ban_until = ? WHERE id = ?", (ban_until, int(user_id)))
+        AdminModel.record_login_log(user_id, username, 'anti_addiction_ban', ip_address, device_label, user_agent, success=False)
+        return {'banned': True, 'ban_until': ban_until, 'remaining_seconds': 600, 'score': score, 'total': total, 'pct': pct}
+
     @staticmethod
     def record_question_log(user_id, data):
         q_type = str(data.get('type') or 'vocab')
@@ -1496,11 +1541,14 @@ class TrackingModel:
                     d['alerts'] = []
                 sessions.append(d)
             cur.execute("""
-                SELECT created_at FROM login_logs
-                WHERE LOWER(username) = LOWER(?) AND event_type = 'speed_anomaly'
-                ORDER BY id DESC LIMIT 30
+                SELECT event_type, created_at FROM login_logs
+                WHERE LOWER(username) = LOWER(?) AND event_type IN ('speed_anomaly', 'anti_addiction_ban', 'anti_addiction_pass')
+                ORDER BY id DESC LIMIT 40
             """, (u['username'],))
-            speed_alerts = [{'code': 'speed_anomaly', 'created_at': r['created_at'] or ''} for r in cur.fetchall()]
+            alert_rows = [dict(r) for r in cur.fetchall()]
+            speed_alerts = [{'code': r['event_type'], 'created_at': r['created_at'] or ''} for r in alert_rows]
+            aa_ban_cnt = sum(1 for r in alert_rows if r['event_type'] == 'anti_addiction_ban')
+            speed_cnt = sum(1 for r in alert_rows if r['event_type'] == 'speed_anomaly')
 
             cur.execute("""
                 SELECT event_type, ip_address, device_label, success, created_at
@@ -1590,7 +1638,8 @@ class TrackingModel:
                 'over_1h_count': over_1h,
                 'over_30m_game_count': over_30m,
                 'idle_timeout_count': idle_15,
-                'speed_anomaly_count': len(speed_alerts),
+                'speed_anomaly_count': speed_cnt,
+                'anti_addiction_ban_count': aa_ban_cnt,
             },
             'historical_stats': historical_stats,
             'wrong_questions': wrongs,

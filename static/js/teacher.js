@@ -186,6 +186,11 @@ const TeacherModule = {
             if (s.over_30m_game_count > 0) trkBadges.push('<span class="track-alert-pill is-game" title="游玩词汇游戏超过 30 分钟">🎮 词游>30m</span>');
             if (s.idle_timeout_count > 0) trkBadges.push(`<span class="track-alert-pill is-idle" title="15 分钟无操作自动登出">💤 15m静默×${s.idle_timeout_count}</span>`);
             if (s.speed_anomaly_count > 0) trkBadges.push(`<span class="track-alert-pill is-speed" title="短时间刷题速率异常偏高">⚡ 刷题过快×${s.speed_anomaly_count}</span>`);
+            if (s.anti_addiction_ban_until && Date.parse(s.anti_addiction_ban_until) > Date.now()) {
+                trkBadges.push('<span class="track-alert-pill is-speed" title="正在 10 分钟防沉迷冷却中">🔒 防沉迷冷却中</span>');
+            } else if (s.anti_addiction_ban_count > 0) {
+                trkBadges.push(`<span class="track-alert-pill is-game" title="30 分钟防沉迷抽测未达 60% 触发 10 分钟封禁">🛡️ 防沉迷封禁×${s.anti_addiction_ban_count}</span>`);
+            }
             const trkHtml = trkBadges.length ? `<div style="display:flex; gap:0.3rem; flex-wrap:wrap; margin-top:0.25rem;">${trkBadges.join('')}</div>` : '';
             return `
                 <tr class="${s.is_disabled ? 'admin-row-disabled' : ''}">

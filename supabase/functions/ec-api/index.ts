@@ -713,6 +713,7 @@ function validateAndSanitizeSyncStore(
   };
   if (prev.last_login) sanitized.last_login = prev.last_login;
   if (prev.last_resume_logged_at) sanitized.last_resume_logged_at = prev.last_resume_logged_at;
+  if (prev.anti_addiction_ban_until) sanitized.anti_addiction_ban_until = prev.anti_addiction_ban_until;
   if (Array.isArray(prev.login_history)) sanitized.login_history = prev.login_history;
   if (nextSessions.length > 0 || Array.isArray(prev.activity_sessions)) sanitized.activity_sessions = nextSessions.slice(0, 40);
   if (nextAlerts.length > 0 || Array.isArray(prev.activity_alerts)) sanitized.activity_alerts = nextAlerts.slice(0, 50);
@@ -856,6 +857,24 @@ async function fetchClassesMap(): Promise<Map<number, { id: number; name: string
   return map;
 }
 
+function getActiveAntiAddictionBan(d: Record<string, any> | null | undefined): { banned: boolean; banUntil: string; remainingSec: number } {
+  if (!d || typeof d !== 'object') return { banned: false, banUntil: '', remainingSec: 0 };
+  if (d.role === 'teacher') return { banned: false, banUntil: '', remainingSec: 0 };
+  const raw = String(d.anti_addiction_ban_until || '').trim();
+  if (!raw) return { banned: false, banUntil: '', remainingSec: 0 };
+  const untilMs = Date.parse(raw);
+  if (!Number.isFinite(untilMs) || untilMs <= Date.now()) {
+    return { banned: false, banUntil: '', remainingSec: 0 };
+  }
+  return { banned: true, banUntil: new Date(untilMs).toISOString(), remainingSec: Math.max(1, Math.ceil((untilMs - Date.now()) / 1000)) };
+}
+
+function fmtBanRemain(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m} 分 ${s} 秒` : `${s} 秒`;
+}
+
 async function getAuthSession(req: Request, includeFullData = false) {
   const auth = req.headers.get('authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
@@ -871,11 +890,11 @@ async function getAuthSession(req: Request, includeFullData = false) {
       user_data: null as Record<string, any> | null,
     };
   }
-  // Live revocation & authoritative role/class check against real DB
+  // Live revocation & authoritative role/class/anti-addiction ban check against real DB
   // Use lightweight JSON field projection unless full user_data is explicitly needed (avoids dragging 120KB words blob!)
   const selectCols = includeFullData
     ? 'username, display_name, data'
-    : 'username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled';
+    : 'username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, ban_until:data->>anti_addiction_ban_until';
   const { data: row } = await supabase
     .from('ec_users')
     .select(selectCols)
@@ -890,12 +909,15 @@ async function getAuthSession(req: Request, includeFullData = false) {
     const d = ((row as any).data && typeof (row as any).data === 'object') ? (row as any).data : {};
     if (d.disabled) return null;
     role = d.role === 'teacher' ? 'teacher' : 'student';
+    if (role === 'student' && getActiveAntiAddictionBan(d).banned) return null;
     classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
     userData = role === 'teacher' ? null : d;
   } else {
     const rawDis = (row as any).disabled;
     if (rawDis === true || rawDis === 'true') return null;
     role = (row as any).role === 'teacher' ? 'teacher' : 'student';
+    const rawBan = String((row as any).ban_until || '').trim();
+    if (role === 'student' && rawBan && Date.parse(rawBan) > Date.now()) return null;
     const rawCid = (row as any).class_id;
     classId = (rawCid !== undefined && rawCid !== null && rawCid !== '') ? Number(rawCid) : null;
   }
@@ -1010,6 +1032,8 @@ function extractTrackingSummary(d: Record<string, any>) {
   const over30m = sessions.filter((s: any) => Number(s?.game_seconds || 0) >= 1800 || (Array.isArray(s?.alerts) && s.alerts.includes('over_30m_games'))).length;
   const idle15 = sessions.filter((s: any) => String(s?.reason || '') === 'idle_timeout_15m' || Number(s?.idle_seconds || 0) >= 900).length;
   const speedAnomalies = alerts.filter((a: any) => String(a?.code || '') === 'speed_anomaly').length;
+  const aaBans = alerts.filter((a: any) => String(a?.code || '') === 'anti_addiction_ban').length;
+  const activeBan = getActiveAntiAddictionBan(d);
   return {
     wrong_question_count: wrongs.length,
     total_wrong_count: Math.max(wrongs.length, histWrongTotal),
@@ -1021,6 +1045,8 @@ function extractTrackingSummary(d: Record<string, any>) {
     over_30m_game_count: over30m,
     idle_timeout_count: idle15,
     speed_anomaly_count: speedAnomalies,
+    anti_addiction_ban_count: aaBans,
+    anti_addiction_ban_until: activeBan.banned ? activeBan.banUntil : '',
     alert_count: alerts.length,
   };
 }
@@ -1466,6 +1492,16 @@ Deno.serve(async (req: Request) => {
         await supabase.from('ec_users').update({ data: nextData }).eq('username', key);
         return jsonResp(req, { success: false, error: '该账号已被管理员停用，请联系老师恢复' }, 403);
       }
+      const aaBan = getActiveAntiAddictionBan(row.data);
+      if (aaBan.banned) {
+        return jsonResp(req, {
+          success: false,
+          anti_addiction_banned: true,
+          ban_until: aaBan.banUntil,
+          remaining_seconds: aaBan.remainingSec,
+          error: `防沉迷冷却中：上次 30 分钟复习抽测未达 60%，请休息 ${fmtBanRemain(aaBan.remainingSec)} 后再登录！`,
+        }, 403);
+      }
 
       const loginMeta = await recordLoginLog(displayName, 'login', req, true);
       const updatedUserData = attachLoginMetaToData(row.data, 'login', loginMeta, true);
@@ -1844,6 +1880,67 @@ Deno.serve(async (req: Request) => {
       return jsonResp(req, { success: true });
     }
 
+    // ---- POST /student/anti_addiction (30-min 10-question verification result -> >=60% pass or 10-min server ban) ----
+    if (req.method === 'POST' && path === '/student/anti_addiction') {
+      const sess = await getAuthSession(req);
+      if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
+      if (sess.is_admin || sess.is_teacher) return jsonResp(req, { success: true, banned: false });
+
+      const body = await req.json().catch(() => ({}));
+      const score = Math.max(0, Math.min(100, Math.round(Number(body.score || 0))));
+      const total = Math.max(1, Math.min(100, Math.round(Number(body.total || 10))));
+      const pct = Math.round((score / total) * 100);
+      const passed = (String(body.action || '') === 'pass') && pct >= 60;
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      const { data: row } = await supabase.from('ec_users').select('username, display_name, data').eq('username', sess.sub).maybeSingle();
+      if (!row) return jsonResp(req, { success: false, error: '账号不存在' }, 404);
+      const d: Record<string, any> = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
+      const alertLog: Array<Record<string, any>> = Array.isArray(d.activity_alerts) ? d.activity_alerts.slice() : [];
+
+      if (passed) {
+        alertLog.unshift({
+          session_id: `aa_${nowMs}`,
+          code: 'anti_addiction_pass',
+          score,
+          total,
+          pct,
+          created_at: nowIso,
+        });
+        d.activity_alerts = alertLog.slice(0, 50);
+        await supabase.from('ec_users').update({ data: d }).eq('username', sess.sub);
+        runInBackground(recordLoginLog(sess.display_name || sess.sub, 'anti_addiction_pass', req, true));
+        return jsonResp(req, { success: true, banned: false, score, total, pct });
+      }
+
+      // Failed (< 60%) -> Enforce 10-minute server-side cooldown ban!
+      const banUntilIso = new Date(nowMs + 10 * 60 * 1000).toISOString();
+      d.anti_addiction_ban_until = banUntilIso;
+      alertLog.unshift({
+        session_id: `aa_${nowMs}`,
+        code: 'anti_addiction_ban',
+        score,
+        total,
+        pct,
+        ban_until: banUntilIso,
+        created_at: nowIso,
+      });
+      d.activity_alerts = alertLog.slice(0, 50);
+      d.last_logout_at = nowIso;
+      await supabase.from('ec_users').update({ data: d }).eq('username', sess.sub);
+      runInBackground(recordLoginLog(sess.display_name || sess.sub, 'anti_addiction_ban', req, false));
+      return jsonResp(req, {
+        success: true,
+        banned: true,
+        ban_until: banUntilIso,
+        remaining_seconds: 600,
+        score,
+        total,
+        pct,
+      });
+    }
+
     // ---- ADMIN ROUTES (Strictly server-verified admin JWT) ----
     if (path.startsWith('/admin/')) {
       const sess = await getAuthSession(req);
@@ -1948,6 +2045,7 @@ Deno.serve(async (req: Request) => {
         if (action === 'toggle_status') {
           const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
           d.disabled = !d.disabled;
+          if (!d.disabled) d.anti_addiction_ban_until = '';
           await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
           lbCacheAt = 0;
           await writeAudit(sess.sub, d.disabled ? 'disable_user' : 'enable_user', k, req);
@@ -2558,6 +2656,7 @@ Deno.serve(async (req: Request) => {
         if (action === 'toggle_status') {
           const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
           d.disabled = !d.disabled;
+          if (!d.disabled) d.anti_addiction_ban_until = '';
           await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', targetKey);
           lbCacheAt = 0;
           await writeAudit(sess.sub, d.disabled ? 'teacher_disable_student' : 'teacher_enable_student', targetKey, req);

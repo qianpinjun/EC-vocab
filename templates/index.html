@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico?v=20261210c">
     <link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png?v=20261210c">
     <meta name="theme-color" content="#1b4332">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261215b">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261216a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
@@ -96,6 +96,11 @@
                     <button type="button" class="segment-btn" id="tabBtnRegister" style="flex: 1; justify-content: center;">
                         新同学注册
                     </button>
+                </div>
+
+                <div class="aa-cooldown-banner" id="aaLoginCooldownBanner" style="display: none;">
+                    <div class="aa-cooldown-title"><i class="fa-solid fa-shield-halved"></i> 防沉迷保护冷却中</div>
+                    <div class="aa-cooldown-desc" id="aaLoginCooldownText">上次 30 分钟复习抽测未达 60%，请先休息 10 分钟后再登录。</div>
                 </div>
 
                 <form id="formLogin" class="form-compact">
@@ -1710,6 +1715,41 @@ dialogue 对话，对白"></textarea>
             </div>
         </div>
 
+        <!-- Anti-Addiction 30-Minute Review Check Modal (Mandatory 10-Question Quiz, >=60% to continue or 10-Min Ban) -->
+        <div class="modal-overlay aa-modal-overlay" id="antiAddictionModal" style="display: none;">
+            <div class="modal-card aa-modal-card">
+                <div class="aa-modal-header">
+                    <span class="aa-kicker"><i class="fa-solid fa-shield-halved"></i> ANTI-ADDICTION CHECK · 防沉迷学习核验</span>
+                    <h3 id="aaModalTitle">连续学习已满 30 分钟 · 快速抽测（10 题）</h3>
+                    <p id="aaModalSubtitle">以下 10 题优先抽取你刚刚复习过的内容。正确率需达到 <b>60%（6/10 题）</b> 方可继续，未达标将强制休息 <b>10 分钟</b>。</p>
+                </div>
+
+                <div class="aa-progress-bar-row">
+                    <span id="aaProgressText">第 1 / 10 题</span>
+                    <div class="progress-track" style="flex:1;">
+                        <div class="progress-fill" id="aaProgressFill" style="width: 0%;"></div>
+                    </div>
+                    <span id="aaScoreLiveText">当前答对 <b>0</b> 题（达标线 6 题）</span>
+                </div>
+
+                <div id="aaQuestionStage">
+                    <div class="aa-question-box">
+                        <span class="domain-tag" id="aaQuestionBadge">刚刚复习词</span>
+                        <div class="aa-question-prompt" id="aaQuestionPrompt">加载题目中...</div>
+                    </div>
+                    <div class="aa-options-grid" id="aaOptionsGrid"></div>
+                    <div class="aa-feedback-line" id="aaFeedbackLine" style="display: none;"></div>
+                </div>
+
+                <div id="aaResultStage" class="aa-result-stage" style="display: none;">
+                    <div class="aa-result-icon" id="aaResultIcon"></div>
+                    <h3 id="aaResultTitle">核验完成</h3>
+                    <p id="aaResultDesc"></p>
+                    <button type="button" class="btn btn-primary" id="btnAaContinue" style="display: none;">继续学习（下次核验在 30 分钟后）</button>
+                </div>
+            </div>
+        </div>
+
         <!-- New-Account Interactive Spotlight Focus-Mode Tour (Shown Once Automatically, Replayable Anytime) -->
         <div class="ob-tour-layer" id="onboardingTourLayer" style="display: none;">
             <div class="ob-fallback-backdrop" id="obFallbackBackdrop" style="display: none;"></div>
@@ -1755,18 +1795,18 @@ dialogue 对话，对白"></textarea>
     <!-- Scripts (Deferred for non-blocking parallel download & exact execution order) -->
     <script defer src="/static/js/question_bank.js?v=20261213a"></script>
     <script defer src="/static/js/story_ai.js?v=20261213a"></script>
-    <script defer src="/static/js/api.js?v=20261214d"></script>
+    <script defer src="/static/js/api.js?v=20261216a"></script>
     <script defer src="/static/js/vocab.js?v=20261205c"></script>
     <script defer src="/static/js/vocab_games.js?v=20261215c"></script>
     <script defer src="/static/js/quiz.js?v=20261214d"></script>
     <script defer src="/static/js/grammar_data.js?v=20261127a"></script>
     <script defer src="/static/js/grammar.js?v=20261214d"></script>
     <script defer src="/static/js/leaderboard.js?v=20261215a"></script></script>
-    <script defer src="/static/js/admin.js?v=20261215d"></script>
-    <script defer src="/static/js/teacher.js?v=20261215c"></script>
-    <script defer src="/static/js/activity_tracker.js?v=20261215c"></script>
+    <script defer src="/static/js/admin.js?v=20261216a"></script>
+    <script defer src="/static/js/teacher.js?v=20261216a"></script>
+    <script defer src="/static/js/activity_tracker.js?v=20261216a"></script>
     <script defer src="/static/js/onboarding.js?v=20261201a"></script>
     <script defer src="/static/js/neon_shield.js?v=20261201a"></script>
-    <script defer src="/static/js/main.js?v=20261214a"></script>
+    <script defer src="/static/js/main.js?v=20261216a"></script>
 </body>
 </html>

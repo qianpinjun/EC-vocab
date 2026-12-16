@@ -201,6 +201,10 @@ def api_auth_status():
         session.pop('username', None)
         session.pop('is_admin', None)
         return jsonify({'success': True, 'logged_in': False, 'user': None})
+    active_ban = TrackingModel.get_active_anti_addiction_ban(user['id'])
+    if active_ban:
+        session.clear()
+        return jsonify({'success': True, 'logged_in': False, 'user': None, 'anti_addiction_banned': True, **active_ban})
     if not request.args.get('light') and not user.get('is_admin') and not user.get('is_teacher'):
         now_ts = time.time()
         last_seen_ts = max(float(session.get('last_login_ts') or 0), float(session.get('last_resume_log_ts') or 0))
@@ -316,6 +320,18 @@ def api_auth_login():
         if username:
             AdminModel.record_login_log(None, username, 'failed', ip, device_label, ua, success=False)
         return jsonify({'success': False, 'error': '用户名或密码错误'}), 401
+
+    active_ban = TrackingModel.get_active_anti_addiction_ban(user['id'])
+    if active_ban:
+        rem = active_ban['remaining_seconds']
+        rem_txt = f"{rem // 60} 分 {rem % 60} 秒" if rem >= 60 else f"{rem} 秒"
+        return jsonify({
+            'success': False,
+            'anti_addiction_banned': True,
+            'ban_until': active_ban['ban_until'],
+            'remaining_seconds': rem,
+            'error': f'防沉迷冷却中：上次 30 分钟复习抽测未达 60%，请休息 {rem_txt} 后再登录！',
+        }), 403
 
     rate_limiter.reset(user_key)
     AdminModel.record_login_log(
@@ -1159,6 +1175,27 @@ def api_teacher_delete_announcement(ann_id):
         return jsonify({'success': False, 'error': str(e)}), 403
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/student/anti_addiction', methods=['POST'])
+@login_required
+def api_student_anti_addiction():
+    data = request.get_json(silent=True) or {}
+    ip = get_client_ip(request)
+    ua = request.headers.get('User-Agent', '')
+    res = TrackingModel.record_anti_addiction(
+        session['user_id'],
+        session.get('username', ''),
+        data.get('action', 'fail_ban'),
+        data.get('score', 0),
+        data.get('total', 10),
+        ip_address=ip,
+        device_label=parse_device_label(ua),
+        user_agent=ua,
+    )
+    if res.get('banned'):
+        session.clear()
+    return jsonify({'success': True, **res})
 
 
 @app.route('/api/student/question_log', methods=['POST'])

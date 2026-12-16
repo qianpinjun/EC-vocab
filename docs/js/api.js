@@ -174,8 +174,14 @@ async function edgeFetch(path, options = {}) {
         if (data && data.neon_easter_egg && window.NeonShield) {
             NeonShield.handleServerPayload(data);
         }
+        if (data && data.anti_addiction_banned && data.ban_until) {
+            try { localStorage.setItem('ec_aa_ban_until_v1', String(data.ban_until)); } catch (e) {}
+            if (window.ActivityTracker && typeof ActivityTracker.renderLoginCooldownBanner === 'function') {
+                ActivityTracker.renderLoginCooldownBanner();
+            }
+        }
         const isAuthRoute = path.startsWith('/auth/login') || path.startsWith('/auth/register');
-        if (!isAuthRoute && (res.status === 401 || (res.status === 403 && String(data.error || '').includes('停用')))) {
+        if (!isAuthRoute && (res.status === 401 || (res.status === 403 && (String(data.error || '').includes('停用') || data.anti_addiction_banned)))) {
             setEdgeToken(null);
             setSessionUsername(null);
             if (typeof window.forceSessionLogout === 'function') {
@@ -2299,6 +2305,9 @@ const API = {
                     }
                 }
                 await saveUserStore(store);
+                if (window.ActivityTracker && typeof ActivityTracker.noteReviewedWord === 'function' && cleanItem.word) {
+                    ActivityTracker.noteReviewedWord(cleanItem.word, cleanItem.meaning || cleanItem.correct || '', cleanItem.type);
+                }
                 return { success: true };
             } catch (e) {
                 return { success: false };
@@ -2317,6 +2326,29 @@ const API = {
                 });
             }
             return { success: true };
+        },
+        async submitAntiAddiction(payload) {
+            if (getEdgeUrl() && getEdgeToken()) {
+                await waitForPendingCloudSync();
+                return await edgeFetch('/student/anti_addiction', {
+                    method: 'POST',
+                    body: JSON.stringify(payload || {})
+                });
+            }
+            const passed = String(payload?.action || '') === 'pass' && (Number(payload?.score || 0) / Math.max(1, Number(payload?.total || 10))) >= 0.6;
+            if (passed) return { success: true, banned: false };
+            const banUntil = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+            return { success: true, banned: true, ban_until: banUntil, remaining_seconds: 600 };
+        },
+        async getReviewCheckPool() {
+            try {
+                const store = loadUserStore();
+                const allWords = Array.isArray(store.words) ? store.words : [];
+                const qLogs = Array.isArray(store.question_logs) ? store.question_logs : [];
+                return { words: allWords, question_logs: qLogs };
+            } catch (e) {
+                return { words: [], question_logs: [] };
+            }
         },
         recordSessionKeepalive(payload) {
             const base = getEdgeUrl();
