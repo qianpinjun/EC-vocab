@@ -557,7 +557,23 @@ function initAuth() {
             tabLogin.classList.remove('active');
             formRegister.style.display = 'block';
             formLogin.style.display = 'none';
+            refreshRegPolicyUI();
         });
+    }
+
+    async function refreshRegPolicyUI() {
+        if (!window.API || !API.auth || typeof API.auth.regPolicy !== 'function') return;
+        try {
+            const pol = await API.auth.regPolicy();
+            const lockBanner = document.getElementById('regLockedBanner');
+            const invGroup = document.getElementById('regInviteCodeGroup');
+            const invInput = document.getElementById('regInviteCode');
+            const submitBtn = document.getElementById('btnRegisterSubmit');
+            if (lockBanner) lockBanner.style.display = pol.registration_locked ? 'block' : 'none';
+            if (invGroup) invGroup.style.display = (!pol.registration_locked && pol.invite_required) ? 'block' : 'none';
+            if (invInput) invInput.required = Boolean(!pol.registration_locked && pol.invite_required);
+            if (submitBtn) submitBtn.disabled = Boolean(pol.registration_locked);
+        } catch (e) {}
     }
 
     if (formLogin) {
@@ -589,11 +605,12 @@ function initAuth() {
             const username = document.getElementById('regUsername').value.trim();
             const email = document.getElementById('regEmail').value.trim();
             const password = document.getElementById('regPassword').value;
+            const inviteCode = (document.getElementById('regInviteCode')?.value || '').trim();
             if (window.NeonShield && NeonShield.inspectTextAndTrigger(`${username}\n${email}\n${password}`, 'Registration Injection Attempt')) {
                 return;
             }
             try {
-                const res = await API.auth.register(username, password, email);
+                const res = await API.auth.register(username, password, email, inviteCode);
                 formRegister.reset();
                 setAuthenticatedUI(res.user);
                 await VocabModule.loadLists();

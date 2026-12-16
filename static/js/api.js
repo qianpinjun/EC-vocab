@@ -160,10 +160,17 @@ const API = {
                 body: JSON.stringify({ username, password })
             });
         },
-        async register(username, password, email = '') {
+        async regPolicy() {
+            try {
+                return await fetchJson('/auth/reg_policy');
+            } catch (e) {
+                return { success: true, registration_locked: false, invite_required: false };
+            }
+        },
+        async register(username, password, email = '', inviteCode = '') {
             return await fetchJson('/auth/register', {
                 method: 'POST',
-                body: JSON.stringify({ username, password, email })
+                body: JSON.stringify({ username, password, email, invite_code: inviteCode })
             });
         },
         async logout() {
@@ -452,6 +459,27 @@ const API = {
         },
         async getStudentTracking(username) {
             return await fetchJson(`/admin/student_tracking?username=${encodeURIComponent(username)}`);
+        },
+        async getSecurity() {
+            return await fetchJson('/admin/security');
+        },
+        async updateSecurityPolicy(payload) {
+            return await fetchJson('/admin/security/policy', {
+                method: 'POST',
+                body: JSON.stringify(payload || {})
+            });
+        },
+        async blockIp(ip, reason = '管理员手动封禁') {
+            return await fetchJson('/admin/security/block_ip', {
+                method: 'POST',
+                body: JSON.stringify({ ip, reason })
+            });
+        },
+        async unblockIp(ip) {
+            return await fetchJson('/admin/security/unblock_ip', {
+                method: 'POST',
+                body: JSON.stringify({ ip })
+            });
         }
     },
     tracking: {

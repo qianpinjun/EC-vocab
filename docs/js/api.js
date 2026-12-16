@@ -169,7 +169,18 @@ async function edgeFetch(path, options = {}) {
     const token = getEdgeToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
-    const res = await fetch(`${base}${path}`, { ...options, headers });
+    const method = (options.method || 'GET').toUpperCase();
+    let res;
+    try {
+        res = await fetch(`${base}${path}`, { ...options, headers });
+    } catch (netErr) {
+        if (method === 'GET') {
+            await new Promise(r => setTimeout(r, 700));
+            res = await fetch(`${base}${path}`, { ...options, headers });
+        } else {
+            throw netErr;
+        }
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
         if (data && data.neon_easter_egg && window.NeonShield) {
@@ -1119,7 +1130,15 @@ const API = {
             setSessionUsername(acc.username);
             return { success: true, logged_in: true, user: { username: acc.username, is_admin: false }, message: `欢迎回来，${acc.username}！` };
         },
-        async register(username, password, email = '') {
+        async regPolicy() {
+            if (!getEdgeUrl()) return { success: true, registration_locked: false, invite_required: false };
+            try {
+                return await edgeFetch('/auth/reg_policy', { method: 'GET' });
+            } catch (e) {
+                return { success: true, registration_locked: false, invite_required: false };
+            }
+        },
+        async register(username, password, email = '', inviteCode = '') {
             const uname = (username || '').trim();
             if (uname.length < 2) throw new Error('用户名至少需要 2 个字符');
             if ((password || '').length < 4) throw new Error('密码至少需要 4 个字符');
@@ -1131,7 +1150,13 @@ const API = {
             if (getEdgeUrl()) {
                 const res = await edgeFetch('/auth/register', {
                     method: 'POST',
-                    body: JSON.stringify({ username: uname, password, email: (email || '').trim(), seed_data: seedData })
+                    body: JSON.stringify({
+                        username: uname,
+                        password,
+                        email: (email || '').trim(),
+                        invite_code: (inviteCode || '').trim(),
+                        seed_data: seedData
+                    })
                 });
                 if (res.token) setEdgeToken(res.token);
                 const accounts = loadLocalAccounts();
@@ -1185,9 +1210,12 @@ const API = {
             };
         },
         async logout() {
+            if (getEdgeUrl() && getEdgeToken()) {
+                try { await edgeFetch('/auth/logout', { method: 'POST' }); } catch (e) {}
+            }
             setEdgeToken(null);
             setSessionUsername(null);
-            return { success: true, logged_in: false, message: '已退出登录' };
+            return { success: true, logged_in: false, message: '已安全退出登录' };
         }
     },
     vocab: {
@@ -2303,6 +2331,31 @@ const API = {
         async getStudentTracking(username) {
             requireAdminSession();
             return await edgeFetch(`/admin/student_tracking?username=${encodeURIComponent(username)}`, { method: 'GET' });
+        },
+        async getSecurity() {
+            requireAdminSession();
+            return await edgeFetch('/admin/security', { method: 'GET' });
+        },
+        async updateSecurityPolicy(payload) {
+            requireAdminSession();
+            return await edgeFetch('/admin/security/policy', {
+                method: 'POST',
+                body: JSON.stringify(payload || {})
+            });
+        },
+        async blockIp(ip, reason = '管理员手动封禁') {
+            requireAdminSession();
+            return await edgeFetch('/admin/security/block_ip', {
+                method: 'POST',
+                body: JSON.stringify({ ip, reason })
+            });
+        },
+        async unblockIp(ip) {
+            requireAdminSession();
+            return await edgeFetch('/admin/security/unblock_ip', {
+                method: 'POST',
+                body: JSON.stringify({ ip })
+            });
         }
     },
     tracking: {

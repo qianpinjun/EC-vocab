@@ -893,6 +893,64 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         self.assertEqual(self.client_admin.delete(f'/api/hub/messages/{m2_id}').status_code, 200)
         self.assertEqual(self.client_a.get('/api/hub/messages').get_json()['messages'], [])
 
+    # ------------------------------------------------------------------
+    # Fortress Security Shield: Registration Lock, Invite Code & IP Firewall
+    # ------------------------------------------------------------------
+    def test_15_fortress_security_shield_and_ip_firewall(self):
+        self._login(self.client_admin, 'admin', os.environ['ADMIN_PASSWORD'])
+
+        # 1. Reserved & hidden-char usernames rejected (400)
+        for bad_u in ('root', 'administrator', 'admin_fake', 'sys_test', 'good\u200bname'):
+            r = self._register(self.app.test_client(), bad_u, 'ValidPass123!', 'bad@school.edu')
+            self.assertEqual(r.status_code, 400, f'Must reject reserved/control username: {bad_u!r}')
+
+        # 2. Student cannot access /api/admin/security
+        self._register(self.client_a, 'shield_stu', 'ValidPass123!', 'shield@school.edu')
+        self.assertEqual(self.client_a.get('/api/admin/security').status_code, 403)
+        self.assertEqual(self.client_a.post('/api/admin/security/policy', json={'registration_locked': True}).status_code, 403)
+
+        # 3. Admin locks registration -> reg_policy reflects lock -> new registrations blocked (403)
+        r_lock = self.client_admin.post('/api/admin/security/policy', json={'registration_locked': True})
+        self.assertEqual(r_lock.status_code, 200)
+        pol_pub = self.app.test_client().get('/api/auth/reg_policy').get_json()
+        self.assertTrue(pol_pub['registration_locked'])
+        self.assertEqual(self._register(self.app.test_client(), 'blocked_new_stu', 'Pass1234!', 'blk@school.edu').status_code, 403)
+
+        # 4. Admin unlocks registration with Invite Code -> wrong code blocked (403), right code succeeds (200), secret NOT leaked!
+        self.assertEqual(
+            self.client_admin.post('/api/admin/security/policy', json={'registration_locked': False, 'invite_code': 'SSBS2026'}).status_code,
+            200,
+        )
+        pol_pub2 = self.app.test_client().get('/api/auth/reg_policy').get_json()
+        self.assertFalse(pol_pub2['registration_locked'])
+        self.assertTrue(pol_pub2['invite_required'])
+        self.assertNotIn('SSBS2026', str(pol_pub2))
+
+        c_new = self.app.test_client()
+        self.assertEqual(
+            c_new.post('/api/auth/register', json={'username': 'inv_stu', 'password': 'Pass1234!', 'invite_code': 'WRONG'}).status_code,
+            403,
+        )
+        self.assertEqual(
+            c_new.post('/api/auth/register', json={'username': 'inv_stu', 'password': 'Pass1234!', 'invite_code': 'SSBS2026'}).status_code,
+            200,
+        )
+        # Reset policy back to open
+        self.client_admin.post('/api/admin/security/policy', json={'registration_locked': False, 'invite_code': ''})
+
+        # 5. IP Firewall: Admin blocks malicious IP -> immediately 403; Admin unblocks -> access restored
+        bad_ip = '203.0.113.99'
+        self.assertEqual(
+            self.client_admin.post('/api/admin/security/block_ip', json={'ip': bad_ip, 'reason': 'Test block'}).status_code,
+            200,
+        )
+        r_blocked = self.app.test_client().get('/api/auth/reg_policy', headers={'X-Forwarded-For': bad_ip})
+        self.assertEqual(r_blocked.status_code, 403)
+
+        self.assertEqual(self.client_admin.post('/api/admin/security/unblock_ip', json={'ip': bad_ip}).status_code, 200)
+        r_unblocked = self.app.test_client().get('/api/auth/reg_policy', headers={'X-Forwarded-For': bad_ip})
+        self.assertEqual(r_unblocked.status_code, 200)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

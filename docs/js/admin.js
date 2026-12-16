@@ -4,6 +4,8 @@ const AdminModule = {
     accounts: [],
     loginLogs: [],
     loginStatusFilter: 'all',
+    securityPolicy: { registration_locked: false, invite_code: '', blocked_ips: [] },
+    currentAdminIp: '',
     classesData: { classes: [], teachers: [], students: [] },
     activeSubTab: 'accounts',
     currentScope: 'template',
@@ -88,6 +90,28 @@ const AdminModule = {
         const btnRefresh = document.getElementById('btnAdminRefresh');
         if (btnRefresh) {
             btnRefresh.addEventListener('click', () => this.loadAll(true));
+        }
+
+        const btnSaveSec = document.getElementById('btnAdminSaveSecPolicy');
+        if (btnSaveSec) {
+            btnSaveSec.addEventListener('click', () => this.handleSaveSecurityPolicy());
+        }
+        const regLockToggle = document.getElementById('adminRegLockToggle');
+        if (regLockToggle) {
+            regLockToggle.addEventListener('change', () => this.handleSaveSecurityPolicy());
+        }
+        const btnBlockIp = document.getElementById('btnAdminBlockIp');
+        if (btnBlockIp) {
+            btnBlockIp.addEventListener('click', async () => {
+                const inp = document.getElementById('adminBlockIpInput');
+                const targetIp = (inp?.value || '').trim();
+                if (!targetIp) {
+                    showToast('请先输入要封禁的 IP 地址', 'warning');
+                    return;
+                }
+                await this.handleBlockIp(targetIp, '管理员手动封禁');
+                if (inp) inp.value = '';
+            });
         }
 
         const scopeSel = document.getElementById('adminBankScopeSelect');
@@ -221,11 +245,94 @@ const AdminModule = {
         if (!tbody || !window.API || !API.admin || typeof API.admin.getLoginLogs !== 'function') return;
         tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:1.75rem; color:var(--text-muted);">正在加载登录详情记录...</td></tr>';
         try {
-            const res = await API.admin.getLoginLogs('', 200);
+            const [res, secRes] = await Promise.all([
+                API.admin.getLoginLogs('', 200),
+                (typeof API.admin.getSecurity === 'function' ? API.admin.getSecurity().catch(() => null) : Promise.resolve(null)),
+            ]);
+            if (secRes && secRes.policy) {
+                this.securityPolicy = secRes.policy;
+                this.currentAdminIp = secRes.current_admin_ip || '';
+                this.renderSecurityShield();
+            }
             this.loginLogs = Array.isArray(res.logs) ? res.logs : [];
             this.renderLoginLogsTable();
         } catch (err) {
             tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:1.75rem; color:var(--state-error);">加载失败：${this.esc(err.message)}</td></tr>`;
+        }
+    },
+
+    renderSecurityShield() {
+        const pol = this.securityPolicy || { registration_locked: false, invite_code: '', blocked_ips: [] };
+        const toggle = document.getElementById('adminRegLockToggle');
+        const invInput = document.getElementById('adminInviteCodeInput');
+        const pill = document.getElementById('adminSecStatusPill');
+        const listEl = document.getElementById('adminBlockedIpsList');
+        if (toggle) toggle.checked = Boolean(pol.registration_locked);
+        if (invInput && document.activeElement !== invInput) invInput.value = pol.invite_code || '';
+        const blocked = Array.isArray(pol.blocked_ips) ? pol.blocked_ips : [];
+        if (pill) {
+            const parts = [];
+            if (pol.registration_locked) parts.push('注册已锁定');
+            else if (pol.invite_code) parts.push('邀请码保护中');
+            else parts.push('自由注册');
+            parts.push(`已封禁 ${blocked.length} 个 IP`);
+            pill.textContent = parts.join(' · ');
+        }
+        if (listEl) {
+            if (!blocked.length) {
+                listEl.innerHTML = '<span style="font-size:0.78rem; color:var(--text-muted);">当前黑名单为空（可在下方日志中一键封禁可疑 IP）</span>';
+            } else {
+                listEl.innerHTML = blocked.map(b => `
+                    <span class="sec-blocked-chip" title="${this.esc(b.reason || '')}">
+                        <code>${this.esc(b.ip)}</code>
+                        <button type="button" data-unblock-ip="${this.esc(b.ip)}" title="解除封禁">&times;</button>
+                    </span>
+                `).join('');
+                listEl.querySelectorAll('button[data-unblock-ip]').forEach(btn => {
+                    btn.addEventListener('click', async () => {
+                        const ip = btn.getAttribute('data-unblock-ip');
+                        if (!confirm(`确定解除对 IP「${ip}」的封禁吗？`)) return;
+                        try {
+                            const res = await API.admin.unblockIp(ip);
+                            if (res.policy) this.securityPolicy = res.policy;
+                            this.renderSecurityShield();
+                            this.renderLoginLogsTable();
+                            showToast(res.message || '已解封', 'success');
+                        } catch (err) {
+                            showToast(err.message, 'error');
+                        }
+                    });
+                });
+            }
+        }
+    },
+
+    async handleSaveSecurityPolicy() {
+        const toggle = document.getElementById('adminRegLockToggle');
+        const invInput = document.getElementById('adminInviteCodeInput');
+        try {
+            const res = await API.admin.updateSecurityPolicy({
+                registration_locked: Boolean(toggle?.checked),
+                invite_code: (invInput?.value || '').trim(),
+            });
+            if (res.policy) this.securityPolicy = res.policy;
+            this.renderSecurityShield();
+            showToast(res.message || '安全策略已保存', 'success');
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    },
+
+    async handleBlockIp(ip, reason = '管理员手动封禁') {
+        if (!confirm(`确认永久封禁 IP「${ip}」吗？封禁后该 IP 的所有请求将被防火墙立即拦截。`)) return;
+        try {
+            const res = await API.admin.blockIp(ip, reason);
+            if (res.policy) this.securityPolicy = res.policy;
+            this.renderSecurityShield();
+            this.renderLoginLogsTable();
+            showToast(res.message || `已封禁 IP ${ip}`, 'success');
+        } catch (err) {
+            showToast(err.message, 'error');
         }
     },
 
@@ -266,6 +373,7 @@ const AdminModule = {
             return;
         }
 
+        const blockedSet = new Set((this.securityPolicy?.blocked_ips || []).map(b => String(b.ip || '').trim()));
         tbody.innerHTML = rows.map(r => {
             const ok = r.success !== false;
             const iconCls = this.deviceIcon(r.device_label);
@@ -275,6 +383,11 @@ const AdminModule = {
             const statusPill = ok
                 ? '<span class="admin-status-pill status-active">成功</span>'
                 : '<span class="admin-status-pill status-disabled">失败</span>';
+            const isBlocked = blockedSet.has(ipVal);
+            const canBlock = ipVal && ipVal !== 'unknown' && ipVal !== this.currentAdminIp;
+            const ipAction = isBlocked
+                ? '<span class="t-status-pill is-rejected" style="margin-left:0.3rem; font-size:0.68rem;">已封禁</span>'
+                : (canBlock ? `<button type="button" class="btn-mini is-danger" style="margin-left:0.35rem; padding:0.12rem 0.4rem; font-size:0.7rem;" data-log-block-ip="${this.esc(ipVal)}">封禁</button>` : '');
 
             return `
                 <tr class="${ok ? '' : 'admin-log-row-fail'}">
@@ -291,11 +404,18 @@ const AdminModule = {
                             <span>${this.esc(devLabel)}</span>
                         </div>
                     </td>
-                    <td><code class="admin-ip-chip">${this.esc(ipVal)}</code></td>
+                    <td><code class="admin-ip-chip">${this.esc(ipVal)}</code>${ipAction}</td>
                     <td style="text-align:right;">${statusPill}</td>
                 </tr>
             `;
         }).join('');
+
+        tbody.querySelectorAll('button[data-log-block-ip]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const ip = btn.getAttribute('data-log-block-ip');
+                if (ip) this.handleBlockIp(ip, '安全日志一键封禁');
+            });
+        });
     },
 
     openLogsForUser(username) {

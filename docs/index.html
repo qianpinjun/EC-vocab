@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="./favicon.ico?v=20261210c">
     <link rel="apple-touch-icon" sizes="180x180" href="./img/apple-touch-icon.png?v=20261210c">
     <meta name="theme-color" content="#1b4332">
-    <link rel="stylesheet" href="./css/style.css?v=20261216c">
+    <link rel="stylesheet" href="./css/style.css?v=20261216d">
     <link rel="preconnect" href="https://lwotolrdwhplsbeyvohn.supabase.co" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -134,6 +134,10 @@
                 </form>
 
                 <form id="formRegister" class="form-compact" style="display: none;">
+                    <div id="regLockedBanner" class="aa-cooldown-banner" style="display: none; margin-bottom: 0.75rem;">
+                        <div class="aa-cooldown-title"><i class="fa-solid fa-lock"></i> 管理员已暂时关闭自主注册</div>
+                        <div class="aa-cooldown-desc">当前系统处于注册锁定保护模式，如需开通新账号请联系任课教师或管理员。</div>
+                    </div>
                     <div class="field-group">
                         <label>姓名 / 用户名（将显示在全校排行榜）</label>
                         <input type="text" id="regUsername" class="form-input" placeholder="例如：高二3班-林同学 或英文名" required autocomplete="username">
@@ -146,7 +150,11 @@
                         <label>设置密码</label>
                         <input type="password" id="regPassword" class="form-input" placeholder="至少 4 个字符" required autocomplete="new-password">
                     </div>
-                    <button type="submit" class="btn btn-primary btn-block" style="margin-top: 0.5rem;">
+                    <div class="field-group" id="regInviteCodeGroup" style="display: none;">
+                        <label>校园注册邀请码（必填）</label>
+                        <input type="text" id="regInviteCode" class="form-input" placeholder="请输入老师提供的校园邀请码" autocomplete="off">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block" id="btnRegisterSubmit" style="margin-top: 0.5rem;">
                         注册并开始学习
                     </button>
                 </form>
@@ -1276,8 +1284,39 @@ dialogue 对话，对白"></textarea>
                     </div>
                 </div>
 
-                <!-- Admin Tab 1b: Login Audit Logs (Time, Device, IP) -->
+                <!-- Admin Tab 1b: Login Audit Logs (Time, Device, IP) & Live Security Shield -->
                 <div id="adminPanelLogins" style="display: none;">
+                    <!-- Live Security Defense Controls (Registration Lock, Invite Code, IP Firewall) -->
+                    <div class="content-card sec-shield-card" id="adminSecurityShieldCard" style="margin-bottom: 1.15rem;">
+                        <div class="admin-table-bar" style="padding: 0 0 0.75rem 0; margin-bottom: 0.8rem; flex-wrap:wrap; gap:0.5rem;">
+                            <div class="admin-log-title-wrap">
+                                <strong><i class="fa-solid fa-shield-halved" style="color:#1b4332;"></i> 实时安全防御中心（防火墙 · 注册锁 · IP 封禁）</strong>
+                                <span class="admin-log-count" id="adminSecStatusPill">自动防火墙已开启</span>
+                            </div>
+                            <span style="font-size:0.79rem; color:var(--text-muted);">已启用：严格同源校验 + 5 次入侵自动封 IP 30 分钟 + 管理员 5 次错密锁定 15 分钟 + 改密/登出即时吊销旧令牌</span>
+                        </div>
+                        <div class="sec-shield-grid">
+                            <div class="sec-shield-box">
+                                <label class="admin-check-row" style="margin:0 0 0.65rem 0;">
+                                    <input type="checkbox" id="adminRegLockToggle">
+                                    <span><strong>锁定新账号注册</strong>（开启后全网禁止注册新账号，防止陌生人注册）</span>
+                                </label>
+                                <div class="sec-inline-row">
+                                    <input type="text" id="adminInviteCodeInput" class="form-input" maxlength="64" placeholder="选填：设置校园注册邀请码（留空则不限制）" style="flex:1; padding:0.42rem 0.68rem;">
+                                    <button type="button" class="btn btn-primary btn-sm" id="btnAdminSaveSecPolicy">保存策略</button>
+                                </div>
+                            </div>
+                            <div class="sec-shield-box">
+                                <div style="font-size:0.84rem; font-weight:600; margin-bottom:0.48rem;">IP 黑名单防火墙（封禁后该 IP 立即无法访问任何接口）</div>
+                                <div class="sec-inline-row">
+                                    <input type="text" id="adminBlockIpInput" class="form-input" maxlength="64" placeholder="输入可疑 IP（如 1.2.3.4）" style="flex:1; padding:0.42rem 0.68rem;">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="btnAdminBlockIp" style="border-color:#dc2626; color:#991b1b;">封禁 IP</button>
+                                </div>
+                                <div id="adminBlockedIpsList" class="sec-blocked-ip-list"></div>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="content-card lb-table-card">
                         <div class="admin-table-bar">
                             <div class="admin-log-title-wrap">
@@ -2076,19 +2115,19 @@ dialogue 对话，对白"></textarea>
     <script defer src="./js/cloud_config.js?v=20261122b"></script>
     <script defer src="./js/question_bank.js?v=20261213a"></script>
     <script defer src="./js/story_ai.js?v=20261213a"></script>
-    <script defer src="./js/api.js?v=20261216c"></script>
+    <script defer src="./js/api.js?v=20261216d"></script>
     <script defer src="./js/vocab.js?v=20261205c"></script>
     <script defer src="./js/vocab_games.js?v=20261215c"></script>
     <script defer src="./js/quiz.js?v=20261214d"></script>
     <script defer src="./js/grammar_data.js?v=20261127a"></script>
     <script defer src="./js/grammar.js?v=20261214d"></script>
     <script defer src="./js/leaderboard.js?v=20261215a"></script>
-    <script defer src="./js/admin.js?v=20261216c"></script>
+    <script defer src="./js/admin.js?v=20261216d"></script>
     <script defer src="./js/teacher.js?v=20261216c"></script>
     <script defer src="./js/hub.js?v=20261216c"></script>
     <script defer src="./js/activity_tracker.js?v=20261216a"></script>
     <script defer src="./js/onboarding.js?v=20261201a"></script>
     <script defer src="./js/neon_shield.js?v=20261201a"></script>
-    <script defer src="./js/main.js?v=20261216c"></script>
+    <script defer src="./js/main.js?v=20261216d"></script>
 </body>
 </html>

@@ -6029,3 +6029,54 @@ html.ec-auth-checking #ecBootSplash {
     padding-top: 0.68rem;
     border-top: 1px dashed var(--border-subtle);
 }
+
+/* ==========================================================================
+   Admin Real-Time Security Defense Shield (Registration Lock & IP Firewall)
+   ========================================================================== */
+.sec-shield-card {
+    border: 1.5px solid #1b4332;
+    background: #fafdf9;
+}
+.sec-shield-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1rem;
+}
+.sec-shield-box {
+    background: #ffffff;
+    border: 1px solid var(--border-subtle);
+    border-radius: 9px;
+    padding: 0.85rem 0.95rem;
+}
+.sec-inline-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.sec-blocked-ip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.42rem;
+    margin-top: 0.6rem;
+}
+.sec-blocked-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    background: #fee2e2;
+    border: 1px solid #fca5a5;
+    color: #991b1b;
+    font-size: 0.78rem;
+}
+.sec-blocked-chip button {
+    background: none;
+    border: none;
+    color: #991b1b;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 0.95rem;
+    line-height: 1;
+}

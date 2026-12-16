@@ -28,7 +28,28 @@ const ADMIN_EXTRA_PASSWORDS = (Deno.env.get('ADMIN_EXTRA_PASSWORDS') ?? '')
   .map((s) => s.trim())
   .filter(Boolean);
 const SESSION_SECRET = Deno.env.get('SESSION_HMAC_SECRET') ?? '';
-const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? '*';
+const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? '';
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://ec.checkriver.com',
+  'https://www.ec.checkriver.com',
+  'https://qianpinjun.github.io',
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
+];
+const RESERVED_USERNAMES = new Set(['admin', 'administrator', 'root', 'system', 'sysadmin', 'moderator', 'superuser', 'support', 'security']);
+const ADMIN_JWT_TTL_SEC = 60 * 60 * 12;      // 12 hours for Admin
+const TEACHER_JWT_TTL_SEC = 60 * 60 * 24;    // 24 hours for Teacher
+const STUDENT_JWT_TTL_SEC = 60 * 60 * 24 * 7; // 7 days for Student
+
+function isAllowedOrigin(origin: string): boolean {
+  const o = (origin || '').trim();
+  if (!o) return false;
+  const configured = ALLOWED_ORIGIN.split(',').map((s) => s.trim()).filter((s) => s && s !== '*');
+  const allowList = [...DEFAULT_ALLOWED_ORIGINS, ...configured];
+  if (allowList.includes(o)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.ec-vocab\.pages\.dev$/i.test(o)) return true;
+  return false;
+}
 
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -203,7 +224,7 @@ async function signToken(payload: Record<string, unknown>, ttlSeconds = 60 * 60 
   return `${signingInput}.${base64UrlEncode(sig)}`;
 }
 
-async function verifyToken(token: string): Promise<{ sub: string; display_name: string; is_admin: boolean; is_teacher: boolean; role: string } | null> {
+async function verifyToken(token: string): Promise<{ sub: string; display_name: string; is_admin: boolean; is_teacher: boolean; role: string; tv?: number } | null> {
   if (!token || !SESSION_SECRET) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -223,6 +244,7 @@ async function verifyToken(token: string): Promise<{ sub: string; display_name: 
       is_admin: isAdmin,
       is_teacher: role === 'teacher',
       role,
+      tv: typeof claims.tv === 'number' ? claims.tv : undefined,
     };
   } catch {
     return null;
@@ -240,28 +262,38 @@ function maskEmail(email: string): string {
 
 function corsHeaders(req: Request): Record<string, string> {
   const reqOrigin = (req.headers.get('origin') || '').trim();
-  const configured = ALLOWED_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);
-  let allow = 'https://qianpinjun.github.io';
-  if (configured.includes('*')) {
-    allow = reqOrigin || '*';
-  } else if (configured.length > 0) {
-    allow = configured.includes(reqOrigin) ? reqOrigin : configured[0];
-  }
+  const allow = isAllowedOrigin(reqOrigin) ? reqOrigin : 'https://ec.checkriver.com';
   return {
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Vary': 'Origin',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Cache-Control': 'no-store',
   };
 }
 
+function stripInternalStudentData(raw: Record<string, any> | null | undefined): Record<string, any> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = { ...raw };
+  delete out.transfer_requests;
+  delete out.student_messages;
+  delete out.sync_velocity_log;
+  delete out.login_history;
+  delete out.last_login;
+  delete out.token_version;
+  return out;
+}
+
 const MAX_SYNC_PAYLOAD_BYTES = 768 * 1024; // 768 KB hard cap per user sync/register payload (covers words + 500 question logs)
 
 async function checkDbBruteForceLockout(ip: string, usernameKey: string): Promise<{ blocked: boolean; reason: string }> {
-  const cutoffIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const cutoff10m = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const cutoff15m = new Date(Date.now() - 15 * 60 * 1000).toISOString();
   try {
     // 1. Per-IP failed login cap across ALL edge isolates (120 failed attempts / 10 min)
     // Sized for shared school Wi-Fi NAT (~360 students) while still stopping credential-stuffing floods.
@@ -271,21 +303,30 @@ async function checkDbBruteForceLockout(ip: string, usernameKey: string): Promis
         .select('id', { count: 'exact', head: true })
         .eq('ip_address', ip)
         .eq('success', false)
-        .gte('created_at', cutoffIso);
+        .gte('created_at', cutoff10m);
       if ((ipFails ?? 0) >= 120) {
         return { blocked: true, reason: '当前网络登录失败次数过多，已触发 10 分钟安全锁定' };
       }
     }
-    // 2. Per-account failed login cap across ALL IPs & isolates (8 failed attempts / 10 min)
+    // 2. Per-account failed login cap across ALL IPs & isolates
+    // Tightened to 5 failed attempts / 15 min for Admin, 8 failed attempts / 10 min for students/teachers
     if (usernameKey) {
+      const isAdminTarget = usernameKey === ADMIN_USERNAME;
+      const limit = isAdminTarget ? 5 : 8;
+      const cutoff = isAdminTarget ? cutoff15m : cutoff10m;
       const { count: userFails } = await supabase
         .from('ec_login_logs')
         .select('id', { count: 'exact', head: true })
         .ilike('username', usernameKey)
         .eq('success', false)
-        .gte('created_at', cutoffIso);
-      if ((userFails ?? 0) >= 8) {
-        return { blocked: true, reason: '该账号短时间内密码错误过多，已触发 10 分钟安全保护' };
+        .gte('created_at', cutoff);
+      if ((userFails ?? 0) >= limit) {
+        return {
+          blocked: true,
+          reason: isAdminTarget
+            ? '管理员账号短时间内密码错误过多，已触发 15 分钟强安全锁定'
+            : '该账号短时间内密码错误过多，已触发 10 分钟安全保护',
+        };
       }
     }
   } catch {
@@ -719,6 +760,8 @@ function validateAndSanitizeSyncStore(
   if (Array.isArray(prev.transfer_requests)) sanitized.transfer_requests = prev.transfer_requests;
   delete sanitized.student_messages;
   if (Array.isArray(prev.student_messages)) sanitized.student_messages = prev.student_messages;
+  delete sanitized.token_version;
+  if (typeof prev.token_version === 'number') sanitized.token_version = prev.token_version;
   if (nextSessions.length > 0 || Array.isArray(prev.activity_sessions)) sanitized.activity_sessions = nextSessions.slice(0, 40);
   if (nextAlerts.length > 0 || Array.isArray(prev.activity_alerts)) sanitized.activity_alerts = nextAlerts.slice(0, 50);
   if (prev.last_logout_at) sanitized.last_logout_at = prev.last_logout_at;
@@ -898,7 +941,7 @@ async function getAuthSession(req: Request, includeFullData = false) {
   // Use lightweight JSON field projection unless full user_data is explicitly needed (avoids dragging 120KB words blob!)
   const selectCols = includeFullData
     ? 'username, display_name, data'
-    : 'username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, ban_until:data->>anti_addiction_ban_until';
+    : 'username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, ban_until:data->>anti_addiction_ban_until, token_version:data->>token_version';
   const { data: row } = await supabase
     .from('ec_users')
     .select(selectCols)
@@ -909,9 +952,11 @@ async function getAuthSession(req: Request, includeFullData = false) {
   let role = 'student';
   let classId: number | null = null;
   let userData: Record<string, any> | null = null;
+  let dbTokenVersion = 1;
   if (includeFullData) {
     const d = ((row as any).data && typeof (row as any).data === 'object') ? (row as any).data : {};
     if (d.disabled) return null;
+    dbTokenVersion = Math.max(1, Number(d.token_version || 1));
     role = d.role === 'teacher' ? 'teacher' : 'student';
     if (role === 'student' && getActiveAntiAddictionBan(d).banned) return null;
     classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
@@ -919,12 +964,16 @@ async function getAuthSession(req: Request, includeFullData = false) {
   } else {
     const rawDis = (row as any).disabled;
     if (rawDis === true || rawDis === 'true') return null;
+    dbTokenVersion = Math.max(1, Number((row as any).token_version || 1));
     role = (row as any).role === 'teacher' ? 'teacher' : 'student';
     const rawBan = String((row as any).ban_until || '').trim();
     if (role === 'student' && rawBan && Date.parse(rawBan) > Date.now()) return null;
     const rawCid = (row as any).class_id;
     classId = (rawCid !== undefined && rawCid !== null && rawCid !== '') ? Number(rawCid) : null;
   }
+  // Live token_version revocation check: any password reset, disable, or logout bumps token_version >= 2
+  const claimTv = typeof claims.tv === 'number' ? claims.tv : 1;
+  if (claimTv !== dbTokenVersion) return null;
 
   let className = '';
   if (classId) {
@@ -1522,6 +1571,89 @@ function validateHubFileBytes(filename: string, bytes: Uint8Array): { ok: true; 
   return { ok: true, orig, ext, mime };
 }
 
+const SECURITY_POLICY_PATH = '_meta/security_policy.json';
+interface SecurityPolicy {
+  registration_locked: boolean;
+  invite_code: string;
+  blocked_ips: Array<{ ip: string; reason: string; blocked_at: string; blocked_by: string }>;
+}
+let secPolicyCache: SecurityPolicy | null = null;
+let secPolicyCacheAt = 0;
+const autoWafBanCache = new Map<string, { until: number; checkedAt: number }>();
+
+async function readSecurityPolicy(forceFresh = false): Promise<SecurityPolicy> {
+  const now = Date.now();
+  if (!forceFresh && secPolicyCache && (now - secPolicyCacheAt) < 15_000) {
+    return secPolicyCache;
+  }
+  const fallback: SecurityPolicy = { registration_locked: false, invite_code: '', blocked_ips: [] };
+  try {
+    await ensureHubBucket();
+    const { data, error } = await supabase.storage.from(HUB_BUCKET).download(SECURITY_POLICY_PATH);
+    if (error || !data) {
+      secPolicyCache = fallback;
+      secPolicyCacheAt = now;
+      return fallback;
+    }
+    const parsed = JSON.parse(await data.text());
+    secPolicyCache = {
+      registration_locked: Boolean(parsed?.registration_locked),
+      invite_code: String(parsed?.invite_code || '').trim().slice(0, 64),
+      blocked_ips: Array.isArray(parsed?.blocked_ips) ? parsed.blocked_ips.slice(0, 200) : [],
+    };
+    secPolicyCacheAt = now;
+    return secPolicyCache;
+  } catch {
+    secPolicyCache = fallback;
+    secPolicyCacheAt = now;
+    return fallback;
+  }
+}
+
+async function writeSecurityPolicy(policy: SecurityPolicy) {
+  await ensureHubBucket();
+  const clean: SecurityPolicy = {
+    registration_locked: Boolean(policy.registration_locked),
+    invite_code: String(policy.invite_code || '').trim().slice(0, 64),
+    blocked_ips: Array.isArray(policy.blocked_ips) ? policy.blocked_ips.slice(0, 200) : [],
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(clean));
+  const { error } = await supabase.storage.from(HUB_BUCKET).upload(SECURITY_POLICY_PATH, bytes, {
+    contentType: 'application/json',
+    upsert: true,
+  });
+  if (error) throw new Error('保存安全策略失败: ' + error.message);
+  secPolicyCache = clean;
+  secPolicyCacheAt = Date.now();
+}
+
+async function isAutoWafBlockedIp(ip: string): Promise<boolean> {
+  if (!ip || ip === 'unknown') return false;
+  const now = Date.now();
+  const cached = autoWafBanCache.get(ip);
+  if (cached) {
+    if (cached.until > now) return true;
+    if ((now - cached.checkedAt) < 60_000) return false;
+  }
+  try {
+    const cutoff15m = new Date(now - 15 * 60 * 1000).toISOString();
+    const { count } = await supabase
+      .from('ec_login_logs')
+      .select('id', { count: 'exact', head: true })
+      .eq('ip_address', ip)
+      .eq('event_type', 'hack_attempt')
+      .gte('created_at', cutoff15m);
+    if ((count ?? 0) >= 5) {
+      autoWafBanCache.set(ip, { until: now + 30 * 60 * 1000, checkedAt: now });
+      return true;
+    }
+    autoWafBanCache.set(ip, { until: 0, checkedAt: now });
+  } catch {
+    // Non-blocking fallback
+  }
+  return false;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders(req) });
@@ -1535,6 +1667,51 @@ Deno.serve(async (req: Request) => {
   const ip = getClientIp(req);
 
   try {
+    // ---- 0A. Strict Cross-Origin Defense on State-Changing Requests ----
+    const reqOrigin = (req.headers.get('origin') || '').trim();
+    if (reqOrigin && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !isAllowedOrigin(reqOrigin)) {
+      await recordLoginLog(`origin:${reqOrigin.slice(0, 40)}`, 'hack_attempt', req, false);
+      return neonJsonResp(req, { success: false, error: '跨站来源请求已被安全防火墙拦截' }, 403, `Disallowed CORS Origin (${reqOrigin})`, reqOrigin);
+    }
+
+    // ---- 0B. Persistent IP Blocklist + Auto-WAF Intrusion Shield ----
+    // Never lock out an already-authenticated Admin on /admin/security so admin can always recover
+    const isAdminSecRoute = path.startsWith('/admin/security');
+    if (!isAdminSecRoute) {
+      const secPolicy = await readSecurityPolicy();
+      const blockedEntry = secPolicy.blocked_ips.find((b) => b && String(b.ip).trim() === ip);
+      if (blockedEntry) {
+        return jsonResp(req, { success: false, error: '您的网络 IP 已被管理员列入安全封禁名单，禁止访问' }, 403);
+      }
+      if (path === '/auth/login' || path === '/auth/register' || path.startsWith('/admin/') || path.startsWith('/teacher/')) {
+        if (await isAutoWafBlockedIp(ip)) {
+          return jsonResp(req, { success: false, error: '该网络触发多次安全入侵拦截，已被防火墙自动封锁 30 分钟' }, 403);
+        }
+      }
+    }
+
+    // ---- GET /auth/reg_policy (Public registration lock & invite-code requirement flag; NEVER exposes the code) ----
+    if (req.method === 'GET' && path === '/auth/reg_policy') {
+      const pol = await readSecurityPolicy();
+      return jsonResp(req, {
+        success: true,
+        registration_locked: Boolean(pol.registration_locked),
+        invite_required: Boolean(pol.invite_code),
+      });
+    }
+
+    // ---- POST /auth/logout (Immediate Server-Side Token Version Revocation) ----
+    if (req.method === 'POST' && path === '/auth/logout') {
+      const sess = await getAuthSession(req);
+      if (sess && !sess.is_admin) {
+        const { data: uRow } = await supabase.from('ec_users').select('data').eq('username', sess.sub).maybeSingle();
+        if (uRow && uRow.data && typeof uRow.data === 'object') {
+          const d = { ...uRow.data, token_version: Math.max(1, Number((uRow.data as any).token_version || 1)) + 1 };
+          await supabase.from('ec_users').update({ data: d }).eq('username', sess.sub);
+        }
+      }
+      return jsonResp(req, { success: true, message: '已安全退出并吊销当前会话令牌' });
+    }
     // ---- Honeypot / Scanner Trap ----
     if (/^\/(\.env|wp-admin|wp-login\.php|phpmyadmin|admin\.php|\.git|shell|backup\.sql)/i.test(path)) {
       await recordLoginLog(`probe:${path.slice(0, 40)}`, 'hack_attempt', req, false);
@@ -1582,9 +1759,9 @@ Deno.serve(async (req: Request) => {
         }
         if (!ok) {
           await recordLoginLog(ADMIN_USERNAME, 'failed', req, false);
-          return jsonResp(req, { success: false, error: '管理员密码错误' }, 401);
+          return jsonResp(req, { success: false, error: '用户名或密码错误' }, 401);
         }
-        const token = await signToken({ sub: ADMIN_USERNAME, display_name: ADMIN_USERNAME, is_admin: true, is_teacher: false, role: 'admin' });
+        const token = await signToken({ sub: ADMIN_USERNAME, display_name: ADMIN_USERNAME, is_admin: true, is_teacher: false, role: 'admin' }, ADMIN_JWT_TTL_SEC);
         await recordLoginLog(ADMIN_USERNAME, 'login', req, true);
         await writeAudit(ADMIN_USERNAME, 'admin_login', 'self', req);
         return jsonResp(req, {
@@ -1603,6 +1780,8 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (!row) {
+        // Constant-time dummy PBKDF2 to eliminate timing-based account enumeration
+        await hashPasswordPbkdf2(String(password));
         await recordLoginLog(uname, 'failed', req, false);
         return jsonResp(req, { success: false, error: '用户名或密码错误' }, 401);
       }
@@ -1650,21 +1829,40 @@ Deno.serve(async (req: Request) => {
         className = String(cls?.name || '');
       }
 
-      const token = await signToken({ sub: key, display_name: displayName, is_admin: false, is_teacher: isTeacher, role: userRole });
+      const tokenVer = Math.max(1, Number((updatedUserData as any).token_version || 1));
+      const tokenTtl = isTeacher ? TEACHER_JWT_TTL_SEC : STUDENT_JWT_TTL_SEC;
+      const token = await signToken({ sub: key, display_name: displayName, is_admin: false, is_teacher: isTeacher, role: userRole, tv: tokenVer }, tokenTtl);
       return jsonResp(req, {
         success: true,
         logged_in: true,
         token,
         user: { username: displayName, role: userRole, is_admin: false, is_teacher: isTeacher, class_id: classId, class_name: className },
-        data: isTeacher ? null : updatedUserData,
+        data: isTeacher ? null : stripInternalStudentData(updatedUserData),
         message: isTeacher ? `欢迎回来，${displayName}（教师）！` : `欢迎回来，${displayName}！`,
       });
     }
 
     // ---- POST /auth/register ----
     if (req.method === 'POST' && path === '/auth/register') {
-      if (!checkRateLimit(`reg:${ip}`, 60, 900_000)) {
-        return jsonResp(req, { success: false, error: '注册请求过于频繁，请稍后再试' }, 429);
+      const regPolicy = await readSecurityPolicy();
+      if (regPolicy.registration_locked) {
+        return jsonResp(req, { success: false, error: '管理员已开启注册锁定，当前暂停新同学自主注册，请联系老师或管理员开通' }, 403);
+      }
+      if (!checkRateLimit(`reg:${ip}`, 12, 900_000)) {
+        return jsonResp(req, { success: false, error: '注册请求过于频繁，请 15 分钟后再试' }, 429);
+      }
+      // Persistent DB-backed per-IP registration rate limit (survives cold starts & multiple isolates)
+      if (ip && ip !== 'unknown') {
+        const regCutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+        const { count: recentRegs } = await supabase
+          .from('ec_login_logs')
+          .select('id', { count: 'exact', head: true })
+          .eq('ip_address', ip)
+          .eq('event_type', 'register')
+          .gte('created_at', regCutoff);
+        if ((recentRegs ?? 0) >= 10) {
+          return jsonResp(req, { success: false, error: '当前网络 15 分钟内注册人数已达安全上限，请稍后再试' }, 429);
+        }
       }
       const rawRegText = await req.text().catch(() => '');
       if (rawRegText.length > MAX_SYNC_PAYLOAD_BYTES) {
@@ -1672,7 +1870,15 @@ Deno.serve(async (req: Request) => {
       }
       let regParsed: Record<string, unknown> = {};
       try { regParsed = JSON.parse(rawRegText || '{}'); } catch { regParsed = {}; }
-      const { username = '', password = '', email = '', seed_data = null } = regParsed;
+      const { username = '', password = '', email = '', invite_code = '', seed_data = null } = regParsed;
+      if (regPolicy.invite_code) {
+        const providedCode = String(invite_code || '').trim();
+        const okCode = providedCode.length === regPolicy.invite_code.length && timingSafeEqual(enc.encode(providedCode), enc.encode(regPolicy.invite_code));
+        if (!okCode) {
+          await recordLoginLog(`reg:${String(username || '').slice(0, 30)}`, 'failed', req, false);
+          return jsonResp(req, { success: false, error: '校园注册邀请码错误，请向任课教师或管理员获取' }, 403);
+        }
+      }
       const uname = String(username).trim();
       const key = uname.toLowerCase();
       const regBlob = `${uname}\n${String(email || '')}\n${String(password)}`;
@@ -1681,9 +1887,14 @@ Deno.serve(async (req: Request) => {
         await recordLoginLog(uname.slice(0, 40) || 'attacker', 'hack_attempt', req, false);
         return neonJsonResp(req, { success: false, error: '检测到非法注入字符，请求已被拦截' }, 400, regAttack, regBlob);
       }
+      if (/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\ufeff]/.test(uname)) {
+        return jsonResp(req, { success: false, error: '用户名包含非法隐藏控制字符' }, 400);
+      }
       if (uname.length < 2 || uname.length > 40) return jsonResp(req, { success: false, error: '用户名长度需在 2-40 字符之间' }, 400);
       if (String(password).length < 4) return jsonResp(req, { success: false, error: '密码至少需要 4 个字符' }, 400);
-      if (key === ADMIN_USERNAME) return jsonResp(req, { success: false, error: 'admin 为系统保留管理员账号，不可注册' }, 400);
+      if (key === ADMIN_USERNAME || RESERVED_USERNAMES.has(key) || key.startsWith('admin_') || key.startsWith('sys_')) {
+        return jsonResp(req, { success: false, error: '该用户名为系统保留名称，不可注册' }, 400);
+      }
 
       const { data: existing } = await supabase.from('ec_users').select('username').eq('username', key).maybeSingle();
       if (existing) return jsonResp(req, { success: false, error: '该用户名已被注册' }, 400);
@@ -1693,6 +1904,7 @@ Deno.serve(async (req: Request) => {
       const baseData = sanitizeFreshSeedData(seed_data);
       const cleanData = attachLoginMetaToData(baseData, 'register', regMeta, true);
       cleanData.disabled = false;
+      cleanData.token_version = 1;
 
       const nowIso = new Date().toISOString();
       const { error } = await supabase.from('ec_users').insert({
@@ -1706,7 +1918,7 @@ Deno.serve(async (req: Request) => {
       if (error) return jsonResp(req, { success: false, error: '注册失败，请重试' }, 400);
       upsertLbCacheFromUser(key, uname, cleanData, nowIso);
 
-      const token = await signToken({ sub: key, display_name: uname, is_admin: false, is_teacher: false, role: 'student' });
+      const token = await signToken({ sub: key, display_name: uname, is_admin: false, is_teacher: false, role: 'student', tv: 1 }, STUDENT_JWT_TTL_SEC);
       return jsonResp(req, {
         success: true,
         logged_in: true,
@@ -1736,7 +1948,7 @@ Deno.serve(async (req: Request) => {
           class_name: sess.class_name,
         },
       };
-      if (!isLight) resp.data = userData;
+      if (!isLight) resp.data = stripInternalStudentData(userData);
 
       // Record returning student visits via saved 7-day JWT (throttled to once per 15 min, 0ms added latency)
       if (!isLight && !sess.is_admin && !sess.is_teacher && userData && typeof userData === 'object') {
@@ -2166,18 +2378,24 @@ Deno.serve(async (req: Request) => {
           const np = String(new_password || '').trim();
           if (np.length < 4) return jsonResp(req, { success: false, error: '新密码至少 4 位' }, 400);
           const pwHash = await hashPasswordPbkdf2(np);
-          await supabase.from('ec_users').update({ password_hash: pwHash }).eq('username', k);
+          const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
+          d.token_version = Math.max(1, Number(d.token_version || 1)) + 1;
+          await supabase.from('ec_users').update({ password_hash: pwHash, data: d, updated_at: new Date().toISOString() }).eq('username', k);
           await writeAudit(sess.sub, 'reset_password', k, req);
-          return jsonResp(req, { success: true, message: '密码已安全重置 (PBKDF2)' });
+          return jsonResp(req, { success: true, message: '密码已安全重置 (PBKDF2)，该账号旧登录会话已立即失效' });
         }
         if (action === 'toggle_status') {
           const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
           d.disabled = !d.disabled;
-          if (!d.disabled) d.anti_addiction_ban_until = '';
+          if (d.disabled) {
+            d.token_version = Math.max(1, Number(d.token_version || 1)) + 1;
+          } else {
+            d.anti_addiction_ban_until = '';
+          }
           await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', k);
           lbCacheAt = 0;
           await writeAudit(sess.sub, d.disabled ? 'disable_user' : 'enable_user', k, req);
-          return jsonResp(req, { success: true, is_disabled: d.disabled, message: d.disabled ? '账号已停用' : '账号已恢复启用' });
+          return jsonResp(req, { success: true, is_disabled: d.disabled, message: d.disabled ? '账号已停用并吊销所有在线会话' : '账号已恢复启用' });
         }
         if (action === 'reset_stats') {
           const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
@@ -2638,6 +2856,83 @@ Deno.serve(async (req: Request) => {
         await writeAudit(sess.sub, 'create_teacher', `${key}:class:${cid ?? 'none'}`, req);
         return jsonResp(req, { success: true, teacher: { id: key, username: uname }, message: `教师账号「${uname}」创建成功` });
       }
+
+      // ---- GET /admin/security (Security Shield Policy + IP Blocklist + Recent Threat Summary) ----
+      if (req.method === 'GET' && path === '/admin/security') {
+        const pol = await readSecurityPolicy(true);
+        const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        const { data: threatRows } = await supabase
+          .from('ec_login_logs')
+          .select('id, username, event_type, ip_address, device_label, created_at')
+          .eq('success', false)
+          .gte('created_at', cutoff24h)
+          .order('created_at', { ascending: false })
+          .limit(80);
+        return jsonResp(req, {
+          success: true,
+          policy: pol,
+          current_admin_ip: ip,
+          recent_threats: threatRows || [],
+        });
+      }
+
+      // ---- POST /admin/security/policy (Toggle Registration Lock & Optional School Invite Code) ----
+      if (req.method === 'POST' && path === '/admin/security/policy') {
+        const body = await req.json().catch(() => ({}));
+        const pol = await readSecurityPolicy(true);
+        if (typeof body.registration_locked === 'boolean') {
+          pol.registration_locked = body.registration_locked;
+        }
+        if (typeof body.invite_code === 'string') {
+          pol.invite_code = body.invite_code.trim().slice(0, 64);
+        }
+        await writeSecurityPolicy(pol);
+        await writeAudit(sess.sub, 'update_security_policy', `reg_locked=${pol.registration_locked},invite=${Boolean(pol.invite_code)}`, req);
+        return jsonResp(req, {
+          success: true,
+          policy: pol,
+          message: pol.registration_locked
+            ? '已开启注册锁定：外部无法新注册任何账号'
+            : (pol.invite_code ? '已开启校园邀请码保护注册' : '安全策略已保存'),
+        });
+      }
+
+      // ---- POST /admin/security/block_ip (Permanently Block Malicious IP at Firewall Edge) ----
+      if (req.method === 'POST' && path === '/admin/security/block_ip') {
+        const body = await req.json().catch(() => ({}));
+        const targetIp = String(body.ip || '').trim().slice(0, 64);
+        const reason = String(body.reason || '管理员手动封禁').trim().slice(0, 160);
+        if (!targetIp || targetIp === 'unknown' || !/^[0-9a-fA-F.:]+$/.test(targetIp)) {
+          return jsonResp(req, { success: false, error: '无效的 IP 地址格式' }, 400);
+        }
+        if (targetIp === ip) {
+          return jsonResp(req, { success: false, error: '安全保护：不能封禁您当前正在使用的管理员 IP' }, 400);
+        }
+        const pol = await readSecurityPolicy(true);
+        const filtered = pol.blocked_ips.filter((b) => String(b.ip).trim() !== targetIp);
+        filtered.unshift({
+          ip: targetIp,
+          reason,
+          blocked_at: new Date().toISOString(),
+          blocked_by: sess.display_name || sess.sub,
+        });
+        pol.blocked_ips = filtered.slice(0, 200);
+        await writeSecurityPolicy(pol);
+        await writeAudit(sess.sub, 'block_ip', `${targetIp}:${reason}`, req);
+        return jsonResp(req, { success: true, policy: pol, message: `已封禁 IP「${targetIp}」，该 IP 的所有请求将被防火墙直接拦截` });
+      }
+
+      // ---- POST /admin/security/unblock_ip ----
+      if (req.method === 'POST' && path === '/admin/security/unblock_ip') {
+        const body = await req.json().catch(() => ({}));
+        const targetIp = String(body.ip || '').trim().slice(0, 64);
+        const pol = await readSecurityPolicy(true);
+        pol.blocked_ips = pol.blocked_ips.filter((b) => String(b.ip).trim() !== targetIp);
+        autoWafBanCache.delete(targetIp);
+        await writeSecurityPolicy(pol);
+        await writeAudit(sess.sub, 'unblock_ip', targetIp, req);
+        return jsonResp(req, { success: true, policy: pol, message: `已解除 IP「${targetIp}」的封禁` });
+      }
     }
 
     // ---- TEACHER ROUTES (Strictly server-verified teacher JWT & owned classes only!) ----
@@ -2802,14 +3097,20 @@ Deno.serve(async (req: Request) => {
         if (action === 'reset_password') {
           if (newPassword.length < 4) return jsonResp(req, { success: false, error: '新密码至少需要 4 个字符' }, 400);
           const pwHash = await hashPasswordPbkdf2(newPassword);
-          await supabase.from('ec_users').update({ password_hash: pwHash }).eq('username', targetKey);
+          const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
+          d.token_version = Math.max(1, Number(d.token_version || 1)) + 1;
+          await supabase.from('ec_users').update({ password_hash: pwHash, data: d, updated_at: new Date().toISOString() }).eq('username', targetKey);
           await writeAudit(sess.sub, 'teacher_reset_password', targetKey, req);
-          return jsonResp(req, { success: true, message: '本班学生密码已重置' });
+          return jsonResp(req, { success: true, message: '本班学生密码已重置，旧会话已立即失效' });
         }
         if (action === 'toggle_status') {
           const d = (row.data && typeof row.data === 'object') ? { ...row.data } : {};
           d.disabled = !d.disabled;
-          if (!d.disabled) d.anti_addiction_ban_until = '';
+          if (d.disabled) {
+            d.token_version = Math.max(1, Number(d.token_version || 1)) + 1;
+          } else {
+            d.anti_addiction_ban_until = '';
+          }
           await supabase.from('ec_users').update({ data: d, updated_at: new Date().toISOString() }).eq('username', targetKey);
           lbCacheAt = 0;
           await writeAudit(sess.sub, d.disabled ? 'teacher_disable_student' : 'teacher_enable_student', targetKey, req);

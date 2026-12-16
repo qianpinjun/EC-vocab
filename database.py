@@ -152,6 +152,22 @@ def init_db():
         cur.execute("CREATE INDEX IF NOT EXISTS idx_stu_msgs_student ON student_messages (student_user_id, id DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_stu_msgs_recipient ON student_messages (recipient_type, recipient_user_id, id DESC)")
 
+        # Persistent security policy & IP firewall blocklist (Admin Security Shield)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS security_policy (
+                key TEXT PRIMARY KEY,
+                value TEXT DEFAULT ''
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS blocked_ips (
+                ip TEXT PRIMARY KEY,
+                reason TEXT DEFAULT '',
+                blocked_by TEXT DEFAULT 'admin',
+                blocked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
         # Vocab Lists table
         cur.execute("""
             CREATE TABLE IF NOT EXISTS vocab_lists (

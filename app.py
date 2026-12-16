@@ -1,3 +1,4 @@
+import hmac
 import html
 import os
 import re
@@ -13,7 +14,7 @@ except ImportError:
     CORS = None
 from config import SECRET_KEY, PORT, HOST, DEBUG, DATA_DIR, ADMIN_USERNAME, ADMIN_PASSWORD_FROM_ENV
 from database import init_db
-from models import UserModel, VocabListModel, WordModel, StatsModel, AdminModel, ClassModel, TrackingModel, HubModel
+from models import UserModel, VocabListModel, WordModel, StatsModel, AdminModel, ClassModel, TrackingModel, HubModel, SecurityModel, RESERVED_USERNAMES
 from question_engine import generate_quiz_round, DEFAULT_DISTRACTORS
 from story_engine import generate_absurd_story
 from security import (
@@ -53,6 +54,11 @@ init_db()
 @app.before_request
 def _enforce_csrf_guard():
     if request.path.startswith('/api/'):
+        if not (session.get('is_admin') and request.path.startswith('/api/admin/security')):
+            ip = get_client_ip(request)
+            blocked, block_reason = SecurityModel.is_ip_blocked(ip)
+            if blocked:
+                return jsonify({'success': False, 'error': block_reason}), 403
         ok, err_msg = verify_csrf_request(request)
         if not ok:
             return jsonify({'success': False, 'error': err_msg}), 403
@@ -226,9 +232,22 @@ def api_auth_status():
     return jsonify({'success': True, 'logged_in': True, 'user': minimize_user_payload(user)})
 
 
+@app.route('/api/auth/reg_policy', methods=['GET'])
+def api_auth_reg_policy():
+    pol = SecurityModel.get_policy()
+    return jsonify({
+        'success': True,
+        'registration_locked': bool(pol['registration_locked']),
+        'invite_required': bool(pol['invite_code']),
+    })
+
+
 @app.route('/api/auth/register', methods=['POST'])
 def api_auth_register():
     ip = get_client_ip(request)
+    pol = SecurityModel.get_policy()
+    if pol['registration_locked']:
+        return jsonify({'success': False, 'error': '管理员已开启注册锁定，当前暂停新同学自主注册，请联系老师或管理员开通'}), 403
     allowed, retry_after = rate_limiter.check(f'register:{ip}', limit=10, window_seconds=900)
     if not allowed:
         resp = jsonify({'success': False, 'error': f'注册请求过于频繁，请在 {retry_after} 秒后再试'})
@@ -236,9 +255,20 @@ def api_auth_register():
         return resp, 429
 
     data = request.get_json(silent=True) or {}
+    if pol['invite_code']:
+        provided = str(data.get('invite_code', '')).strip()
+        if not hmac.compare_digest(provided, pol['invite_code']):
+            ua = request.headers.get('User-Agent', '')
+            AdminModel.record_login_log(None, f"reg:{str(data.get('username', ''))[:30]}", 'failed', ip, parse_device_label(ua), ua, success=False)
+            return jsonify({'success': False, 'error': '校园注册邀请码错误，请向任课教师或管理员获取'}), 403
     username = str(data.get('username', '')).strip()
     password = str(data.get('password', ''))
     email = str(data.get('email', '')).strip()
+    if re.search(r'[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\ufeff]', username):
+        return jsonify({'success': False, 'error': '用户名包含非法隐藏控制字符'}), 400
+    uname_low = username.lower()
+    if uname_low in RESERVED_USERNAMES or uname_low.startswith('admin_') or uname_low.startswith('sys_'):
+        return jsonify({'success': False, 'error': '该用户名为系统保留名称，不可注册'}), 400
     raw_blob = f'{username}\n{email}\n{password}'
     attack_reason = detect_attack_payload(raw_blob)
     if attack_reason:
@@ -1512,6 +1542,55 @@ def api_hub_delete_message(msg_id):
         return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Unauthorized Message Delete Attempt', inspect_text=request.path)
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 404
+
+
+# ----------------- Admin Security Shield Endpoints -----------------
+@app.route('/api/admin/security', methods=['GET'])
+@admin_required
+def api_admin_get_security():
+    pol = SecurityModel.get_policy()
+    return jsonify({
+        'success': True,
+        'policy': pol,
+        'current_admin_ip': get_client_ip(request),
+    })
+
+
+@app.route('/api/admin/security/policy', methods=['POST'])
+@admin_required
+def api_admin_update_security_policy():
+    data = request.get_json(silent=True) or {}
+    reg_locked = data.get('registration_locked') if 'registration_locked' in data else None
+    invite_code = data.get('invite_code') if 'invite_code' in data else None
+    pol = SecurityModel.update_policy(reg_locked, invite_code)
+    msg = '已开启注册锁定：外部无法新注册任何账号' if pol['registration_locked'] else (
+        '已开启校园邀请码保护注册' if pol['invite_code'] else '安全策略已保存'
+    )
+    return jsonify({'success': True, 'policy': pol, 'message': msg})
+
+
+@app.route('/api/admin/security/block_ip', methods=['POST'])
+@admin_required
+def api_admin_block_ip():
+    data = request.get_json(silent=True) or {}
+    target_ip = str(data.get('ip', '')).strip()
+    reason = str(data.get('reason', '管理员手动封禁')).strip()
+    if target_ip == get_client_ip(request):
+        return jsonify({'success': False, 'error': '安全保护：不能封禁您当前正在使用的管理员 IP'}), 400
+    try:
+        pol = SecurityModel.block_ip(target_ip, reason, session.get('username', 'admin'))
+        return jsonify({'success': True, 'policy': pol, 'message': f'已封禁 IP「{target_ip}」'})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/admin/security/unblock_ip', methods=['POST'])
+@admin_required
+def api_admin_unblock_ip():
+    data = request.get_json(silent=True) or {}
+    target_ip = str(data.get('ip', '')).strip()
+    pol = SecurityModel.unblock_ip(target_ip)
+    return jsonify({'success': True, 'policy': pol, 'message': f'已解除 IP「{target_ip}」的封禁'})
 
 
 if __name__ == '__main__':

@@ -2538,3 +2538,80 @@ class HubModel:
                     raise PermissionError("权限不足：只能删除自己发出的留言")
             cur.execute("DELETE FROM student_messages WHERE id = ?", (mid,))
         return {'message': '留言已删除'}
+
+
+RESERVED_USERNAMES = frozenset({
+    'admin', 'administrator', 'root', 'system', 'sysadmin', 'moderator', 'superuser', 'support', 'security'
+})
+
+
+class SecurityModel:
+    @staticmethod
+    def get_policy():
+        with db_cursor(commit=False) as cur:
+            cur.execute("SELECT key, value FROM security_policy")
+            kv = {r['key']: r['value'] for r in cur.fetchall()}
+            cur.execute("SELECT ip, reason, blocked_by, blocked_at FROM blocked_ips ORDER BY blocked_at DESC LIMIT 200")
+            blocked = [dict(r) for r in cur.fetchall()]
+        return {
+            'registration_locked': kv.get('registration_locked', '0') == '1',
+            'invite_code': (kv.get('invite_code') or '').strip(),
+            'blocked_ips': blocked,
+        }
+
+    @staticmethod
+    def update_policy(registration_locked=None, invite_code=None):
+        with db_cursor() as cur:
+            if registration_locked is not None:
+                cur.execute(
+                    "INSERT INTO security_policy (key, value) VALUES ('registration_locked', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    ('1' if bool(registration_locked) else '0',),
+                )
+            if invite_code is not None:
+                cur.execute(
+                    "INSERT INTO security_policy (key, value) VALUES ('invite_code', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (str(invite_code).strip()[:64],),
+                )
+        return SecurityModel.get_policy()
+
+    @staticmethod
+    def is_ip_blocked(ip):
+        clean_ip = (ip or '').strip()
+        if not clean_ip or clean_ip == 'unknown':
+            return False, ''
+        with db_cursor(commit=False) as cur:
+            cur.execute("SELECT reason FROM blocked_ips WHERE ip = ?", (clean_ip,))
+            row = cur.fetchone()
+            if row:
+                return True, '您的网络 IP 已被管理员列入安全封禁名单，禁止访问'
+            if clean_ip not in ('127.0.0.1', '::1', 'localhost'):
+                cur.execute("""
+                    SELECT COUNT(*) FROM login_logs
+                    WHERE ip_address = ? AND event_type = 'hack_attempt'
+                      AND created_at >= datetime('now', '-15 minutes')
+                """, (clean_ip,))
+                cnt = int(cur.fetchone()[0] or 0)
+                if cnt >= 5:
+                    return True, '该网络触发多次安全入侵拦截，已被防火墙自动封锁'
+        return False, ''
+
+    @staticmethod
+    def block_ip(ip, reason='管理员手动封禁', actor='admin'):
+        clean_ip = (ip or '').strip()[:64]
+        if not clean_ip or not re.match(r'^[0-9a-fA-F.:]+$', clean_ip):
+            raise ValueError("无效的 IP 地址格式")
+        clean_reason = (reason or '管理员手动封禁').strip()[:160]
+        with db_cursor() as cur:
+            cur.execute("""
+                INSERT INTO blocked_ips (ip, reason, blocked_by, blocked_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(ip) DO UPDATE SET reason = excluded.reason, blocked_by = excluded.blocked_by, blocked_at = CURRENT_TIMESTAMP
+            """, (clean_ip, clean_reason, actor))
+        return SecurityModel.get_policy()
+
+    @staticmethod
+    def unblock_ip(ip):
+        clean_ip = (ip or '').strip()[:64]
+        with db_cursor() as cur:
+            cur.execute("DELETE FROM blocked_ips WHERE ip = ?", (clean_ip,))
+        return SecurityModel.get_policy()
