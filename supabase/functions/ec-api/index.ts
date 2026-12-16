@@ -717,6 +717,8 @@ function validateAndSanitizeSyncStore(
   if (Array.isArray(prev.login_history)) sanitized.login_history = prev.login_history;
   delete sanitized.transfer_requests;
   if (Array.isArray(prev.transfer_requests)) sanitized.transfer_requests = prev.transfer_requests;
+  delete sanitized.student_messages;
+  if (Array.isArray(prev.student_messages)) sanitized.student_messages = prev.student_messages;
   if (nextSessions.length > 0 || Array.isArray(prev.activity_sessions)) sanitized.activity_sessions = nextSessions.slice(0, 40);
   if (nextAlerts.length > 0 || Array.isArray(prev.activity_alerts)) sanitized.activity_alerts = nextAlerts.slice(0, 50);
   if (prev.last_logout_at) sanitized.last_logout_at = prev.last_logout_at;
@@ -1420,6 +1422,106 @@ function writeAudit(actor: string, action: string, target: string, req: Request)
   return Promise.resolve();
 }
 
+const HUB_BUCKET = 'ec-class-files';
+const HUB_INDEX_PATH = '_meta/files_index.json';
+const HUB_MAX_FILE_BYTES = 10 * 1024 * 1024;
+const HUB_ALLOWED_EXTS: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
+  '.zip': 'application/zip',
+};
+let hubBucketReady = false;
+
+async function ensureHubBucket() {
+  if (hubBucketReady) return;
+  const { data } = await supabase.storage.getBucket(HUB_BUCKET);
+  if (!data) {
+    await supabase.storage.createBucket(HUB_BUCKET, {
+      public: false,
+      fileSizeLimit: HUB_MAX_FILE_BYTES,
+    });
+  }
+  hubBucketReady = true;
+}
+
+async function readHubFilesIndex(): Promise<Array<Record<string, any>>> {
+  try {
+    await ensureHubBucket();
+    const { data, error } = await supabase.storage.from(HUB_BUCKET).download(HUB_INDEX_PATH);
+    if (error || !data) return [];
+    const txt = await data.text();
+    const parsed = JSON.parse(txt);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeHubFilesIndex(items: Array<Record<string, any>>) {
+  await ensureHubBucket();
+  const bytes = new TextEncoder().encode(JSON.stringify(items.slice(0, 300)));
+  const { error } = await supabase.storage.from(HUB_BUCKET).upload(HUB_INDEX_PATH, bytes, {
+    contentType: 'application/json',
+    upsert: true,
+  });
+  if (error) throw new Error('保存文件索引失败: ' + error.message);
+}
+
+function validateHubFileBytes(filename: string, bytes: Uint8Array): { ok: true; orig: string; ext: string; mime: string } | { ok: false; status: number; error: string } {
+  const base = String(filename || '').replace(/\\/g, '/').split('/').pop() || '';
+  const orig = base.replace(/[\x00-\x1f\x7f<>:"/\\|?*]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '');
+  if (!orig || orig.length > 160) {
+    return { ok: false, status: 400, error: '文件名无效或过长' };
+  }
+  const dotIdx = orig.lastIndexOf('.');
+  const ext = dotIdx >= 0 ? orig.slice(dotIdx).toLowerCase() : '';
+  const mime = HUB_ALLOWED_EXTS[ext];
+  if (!mime) {
+    return { ok: false, status: 400, error: '不支持的文件类型（允许：PDF, DOCX, PPTX, XLSX, TXT, CSV, PNG, JPG, MP3, MP4, ZIP）' };
+  }
+  if (!bytes || bytes.length === 0) {
+    return { ok: false, status: 400, error: '上传的文件为空' };
+  }
+  if (bytes.length > HUB_MAX_FILE_BYTES) {
+    return { ok: false, status: 413, error: '文件大小不能超过 10 MB' };
+  }
+  const dec = new TextDecoder();
+  if (ext === '.pdf' && dec.decode(bytes.slice(0, 5)) !== '%PDF-') {
+    return { ok: false, status: 400, error: 'PDF 文件格式校验失败（文件头不匹配）' };
+  }
+  if (['.docx', '.pptx', '.xlsx', '.zip'].includes(ext)) {
+    const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06));
+    if (!isZip) return { ok: false, status: 400, error: `${ext.toUpperCase()} 文件格式校验失败（文件头不匹配）` };
+  }
+  if (ext === '.png' && !(bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)) {
+    return { ok: false, status: 400, error: 'PNG 图片文件头校验失败' };
+  }
+  if ((ext === '.jpg' || ext === '.jpeg') && !(bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) {
+    return { ok: false, status: 400, error: 'JPEG 图片文件头校验失败' };
+  }
+  if (ext === '.mp4' && (bytes.length < 8 || dec.decode(bytes.slice(4, 8)) !== 'ftyp')) {
+    return { ok: false, status: 400, error: 'MP4 视频文件头校验失败' };
+  }
+  if (ext === '.mp3') {
+    const isId3 = bytes.length >= 3 && dec.decode(bytes.slice(0, 3)) === 'ID3';
+    const isSync = bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
+    if (!isId3 && !isSync) return { ok: false, status: 400, error: 'MP3 音频文件头校验失败' };
+  }
+  if ((ext === '.txt' || ext === '.csv') && bytes.includes(0)) {
+    return { ok: false, status: 400, error: '文本文件包含非法二进制空字节，已拦截' };
+  }
+  return { ok: true, orig, ext, mime };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders(req) });
@@ -1429,7 +1531,7 @@ Deno.serve(async (req: Request) => {
   // Strip /functions/v1/<slug> or /<slug> regardless of deployed function name (ec-api, bright-worker, etc.)
   const path = url.pathname
     .replace(/^\/functions\/v1\/[^/]+/, '')
-    .replace(/^\/(?!auth\/|sync\/|leaderboard\b|admin\/|teacher\/|student\/)[^/]+/, '') || '/';
+    .replace(/^\/(?!auth\/|sync\/|leaderboard\b|admin\/|teacher\/|student\/|hub\/)[^/]+/, '') || '/';
   const ip = getClientIp(req);
 
   try {
@@ -3294,6 +3396,495 @@ Deno.serve(async (req: Request) => {
         await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
         await writeAudit(sess.sub, 'teacher_transfer_cancel', `${studentKey}:${reqId}`, req);
         return jsonResp(req, { success: true, message: '已撤回该转班申请' });
+      }
+    }
+
+    // ---- CLASS FILE PUSH & STUDENT-TEACHER/ADMIN MESSAGING HUB (/hub/*) ----
+    if (path.startsWith('/hub/')) {
+      const sess = await getAuthSession(req);
+      if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
+      const role = sess.is_admin ? 'admin' : (sess.is_teacher ? 'teacher' : 'student');
+      const userKey = String(sess.sub || '').toLowerCase();
+
+      const getOwnedClassIds = async (): Promise<number[]> => {
+        if (role !== 'teacher') return [];
+        const { data } = await supabase.from('ec_classes').select('id').ilike('teacher_username', userKey);
+        return (data || []).map((c: any) => Number(c.id));
+      };
+
+      // ---- GET /hub/files ----
+      if (req.method === 'GET' && path === '/hub/files') {
+        const reqClassParam = String(url.searchParams.get('class_id') || '').trim();
+        const [allFiles, classMap, ownedIds] = await Promise.all([
+          readHubFilesIndex(),
+          fetchClassesMap(),
+          getOwnedClassIds(),
+        ]);
+
+        let filtered = allFiles;
+        if (role === 'admin') {
+          if (reqClassParam && reqClassParam !== 'all_filter') {
+            if (reqClassParam === 'global') {
+              filtered = allFiles.filter((f) => f.target_scope === 'all');
+            } else {
+              const cid = Number(reqClassParam);
+              filtered = allFiles.filter((f) => Number(f.class_id || 0) === cid);
+            }
+          }
+        } else if (role === 'teacher') {
+          if (reqClassParam && reqClassParam !== '0') {
+            const cid = Number(reqClassParam);
+            if (!ownedIds.includes(cid)) {
+              await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+              return neonJsonResp(req, { success: false, error: '无权查看非本人负责班级的资料' }, 403, 'Cross-Class File List Denied', path);
+            }
+            filtered = allFiles.filter((f) => f.target_scope === 'all' || Number(f.class_id || 0) === cid);
+          } else {
+            filtered = allFiles.filter((f) => f.target_scope === 'all' || ownedIds.includes(Number(f.class_id || 0)));
+          }
+        } else {
+          const stuCid = sess.class_id;
+          filtered = allFiles.filter((f) => f.target_scope === 'all' || (stuCid !== null && Number(f.class_id || 0) === stuCid));
+        }
+
+        const files = filtered.map((f) => {
+          const scope = f.target_scope === 'all' ? 'all' : 'class';
+          const cid = scope === 'all' ? null : (f.class_id ? Number(f.class_id) : null);
+          const cname = scope === 'all' ? '全校所有班级' : (cid && classMap.has(cid) ? classMap.get(cid)!.name : String(f.class_name || ''));
+          const canDelete = role === 'admin' || (role === 'teacher' && scope === 'class' && cid !== null && ownedIds.includes(cid));
+          return {
+            id: String(f.id),
+            class_id: cid,
+            class_name: cname,
+            target_scope: scope,
+            title: String(f.title || ''),
+            description: String(f.description || ''),
+            original_filename: String(f.original_filename || ''),
+            mime_type: String(f.mime_type || 'application/octet-stream'),
+            size_bytes: Number(f.size_bytes || 0),
+            uploader_username: String(f.uploader_username || ''),
+            uploader_role: String(f.uploader_role || 'teacher'),
+            can_delete: canDelete,
+            created_at: String(f.created_at || ''),
+          };
+        });
+        return jsonResp(req, { success: true, files });
+      }
+
+      // ---- POST /hub/files (Multipart upload by Admin or Teacher) ----
+      if (req.method === 'POST' && path === '/hub/files') {
+        if (role !== 'admin' && role !== 'teacher') {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '仅教师和管理员可推送班级文件' }, 403, 'Unauthorized File Push Attempt', path);
+        }
+        const form = await req.formData().catch(() => null);
+        if (!form) return jsonResp(req, { success: false, error: '请使用文件表单上传' }, 400);
+        const fileField = form.get('file');
+        if (!(fileField instanceof File)) {
+          return jsonResp(req, { success: false, error: '请选择要推送的文件' }, 400);
+        }
+        const rawBytes = new Uint8Array(await fileField.arrayBuffer());
+        const val = validateHubFileBytes(fileField.name, rawBytes);
+        if (!val.ok) {
+          return jsonResp(req, { success: false, error: val.error }, val.status);
+        }
+
+        const rawTitle = String(form.get('title') || '').trim().slice(0, 120);
+        const rawDesc = String(form.get('description') || '').trim().slice(0, 400);
+        const rawScope = String(form.get('target_scope') || 'class').trim().toLowerCase();
+        const rawCid = String(form.get('class_id') || '').trim();
+        const cleanTitle = rawTitle || val.orig.replace(/\.[^.]+$/, '').slice(0, 120);
+
+        let scope: 'all' | 'class' = 'class';
+        let targetCid: number | null = null;
+        let targetClassName = '';
+        const classMap = await fetchClassesMap();
+
+        if (role === 'admin') {
+          if (rawScope === 'all' || !rawCid || rawCid === 'all' || rawCid === '0') {
+            scope = 'all';
+            targetCid = null;
+            targetClassName = '全校所有班级';
+          } else {
+            const cid = Number(rawCid);
+            if (!classMap.has(cid)) return jsonResp(req, { success: false, error: '目标班级不存在' }, 404);
+            scope = 'class';
+            targetCid = cid;
+            targetClassName = classMap.get(cid)!.name;
+          }
+        } else {
+          const ownedIds = await getOwnedClassIds();
+          if (!ownedIds.length) return jsonResp(req, { success: false, error: '您当前尚未被管理员分配任何班级' }, 403);
+          const cid = rawCid && Number(rawCid) > 0 ? Number(rawCid) : ownedIds[0];
+          if (!ownedIds.includes(cid)) {
+            await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+            return neonJsonResp(req, { success: false, error: '无权向非本人负责的班级推送文件' }, 403, 'Cross-Class File Push Denied', path);
+          }
+          scope = 'class';
+          targetCid = cid;
+          targetClassName = classMap.get(cid)?.name || '';
+        }
+
+        await ensureHubBucket();
+        const fileId = `f_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+        const storagePath = `files/${scope === 'all' ? 'all' : 'c' + targetCid}/${fileId}${val.ext}`;
+        const { error: upErr } = await supabase.storage.from(HUB_BUCKET).upload(storagePath, rawBytes, {
+          contentType: val.mime,
+          upsert: false,
+        });
+        if (upErr) {
+          return jsonResp(req, { success: false, error: '云端存储上传失败：' + upErr.message }, 500);
+        }
+
+        const nowIso = new Date().toISOString();
+        const idx = await readHubFilesIndex();
+        idx.unshift({
+          id: fileId,
+          class_id: targetCid,
+          class_name: targetClassName,
+          target_scope: scope,
+          title: cleanTitle,
+          description: rawDesc,
+          original_filename: val.orig,
+          storage_path: storagePath,
+          mime_type: val.mime,
+          size_bytes: rawBytes.length,
+          uploader_id: userKey,
+          uploader_username: role === 'admin' ? '学校管理员' : (sess.display_name || sess.sub),
+          uploader_role: role,
+          created_at: nowIso,
+        });
+        await writeHubFilesIndex(idx);
+        await writeAudit(sess.sub, 'hub_upload_file', `${scope}:${targetCid ?? 'all'}:${val.orig}`, req);
+        return jsonResp(req, {
+          success: true,
+          file_id: fileId,
+          message: `文件「${cleanTitle}」已推送至${scope === 'all' ? '全校所有班级' : targetClassName || '目标班级'}`,
+        });
+      }
+
+      // ---- GET /hub/files/<id>/download ----
+      const dlFileMatch = req.method === 'GET' ? path.match(/^\/hub\/files\/([A-Za-z0-9_-]+)\/download$/) : null;
+      if (dlFileMatch) {
+        const fid = dlFileMatch[1];
+        const [allFiles, ownedIds] = await Promise.all([readHubFilesIndex(), getOwnedClassIds()]);
+        const item = allFiles.find((f) => String(f.id) === fid);
+        if (!item) return jsonResp(req, { success: false, error: '文件不存在或已被删除' }, 404);
+
+        const scope = item.target_scope === 'all' ? 'all' : 'class';
+        const cid = item.class_id ? Number(item.class_id) : null;
+        if (role === 'teacher' && scope !== 'all' && (!cid || !ownedIds.includes(cid))) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：无权下载非本班资料' }, 403, 'Cross-Class File Download Denied', path);
+        }
+        if (role === 'student' && scope !== 'all' && (!sess.class_id || sess.class_id !== cid)) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：该资料属于其他班级，无法下载' }, 403, 'Cross-Class File Download Denied', path);
+        }
+
+        const { data: signed, error: signErr } = await supabase.storage
+          .from(HUB_BUCKET)
+          .createSignedUrl(String(item.storage_path), 120, { download: String(item.original_filename || 'download') });
+        if (signErr || !signed?.signedUrl) {
+          return jsonResp(req, { success: false, error: '生成下载链接失败，请稍后重试' }, 500);
+        }
+        return jsonResp(req, {
+          success: true,
+          download_url: signed.signedUrl,
+          filename: String(item.original_filename || 'download'),
+        });
+      }
+
+      // ---- DELETE /hub/files/<id> ----
+      const delFileMatch = req.method === 'DELETE' ? path.match(/^\/hub\/files\/([A-Za-z0-9_-]+)$/) : null;
+      if (delFileMatch) {
+        if (role !== 'admin' && role !== 'teacher') {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足' }, 403, 'Unauthorized File Delete Attempt', path);
+        }
+        const fid = delFileMatch[1];
+        const [allFiles, ownedIds] = await Promise.all([readHubFilesIndex(), getOwnedClassIds()]);
+        const item = allFiles.find((f) => String(f.id) === fid);
+        if (!item) return jsonResp(req, { success: false, error: '文件不存在' }, 404);
+
+        const scope = item.target_scope === 'all' ? 'all' : 'class';
+        const cid = item.class_id ? Number(item.class_id) : null;
+        if (role === 'teacher' && (scope === 'all' || !cid || !ownedIds.includes(cid))) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：教师仅可删除本人负责班级内的资料' }, 403, 'Cross-Class File Delete Denied', path);
+        }
+
+        const nextIdx = allFiles.filter((f) => String(f.id) !== fid);
+        await writeHubFilesIndex(nextIdx);
+        try {
+          if (item.storage_path) await supabase.storage.from(HUB_BUCKET).remove([String(item.storage_path)]);
+        } catch {
+          // Best-effort storage blob cleanup
+        }
+        await writeAudit(sess.sub, 'hub_delete_file', `${fid}:${item.original_filename || ''}`, req);
+        return jsonResp(req, { success: true, message: `已删除资料「${item.title || item.original_filename}」` });
+      }
+
+      // ---- GET /hub/messages ----
+      if (req.method === 'GET' && path === '/hub/messages') {
+        const [{ data: userRows }, classMap] = await Promise.all([
+          supabase
+            .from('ec_users')
+            .select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, student_messages:data->student_messages')
+            .limit(MAX_ACCOUNT_QUERY_LIMIT),
+          fetchClassesMap(),
+        ]);
+
+        const messages: Array<Record<string, any>> = [];
+        let unreplied = 0;
+
+        for (const u of (userRows || []) as any[]) {
+          const k = String(u.username || '').toLowerCase();
+          if (!k || k === ADMIN_USERNAME || u.role === 'teacher') continue;
+          if (role === 'student' && k !== userKey) continue;
+          const disp = String(u.display_name || u.username || k);
+          const scid = (u.class_id !== undefined && u.class_id !== null && u.class_id !== '') ? Number(u.class_id) : null;
+          const scname = scid && classMap.has(scid) ? classMap.get(scid)!.name : '';
+          const mList = Array.isArray(u.student_messages) ? u.student_messages : [];
+          for (const m of mList) {
+            if (!m || !m.id) continue;
+            const rtype = String(m.recipient_type || 'admin');
+            const rid = String(m.recipient_id || '').toLowerCase();
+            if (role === 'teacher' && (rtype !== 'teacher' || rid !== userKey)) continue;
+            const replies = Array.isArray(m.replies) ? m.replies : [];
+            if (replies.length === 0) {
+              if (role === 'admin' && rtype === 'admin') unreplied++;
+              else if (role === 'teacher') unreplied++;
+            }
+            messages.push({
+              id: String(m.id),
+              student_id: k,
+              student_username: disp,
+              student_class_id: scid,
+              student_class_name: scname,
+              recipient_type: rtype,
+              recipient_id: rtype === 'admin' ? 'admin' : rid,
+              recipient_username: String(m.recipient_username || (rtype === 'admin' ? '学校管理员' : rid)),
+              subject: String(m.subject || ''),
+              content: String(m.content || ''),
+              replies,
+              created_at: String(m.created_at || ''),
+              updated_at: String(m.updated_at || m.created_at || ''),
+            });
+          }
+        }
+        messages.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+
+        const payload: Record<string, any> = {
+          success: true,
+          messages: messages.slice(0, 150),
+          unreplied_count: unreplied,
+        };
+
+        if (role === 'student') {
+          // Build recipients list: own class teacher first, then Admin, then other active teachers
+          const myClassInfo = sess.class_id ? classMap.get(sess.class_id) : undefined;
+          const myTeacherKey = myClassInfo ? String(myClassInfo.teacher_username || '').trim().toLowerCase() : '';
+          const teacherClassNames = new Map<string, string[]>();
+          for (const [, c] of classMap.entries()) {
+            const tk = String(c.teacher_username || '').trim().toLowerCase();
+            if (tk) {
+              const arr = teacherClassNames.get(tk) || [];
+              arr.push(c.name);
+              teacherClassNames.set(tk, arr);
+            }
+          }
+          const teachers = (userRows || [])
+            .filter((u: any) => u.role === 'teacher' && !(u.disabled === true || u.disabled === 'true'))
+            .map((u: any) => {
+              const tk = String(u.username || '').toLowerCase();
+              const disp = String(u.display_name || u.username || tk);
+              const cnames = (teacherClassNames.get(tk) || []).join(' / ');
+              return { id: tk, username: disp, class_names: cnames };
+            })
+            .sort((a: any, b: any) => a.username.localeCompare(b.username));
+
+          const recipients: Array<Record<string, any>> = [];
+          const myT = teachers.find((t: any) => myTeacherKey && t.id === myTeacherKey);
+          if (myT) {
+            recipients.push({
+              recipient_type: 'teacher',
+              recipient_id: myT.id,
+              label: `本班教师 · ${myT.username}${myT.class_names ? `（${myT.class_names}）` : ''}`,
+              is_my_teacher: true,
+            });
+          }
+          recipients.push({
+            recipient_type: 'admin',
+            recipient_id: 'admin',
+            label: '学校管理员（Admin）',
+            is_my_teacher: false,
+          });
+          for (const t of teachers) {
+            if (myT && t.id === myT.id) continue;
+            recipients.push({
+              recipient_type: 'teacher',
+              recipient_id: t.id,
+              label: `教师 · ${t.username}${t.class_names ? `（${t.class_names}）` : ''}`,
+              is_my_teacher: false,
+            });
+          }
+          payload.recipients = recipients;
+        }
+
+        return jsonResp(req, payload);
+      }
+
+      // ---- POST /hub/messages (Student sends note to Admin or Teacher) ----
+      if (req.method === 'POST' && path === '/hub/messages') {
+        if (role !== 'student') {
+          return jsonResp(req, { success: false, error: '仅学生账号可在此发送师生留言' }, 403);
+        }
+        const body = await req.json().catch(() => ({}));
+        const rtype = String(body.recipient_type || '').trim().toLowerCase();
+        const rawRid = String(body.recipient_id || '').trim().toLowerCase();
+        const subject = String(body.subject || '').trim().slice(0, 100);
+        const content = String(body.content || '').trim().slice(0, 1500);
+
+        if (rtype !== 'admin' && rtype !== 'teacher') {
+          return jsonResp(req, { success: false, error: '请选择正确的收件人（管理员或任课教师）' }, 400);
+        }
+        if (content.length < 2) {
+          return jsonResp(req, { success: false, error: '留言内容至少需要 2 个字' }, 400);
+        }
+
+        let recId = 'admin';
+        let recName = '学校管理员';
+        if (rtype === 'teacher') {
+          if (!rawRid) return jsonResp(req, { success: false, error: '目标教师无效' }, 400);
+          const { data: trow } = await supabase.from('ec_users').select('username, display_name, role:data->>role, disabled:data->>disabled').eq('username', rawRid).maybeSingle();
+          if (!trow || (trow as any).role !== 'teacher' || (trow as any).disabled === true || (trow as any).disabled === 'true') {
+            return jsonResp(req, { success: false, error: '所选教师账号不存在' }, 400);
+          }
+          recId = rawRid;
+          recName = String((trow as any).display_name || (trow as any).username || rawRid);
+        }
+
+        const { data: stuRow } = await supabase.from('ec_users').select('username, display_name, data').eq('username', userKey).maybeSingle();
+        if (!stuRow) return jsonResp(req, { success: false, error: '账号状态异常' }, 404);
+        const d = (stuRow.data && typeof stuRow.data === 'object') ? { ...stuRow.data } : {};
+        const prevMsgs = Array.isArray(d.student_messages) ? d.student_messages.slice() : [];
+        const nowIso = new Date().toISOString();
+        const msgId = `msg_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+
+        prevMsgs.unshift({
+          id: msgId,
+          student_id: userKey,
+          student_username: String(stuRow.display_name || stuRow.username || userKey),
+          recipient_type: rtype,
+          recipient_id: recId,
+          recipient_username: recName,
+          subject,
+          content,
+          replies: [],
+          created_at: nowIso,
+          updated_at: nowIso,
+        });
+        d.student_messages = prevMsgs.slice(0, 50);
+        await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', userKey);
+        return jsonResp(req, {
+          success: true,
+          message_id: msgId,
+          message: `留言已成功发送给「${recName}」`,
+        });
+      }
+
+      // Helper to locate a student row holding a specific message ID
+      const findStudentRowForMessage = async (msgId: string, hintStudent = '') => {
+        if (hintStudent) {
+          const { data } = await supabase.from('ec_users').select('username, display_name, data').eq('username', hintStudent).maybeSingle();
+          if (data && Array.isArray(data.data?.student_messages) && data.data.student_messages.some((m: any) => String(m?.id) === msgId)) {
+            return data;
+          }
+        }
+        const { data: scanRows } = await supabase
+          .from('ec_users')
+          .select('username, student_messages:data->student_messages')
+          .limit(MAX_ACCOUNT_QUERY_LIMIT);
+        const matched = (scanRows || []).find((r: any) =>
+          Array.isArray(r.student_messages) && r.student_messages.some((m: any) => String(m?.id) === msgId)
+        );
+        if (!matched) return null;
+        const { data } = await supabase.from('ec_users').select('username, display_name, data').eq('username', matched.username).maybeSingle();
+        return data;
+      };
+
+      // ---- POST /hub/messages/<id>/reply (Admin or addressed Teacher replies) ----
+      const replyMatch = req.method === 'POST' ? path.match(/^\/hub\/messages\/([A-Za-z0-9_-]+)\/reply$/) : null;
+      if (replyMatch) {
+        if (role !== 'admin' && role !== 'teacher') {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '仅教师或管理员可回复留言' }, 403, 'Unauthorized Message Reply Attempt', path);
+        }
+        const msgId = replyMatch[1];
+        const body = await req.json().catch(() => ({}));
+        const cleanReply = String(body.content || '').trim().slice(0, 1500);
+        const hintStu = String(body.student_id || '').trim().toLowerCase();
+        if (cleanReply.length < 1) return jsonResp(req, { success: false, error: '回复内容不能为空' }, 400);
+
+        const stuRow = await findStudentRowForMessage(msgId, hintStu);
+        if (!stuRow) return jsonResp(req, { success: false, error: '该留言不存在或已被删除' }, 404);
+        const d = (stuRow.data && typeof stuRow.data === 'object') ? { ...stuRow.data } : {};
+        const msgs = Array.isArray(d.student_messages) ? d.student_messages.map((m: any) => ({ ...m })) : [];
+        const targetMsg = msgs.find((m: any) => String(m?.id) === msgId);
+        if (!targetMsg) return jsonResp(req, { success: false, error: '该留言不存在或已被删除' }, 404);
+
+        if (role === 'teacher' && (targetMsg.recipient_type !== 'teacher' || String(targetMsg.recipient_id || '').toLowerCase() !== userKey)) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：仅可回复发给您本人的学生留言' }, 403, 'Cross-Teacher Message Reply Denied', path);
+        }
+
+        const nowIso = new Date().toISOString();
+        const replies = Array.isArray(targetMsg.replies) ? targetMsg.replies.slice() : [];
+        replies.push({
+          id: `rep_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
+          author_id: role === 'admin' ? 'admin' : userKey,
+          author_username: role === 'admin' ? '学校管理员' : (sess.display_name || sess.sub),
+          author_role: role,
+          content: cleanReply,
+          created_at: nowIso,
+        });
+        targetMsg.replies = replies.slice(-20);
+        targetMsg.updated_at = nowIso;
+        d.student_messages = msgs;
+        await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', stuRow.username);
+        await writeAudit(sess.sub, 'hub_reply_message', `${stuRow.username}:${msgId}`, req);
+        return jsonResp(req, { success: true, message: '回复已发送', replies: targetMsg.replies });
+      }
+
+      // ---- DELETE /hub/messages/<id> (Admin, addressed Teacher, or authoring Student deletes) ----
+      const delMsgMatch = req.method === 'DELETE' ? path.match(/^\/hub\/messages\/([A-Za-z0-9_-]+)$/) : null;
+      if (delMsgMatch) {
+        const msgId = delMsgMatch[1];
+        const hintStu = String(url.searchParams.get('student_id') || (role === 'student' ? userKey : '')).trim().toLowerCase();
+        const stuRow = await findStudentRowForMessage(msgId, hintStu);
+        if (!stuRow) return jsonResp(req, { success: false, error: '该留言不存在或已被删除' }, 404);
+
+        const ownerKey = String(stuRow.username || '').toLowerCase();
+        const d = (stuRow.data && typeof stuRow.data === 'object') ? { ...stuRow.data } : {};
+        const msgs = Array.isArray(d.student_messages) ? d.student_messages.slice() : [];
+        const targetMsg = msgs.find((m: any) => String(m?.id) === msgId);
+        if (!targetMsg) return jsonResp(req, { success: false, error: '该留言不存在或已被删除' }, 404);
+
+        if (role === 'teacher' && (targetMsg.recipient_type !== 'teacher' || String(targetMsg.recipient_id || '').toLowerCase() !== userKey)) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：仅可删除发给您本人的学生留言' }, 403, 'Unauthorized Message Delete Attempt', path);
+        }
+        if (role === 'student' && ownerKey !== userKey) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：只能删除自己发出的留言' }, 403, 'Unauthorized Message Delete Attempt', path);
+        }
+
+        const nowIso = new Date().toISOString();
+        d.student_messages = msgs.filter((m: any) => String(m?.id) !== msgId);
+        await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', ownerKey);
+        await writeAudit(sess.sub, 'hub_delete_message', `${ownerKey}:${msgId}`, req);
+        return jsonResp(req, { success: true, message: '留言已删除' });
       }
     }
 

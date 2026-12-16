@@ -161,8 +161,9 @@ function setEdgeToken(token) {
 async function edgeFetch(path, options = {}) {
     const base = getEdgeUrl();
     if (!base) throw new Error('Edge Function 未配置');
+    const isForm = (typeof FormData !== 'undefined') && (options.body instanceof FormData);
     const headers = {
-        'Content-Type': 'application/json',
+        ...(isForm ? {} : { 'Content-Type': 'application/json' }),
         ...(options.headers || {})
     };
     const token = getEdgeToken();
@@ -2405,6 +2406,69 @@ const API = {
                     body: JSON.stringify(payload || {})
                 }).catch(() => {});
             } catch (e) {}
+        }
+    },
+    hub: {
+        async listFiles(classId = null) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
+            const q = classId ? `?class_id=${encodeURIComponent(classId)}` : '';
+            return await edgeFetch(`/hub/files${q}`, { method: 'GET' });
+        },
+        async uploadFile({ file, title = '', description = '', target_scope = 'class', class_id = '' }) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('title', title);
+            fd.append('description', description);
+            fd.append('target_scope', target_scope);
+            if (class_id !== null && class_id !== undefined && String(class_id) !== '') {
+                fd.append('class_id', String(class_id));
+            }
+            return await edgeFetch('/hub/files', {
+                method: 'POST',
+                body: fd
+            });
+        },
+        async downloadFile(fileId, filename = 'download') {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
+            const res = await edgeFetch(`/hub/files/${encodeURIComponent(fileId)}/download`, { method: 'GET' });
+            if (!res || !res.download_url) throw new Error('获取下载链接失败');
+            const a = document.createElement('a');
+            a.href = res.download_url;
+            a.download = res.filename || filename || 'download';
+            a.target = '_blank';
+            a.rel = 'noopener';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            return { success: true };
+        },
+        async deleteFile(fileId) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
+            return await edgeFetch(`/hub/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+        },
+        async listMessages() {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
+            return await edgeFetch('/hub/messages', { method: 'GET' });
+        },
+        async sendMessage({ recipient_type, recipient_id, subject = '', content }) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
+            return await edgeFetch('/hub/messages', {
+                method: 'POST',
+                body: JSON.stringify({ recipient_type, recipient_id, subject, content })
+            });
+        },
+        async replyMessage(msgId, content, studentId = '') {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
+            return await edgeFetch(`/hub/messages/${encodeURIComponent(msgId)}/reply`, {
+                method: 'POST',
+                body: JSON.stringify({ content, student_id: studentId })
+            });
+        },
+        async deleteMessage(msgId, studentId = '') {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
+            const q = studentId ? `?student_id=${encodeURIComponent(studentId)}` : '';
+            return await edgeFetch(`/hub/messages/${encodeURIComponent(msgId)}${q}`, { method: 'DELETE' });
         }
     }
 };

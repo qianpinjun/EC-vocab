@@ -1,6 +1,9 @@
 import hmac
 import json
 import os
+import re
+import uuid
+from datetime import datetime, timezone
 from werkzeug.security import generate_password_hash, check_password_hash
 from config import BASE_DIR, DATA_DIR, ADMIN_USERNAME, ADMIN_EXTRA_PASSWORDS
 from database import db_cursor
@@ -2092,3 +2095,446 @@ class TrackingModel:
             'activity_alerts': speed_alerts,
             'login_history': login_hist,
         }
+
+
+HUB_ALLOWED_EXTS = {
+    '.pdf': 'application/pdf',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.txt': 'text/plain; charset=utf-8',
+    '.csv': 'text/csv; charset=utf-8',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.mp3': 'audio/mpeg',
+    '.mp4': 'video/mp4',
+    '.zip': 'application/zip',
+}
+HUB_MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+class HubModel:
+    @staticmethod
+    def _files_dir():
+        d = os.path.join(DATA_DIR, 'class_files')
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    @staticmethod
+    def validate_file(filename, raw_bytes):
+        orig = os.path.basename(str(filename or '').replace('\\', '/')).strip()
+        orig = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]', '_', orig).strip('. ')
+        if not orig or len(orig) > 160:
+            raise ValueError("文件名无效或过长")
+        _, ext = os.path.splitext(orig)
+        ext = ext.lower()
+        if ext not in HUB_ALLOWED_EXTS:
+            raise ValueError("不支持的文件类型（允许：PDF, DOCX, PPTX, XLSX, TXT, CSV, PNG, JPG, MP3, MP4, ZIP）")
+        if not raw_bytes or len(raw_bytes) == 0:
+            raise ValueError("上传的文件为空")
+        if len(raw_bytes) > HUB_MAX_FILE_BYTES:
+            raise ValueError("文件大小不能超过 10 MB")
+
+        # Strict binary magic-byte verification
+        head = raw_bytes[:16]
+        if ext == '.pdf' and not head.startswith(b'%PDF-'):
+            raise ValueError("PDF 文件格式校验失败（文件头不匹配）")
+        if ext in ('.docx', '.pptx', '.xlsx', '.zip') and not (head.startswith(b'PK\x03\x04') or head.startswith(b'PK\x05\x06')):
+            raise ValueError(f"{ext.upper()} 文件格式校验失败（文件头不匹配）")
+        if ext == '.png' and not head.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError("PNG 图片文件头校验失败")
+        if ext in ('.jpg', '.jpeg') and not head.startswith(b'\xff\xd8\xff'):
+            raise ValueError("JPEG 图片文件头校验失败")
+        if ext == '.mp4' and (len(head) < 8 or head[4:8] != b'ftyp'):
+            raise ValueError("MP4 视频文件头校验失败")
+        if ext == '.mp3' and not (head.startswith(b'ID3') or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0)):
+            raise ValueError("MP3 音频文件头校验失败")
+        if ext in ('.txt', '.csv') and b'\x00' in raw_bytes:
+            raise ValueError("文本文件包含非法二进制空字节，已拦截")
+
+        return orig, ext, HUB_ALLOWED_EXTS[ext]
+
+    @staticmethod
+    def list_files(user_id, role, requested_class_id=None):
+        uid = int(user_id)
+        with db_cursor(commit=False) as cur:
+            cur.execute("SELECT id, name FROM classes ORDER BY id ASC")
+            cls_map = {int(r['id']): r['name'] for r in cur.fetchall()}
+
+            if role == 'admin':
+                if requested_class_id not in (None, '', 'all_filter'):
+                    if str(requested_class_id) == 'global':
+                        cur.execute("SELECT * FROM class_files WHERE target_scope = 'all' ORDER BY id DESC LIMIT 120")
+                    else:
+                        cid = int(requested_class_id)
+                        cur.execute("SELECT * FROM class_files WHERE class_id = ? ORDER BY id DESC LIMIT 120", (cid,))
+                else:
+                    cur.execute("SELECT * FROM class_files ORDER BY id DESC LIMIT 150")
+                rows = [dict(r) for r in cur.fetchall()]
+            elif role == 'teacher':
+                classes = ClassModel.get_teacher_classes(uid)
+                owned_ids = [c['id'] for c in classes]
+                if not owned_ids:
+                    rows = []
+                else:
+                    if requested_class_id not in (None, '', 0, '0'):
+                        cid = int(requested_class_id)
+                        if cid not in owned_ids:
+                            raise PermissionError("无权查看非本人负责班级的资料")
+                        cur.execute(
+                            "SELECT * FROM class_files WHERE class_id = ? OR target_scope = 'all' ORDER BY id DESC LIMIT 120",
+                            (cid,),
+                        )
+                    else:
+                        ph = ','.join('?' for _ in owned_ids)
+                        cur.execute(
+                            f"SELECT * FROM class_files WHERE class_id IN ({ph}) OR target_scope = 'all' ORDER BY id DESC LIMIT 120",
+                            tuple(owned_ids),
+                        )
+                    rows = [dict(r) for r in cur.fetchall()]
+            else:
+                # Student: ONLY files pushed to their own class OR global ('all')
+                cur.execute("SELECT class_id FROM users WHERE id = ?", (uid,))
+                u = cur.fetchone()
+                stu_cid = u['class_id'] if u else None
+                if stu_cid:
+                    cur.execute(
+                        "SELECT * FROM class_files WHERE target_scope = 'all' OR class_id = ? ORDER BY id DESC LIMIT 100",
+                        (int(stu_cid),),
+                    )
+                else:
+                    cur.execute("SELECT * FROM class_files WHERE target_scope = 'all' ORDER BY id DESC LIMIT 100")
+                rows = [dict(r) for r in cur.fetchall()]
+
+        files = []
+        for r in rows:
+            cid = r['class_id']
+            scope = r['target_scope'] or ('all' if cid is None else 'class')
+            can_delete = (role == 'admin') or (role == 'teacher' and scope == 'class' and cid is not None)
+            files.append({
+                'id': r['id'],
+                'class_id': cid,
+                'class_name': '全校所有班级' if scope == 'all' else cls_map.get(int(cid), '') if cid else '',
+                'target_scope': scope,
+                'title': r['title'],
+                'description': r['description'] or '',
+                'original_filename': r['original_filename'],
+                'mime_type': r['mime_type'] or 'application/octet-stream',
+                'size_bytes': int(r['size_bytes'] or 0),
+                'uploader_username': r['uploader_username'],
+                'uploader_role': r['uploader_role'] or 'teacher',
+                'can_delete': can_delete,
+                'created_at': r['created_at'] or '',
+            })
+        return files
+
+    @staticmethod
+    def upload_file(uploader_user_id, uploader_username, uploader_role, target_scope, class_id, title, description, orig_filename, raw_bytes):
+        if uploader_role not in ('admin', 'teacher'):
+            raise PermissionError("仅教师和管理员可推送班级文件")
+        orig, ext, mime = HubModel.validate_file(orig_filename, raw_bytes)
+        clean_title = (title or '').strip()[:120] or os.path.splitext(orig)[0][:120]
+        clean_desc = (description or '').strip()[:400]
+
+        scope = 'class'
+        target_cid = None
+        if uploader_role == 'admin':
+            if str(target_scope or '').strip().lower() == 'all' or str(class_id or '').strip().lower() in ('', 'all', '0', 'none'):
+                scope = 'all'
+                target_cid = None
+            else:
+                target_cid = int(class_id)
+                with db_cursor(commit=False) as cur:
+                    cur.execute("SELECT id FROM classes WHERE id = ?", (target_cid,))
+                    if not cur.fetchone():
+                        raise ValueError("目标班级不存在")
+        else:
+            # Teacher: strictly scoped to owned classes only!
+            classes, active_cid = ClassModel._resolve_teacher_class_id(int(uploader_user_id), class_id)
+            if active_cid is None:
+                raise PermissionError("您当前尚未被管理员分配任何班级")
+            scope = 'class'
+            target_cid = active_cid
+
+        stored_name = f"{int(datetime.now(timezone.utc).timestamp())}_{uuid.uuid4().hex[:10]}{ext}"
+        full_path = os.path.join(HubModel._files_dir(), stored_name)
+        with open(full_path, 'wb') as f:
+            f.write(raw_bytes)
+
+        with db_cursor() as cur:
+            cur.execute("""
+                INSERT INTO class_files
+                    (class_id, target_scope, title, description, original_filename, stored_filename, mime_type, size_bytes, uploader_user_id, uploader_username, uploader_role)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                target_cid, scope, clean_title, clean_desc, orig, stored_name,
+                mime, len(raw_bytes), int(uploader_user_id), uploader_username, uploader_role
+            ))
+            fid = cur.lastrowid
+        return {
+            'file_id': fid,
+            'message': f"文件「{clean_title}」已推送至{'全校所有班级' if scope == 'all' else '目标班级'}",
+        }
+
+    @staticmethod
+    def get_file_for_download(file_id, user_id, role):
+        fid = int(file_id)
+        uid = int(user_id)
+        with db_cursor(commit=False) as cur:
+            cur.execute("SELECT * FROM class_files WHERE id = ?", (fid,))
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("文件不存在或已被删除")
+            scope = row['target_scope'] or 'class'
+            cid = row['class_id']
+
+            if role == 'admin':
+                pass
+            elif role == 'teacher':
+                owned_ids = [c['id'] for c in ClassModel.get_teacher_classes(uid)]
+                if scope != 'all' and cid not in owned_ids:
+                    raise PermissionError("权限不足：无权下载非本班资料")
+            else:
+                cur.execute("SELECT class_id FROM users WHERE id = ?", (uid,))
+                u = cur.fetchone()
+                stu_cid = u['class_id'] if u else None
+                if scope != 'all' and (stu_cid is None or int(stu_cid) != int(cid or 0)):
+                    raise PermissionError("权限不足：该资料属于其他班级，无法下载")
+
+        full_path = os.path.join(HubModel._files_dir(), row['stored_filename'])
+        if not os.path.exists(full_path):
+            raise ValueError("文件实体已丢失，请联系老师重新上传")
+        return {
+            'path': full_path,
+            'original_filename': row['original_filename'],
+            'mime_type': row['mime_type'] or 'application/octet-stream',
+        }
+
+    @staticmethod
+    def delete_file(file_id, user_id, role):
+        if role not in ('admin', 'teacher'):
+            raise PermissionError("权限不足")
+        fid = int(file_id)
+        uid = int(user_id)
+        with db_cursor() as cur:
+            cur.execute("SELECT * FROM class_files WHERE id = ?", (fid,))
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("文件不存在")
+            if role == 'teacher':
+                owned_ids = [c['id'] for c in ClassModel.get_teacher_classes(uid)]
+                if (row['target_scope'] or 'class') == 'all' or row['class_id'] not in owned_ids:
+                    raise PermissionError("权限不足：教师仅可删除本人负责班级内的资料")
+            cur.execute("DELETE FROM class_files WHERE id = ?", (fid,))
+        try:
+            p = os.path.join(HubModel._files_dir(), row['stored_filename'])
+            if os.path.exists(p):
+                os.remove(p)
+        except OSError:
+            pass
+        return {'message': f"已删除资料「{row['title']}」"}
+
+    @staticmethod
+    def get_student_recipients(student_user_id):
+        uid = int(student_user_id)
+        with db_cursor(commit=False) as cur:
+            cur.execute("""
+                SELECT u.class_id, c.teacher_user_id AS my_teacher_id
+                FROM users u
+                LEFT JOIN classes c ON c.id = u.class_id
+                WHERE u.id = ?
+            """, (uid,))
+            me = cur.fetchone()
+            my_tid = me['my_teacher_id'] if me else None
+
+            cur.execute("""
+                SELECT u.id, u.username,
+                       GROUP_CONCAT(c.name, ' / ') AS class_names
+                FROM users u
+                LEFT JOIN classes c ON c.teacher_user_id = u.id
+                WHERE u.role = 'teacher' AND COALESCE(u.is_disabled, 0) = 0
+                GROUP BY u.id
+                ORDER BY u.username COLLATE NOCASE ASC
+            """)
+            teachers = [dict(r) for r in cur.fetchall()]
+
+        recipients = []
+        # Put student's own class teacher first if assigned
+        for t in teachers:
+            if my_tid is not None and int(t['id']) == int(my_tid):
+                recipients.append({
+                    'recipient_type': 'teacher',
+                    'recipient_id': str(t['id']),
+                    'label': f"本班教师 · {t['username']}" + (f"（{t['class_names']}）" if t['class_names'] else ''),
+                    'is_my_teacher': True,
+                })
+        recipients.append({
+            'recipient_type': 'admin',
+            'recipient_id': 'admin',
+            'label': '学校管理员（Admin）',
+            'is_my_teacher': False,
+        })
+        for t in teachers:
+            if my_tid is None or int(t['id']) != int(my_tid):
+                recipients.append({
+                    'recipient_type': 'teacher',
+                    'recipient_id': str(t['id']),
+                    'label': f"教师 · {t['username']}" + (f"（{t['class_names']}）" if t['class_names'] else ''),
+                    'is_my_teacher': False,
+                })
+        return recipients
+
+    @staticmethod
+    def list_messages(user_id, role):
+        uid = int(user_id)
+        with db_cursor(commit=False) as cur:
+            cur.execute("SELECT id, name FROM classes")
+            cls_map = {int(r['id']): r['name'] for r in cur.fetchall()}
+
+            if role == 'admin':
+                cur.execute("SELECT * FROM student_messages ORDER BY id DESC LIMIT 150")
+            elif role == 'teacher':
+                cur.execute(
+                    "SELECT * FROM student_messages WHERE recipient_type = 'teacher' AND recipient_user_id = ? ORDER BY id DESC LIMIT 120",
+                    (uid,),
+                )
+            else:
+                cur.execute(
+                    "SELECT * FROM student_messages WHERE student_user_id = ? ORDER BY id DESC LIMIT 80",
+                    (uid,),
+                )
+            rows = [dict(r) for r in cur.fetchall()]
+
+        msgs = []
+        unreplied = 0
+        for r in rows:
+            try:
+                replies = json.loads(r['replies_json'] or '[]')
+                if not isinstance(replies, list):
+                    replies = []
+            except Exception:
+                replies = []
+            if len(replies) == 0:
+                if role == 'admin' and r['recipient_type'] == 'admin':
+                    unreplied += 1
+                elif role == 'teacher':
+                    unreplied += 1
+            scid = r['student_class_id']
+            msgs.append({
+                'id': r['id'],
+                'student_id': r['student_user_id'],
+                'student_username': r['student_username'],
+                'student_class_id': scid,
+                'student_class_name': cls_map.get(int(scid), '') if scid else '',
+                'recipient_type': r['recipient_type'],
+                'recipient_id': 'admin' if r['recipient_type'] == 'admin' else str(r['recipient_user_id'] or ''),
+                'recipient_username': r['recipient_username'],
+                'subject': r['subject'] or '',
+                'content': r['content'],
+                'replies': replies,
+                'created_at': r['created_at'] or '',
+                'updated_at': r['updated_at'] or '',
+            })
+        return msgs, unreplied
+
+    @staticmethod
+    def create_message(student_user_id, student_username, recipient_type, recipient_id, subject, content):
+        uid = int(student_user_id)
+        rtype = (recipient_type or '').strip().lower()
+        if rtype not in ('admin', 'teacher'):
+            raise ValueError("请选择正确的收件人（管理员或任课教师）")
+        clean_sub = (subject or '').strip()[:100]
+        clean_body = (content or '').strip()[:1500]
+        if len(clean_body) < 2:
+            raise ValueError("留言内容至少需要 2 个字")
+
+        with db_cursor() as cur:
+            cur.execute("SELECT class_id FROM users WHERE id = ?", (uid,))
+            me = cur.fetchone()
+            scid = me['class_id'] if me else None
+
+            rec_uid = None
+            rec_name = '学校管理员'
+            if rtype == 'teacher':
+                try:
+                    rec_uid = int(recipient_id)
+                except (TypeError, ValueError):
+                    raise ValueError("目标教师无效")
+                cur.execute("SELECT id, username FROM users WHERE id = ? AND role = 'teacher' AND COALESCE(is_disabled, 0) = 0", (rec_uid,))
+                trow = cur.fetchone()
+                if not trow:
+                    raise ValueError("所选教师账号不存在")
+                rec_name = trow['username']
+
+            cur.execute("""
+                INSERT INTO student_messages
+                    (student_user_id, student_username, student_class_id, recipient_type, recipient_user_id, recipient_username, subject, content, replies_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]')
+            """, (uid, student_username, scid, rtype, rec_uid, rec_name, clean_sub, clean_body))
+            mid = cur.lastrowid
+        return {
+            'message_id': mid,
+            'message': f"留言已成功发送给「{rec_name}」",
+        }
+
+    @staticmethod
+    def reply_message(msg_id, author_user_id, author_username, author_role, content):
+        if author_role not in ('admin', 'teacher'):
+            raise PermissionError("仅教师或管理员可回复留言")
+        mid = int(msg_id)
+        uid = int(author_user_id)
+        clean_reply = (content or '').strip()[:1500]
+        if len(clean_reply) < 1:
+            raise ValueError("回复内容不能为空")
+
+        with db_cursor() as cur:
+            cur.execute("SELECT * FROM student_messages WHERE id = ?", (mid,))
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("该留言不存在或已被删除")
+            if author_role == 'teacher':
+                if row['recipient_type'] != 'teacher' or int(row['recipient_user_id'] or 0) != uid:
+                    raise PermissionError("权限不足：仅可回复发给您本人的学生留言")
+
+            try:
+                replies = json.loads(row['replies_json'] or '[]')
+                if not isinstance(replies, list):
+                    replies = []
+            except Exception:
+                replies = []
+
+            now_iso = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            replies.append({
+                'id': f"rep_{uuid.uuid4().hex[:8]}",
+                'author_id': 'admin' if author_role == 'admin' else str(uid),
+                'author_username': '学校管理员' if author_role == 'admin' else author_username,
+                'author_role': author_role,
+                'content': clean_reply,
+                'created_at': now_iso,
+            })
+            cur.execute(
+                "UPDATE student_messages SET replies_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (json.dumps(replies[-20:], ensure_ascii=False), mid),
+            )
+        return {'message': '回复已发送', 'replies': replies[-20:]}
+
+    @staticmethod
+    def delete_message(msg_id, user_id, role):
+        mid = int(msg_id)
+        uid = int(user_id)
+        with db_cursor() as cur:
+            cur.execute("SELECT * FROM student_messages WHERE id = ?", (mid,))
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("该留言不存在或已被删除")
+            if role == 'admin':
+                pass
+            elif role == 'teacher':
+                if row['recipient_type'] != 'teacher' or int(row['recipient_user_id'] or 0) != uid:
+                    raise PermissionError("权限不足：仅可删除发给您本人的学生留言")
+            else:
+                if int(row['student_user_id']) != uid:
+                    raise PermissionError("权限不足：只能删除自己发出的留言")
+            cur.execute("DELETE FROM student_messages WHERE id = ?", (mid,))
+        return {'message': '留言已删除'}

@@ -110,6 +110,48 @@ def init_db():
         cur.execute("CREATE INDEX IF NOT EXISTS idx_transfer_req_from_teacher ON student_transfer_requests (from_teacher_user_id, status)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_transfer_req_to_teacher ON student_transfer_requests (to_teacher_user_id, status)")
 
+        # Class files pushed by teachers (to their own classes) or admins (to any class or all classes)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS class_files (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id INTEGER,
+                target_scope TEXT DEFAULT 'class',
+                title TEXT NOT NULL,
+                description TEXT DEFAULT '',
+                original_filename TEXT NOT NULL,
+                stored_filename TEXT NOT NULL,
+                mime_type TEXT DEFAULT 'application/octet-stream',
+                size_bytes INTEGER DEFAULT 0,
+                uploader_user_id INTEGER,
+                uploader_username TEXT NOT NULL,
+                uploader_role TEXT DEFAULT 'teacher',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (class_id) REFERENCES classes (id) ON DELETE CASCADE
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_class_files_scope ON class_files (target_scope, class_id, id DESC)")
+
+        # Student messages/notes sent to Admin or Teachers, with threaded replies
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS student_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_user_id INTEGER NOT NULL,
+                student_username TEXT NOT NULL,
+                student_class_id INTEGER,
+                recipient_type TEXT NOT NULL,
+                recipient_user_id INTEGER,
+                recipient_username TEXT NOT NULL,
+                subject TEXT DEFAULT '',
+                content TEXT NOT NULL,
+                replies_json TEXT DEFAULT '[]',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (student_user_id) REFERENCES users (id) ON DELETE CASCADE
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_stu_msgs_student ON student_messages (student_user_id, id DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_stu_msgs_recipient ON student_messages (recipient_type, recipient_user_id, id DESC)")
+
         # Vocab Lists table
         cur.execute("""
             CREATE TABLE IF NOT EXISTS vocab_lists (

@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (window.LeaderboardModule) LeaderboardModule.init();
     if (window.AdminModule) AdminModule.init();
     if (window.TeacherModule) TeacherModule.init();
+    if (window.HubModule) HubModule.init();
     if (window.OnboardingModule) OnboardingModule.init();
     initAuth();
     if (window.NeonShield) NeonShield.boot();
@@ -138,6 +139,7 @@ function switchMode(mode, subTab = 'vocab', opts = {}) {
     const vocabWs = document.getElementById('vocabWorkspace');
     const grammarWs = document.getElementById('grammarWorkspace');
     const rankingWs = document.getElementById('leaderboardWorkspace');
+    const hubWs = document.getElementById('hubWorkspace');
     const adminWs = document.getElementById('adminWorkspace');
     const teacherWs = document.getElementById('teacherWorkspace');
     const navButtons = document.querySelectorAll('#mainNav .segment-btn');
@@ -160,6 +162,7 @@ function switchMode(mode, subTab = 'vocab', opts = {}) {
     if (vocabWs) vocabWs.style.display = mode === 'vocab' ? 'block' : 'none';
     if (grammarWs) grammarWs.style.display = mode === 'grammar' ? 'block' : 'none';
     if (rankingWs) rankingWs.style.display = mode === 'ranking' ? 'block' : 'none';
+    if (hubWs) hubWs.style.display = mode === 'hub' ? 'block' : 'none';
     if (adminWs) adminWs.style.display = mode === 'admin' ? 'block' : 'none';
     if (teacherWs) teacherWs.style.display = mode === 'teacher' ? 'block' : 'none';
 
@@ -192,6 +195,8 @@ function switchMode(mode, subTab = 'vocab', opts = {}) {
         }
     } else if (mode === 'ranking' && window.LeaderboardModule) {
         LeaderboardModule.loadLeaderboard(LeaderboardModule.currentSort);
+    } else if (mode === 'hub' && window.HubModule) {
+        HubModule.loadStudentHub();
     } else if (mode === 'admin' && window.AdminModule) {
         AdminModule.loadAll();
     } else if (mode === 'teacher' && window.TeacherModule) {
@@ -412,6 +417,8 @@ function setAuthenticatedUI(user) {
         if (portalBtnAdmin) portalBtnAdmin.style.display = isAdmin ? 'flex' : 'none';
         if (navBtnTeacher) navBtnTeacher.style.display = isTeacher ? 'inline-flex' : 'none';
         if (portalBtnTeacher) portalBtnTeacher.style.display = isTeacher ? 'flex' : 'none';
+        const navBtnHub = document.getElementById('navBtnHub');
+        if (navBtnHub) navBtnHub.style.display = (isAdmin || isTeacher) ? 'none' : 'inline-flex';
         const btnGuide = document.getElementById('btnOpenGuide');
         if (btnGuide) btnGuide.style.display = (isAdmin || isTeacher) ? 'none' : 'inline-flex';
         if (window.LeaderboardModule && typeof LeaderboardModule.syncScopeControls === 'function') {
@@ -436,6 +443,7 @@ function setAuthenticatedUI(user) {
                 savedTab.mode === 'vocab' ||
                 savedTab.mode === 'grammar' ||
                 savedTab.mode === 'ranking' ||
+                (savedTab.mode === 'hub' && !isAdmin && !isTeacher) ||
                 (savedTab.mode === 'admin' && isAdmin) ||
                 (savedTab.mode === 'teacher' && isTeacher)
             );

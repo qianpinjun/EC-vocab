@@ -5839,3 +5839,193 @@ html.ec-auth-checking #ecBootSplash {
     line-height: 1.65;
     color: var(--text-primary);
 }
+
+/* ==========================================================================
+   Class Files Push & Student-Teacher/Admin Messaging Hub
+   ========================================================================== */
+.hub-files-list,
+.hub-msg-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.72rem;
+}
+.hub-file-card {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    background: #ffffff;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    flex-wrap: wrap;
+}
+.hub-file-card:hover {
+    border-color: #c8d7ce;
+    box-shadow: 0 3px 10px rgba(27, 67, 50, 0.05);
+}
+.hub-file-icon {
+    width: 48px;
+    height: 52px;
+    border-radius: 9px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    flex-shrink: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+.hub-file-icon span {
+    font-size: 0.62rem;
+    letter-spacing: 0.03em;
+}
+.hub-file-icon.is-pdf { background: #fee2e2; color: #b91c1c; }
+.hub-file-icon.is-doc { background: #dbeafe; color: #1d4ed8; }
+.hub-file-icon.is-ppt { background: #ffedd5; color: #c2410c; }
+.hub-file-icon.is-xls { background: #dcfce7; color: #15803d; }
+.hub-file-icon.is-img { background: #f3e8ff; color: #7e22ce; }
+.hub-file-icon.is-media { background: #ccfbf1; color: #0f766e; }
+.hub-file-icon.is-zip { background: #fef3c7; color: #a16207; }
+.hub-file-icon.is-txt { background: #f1f5f9; color: #475569; }
+.hub-file-body {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+.hub-file-head {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 0.94rem;
+}
+.hub-file-meta {
+    display: flex;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+    margin-top: 0.28rem;
+    font-size: 0.79rem;
+    color: var(--text-muted);
+    word-break: break-all;
+}
+.hub-file-desc {
+    margin-top: 0.35rem;
+    font-size: 0.83rem;
+    color: var(--text-secondary);
+    line-height: 1.48;
+}
+.hub-file-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-shrink: 0;
+}
+.hub-scope-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.26rem;
+    padding: 0.14rem 0.52rem;
+    border-radius: 999px;
+    font-size: 0.73rem;
+    font-weight: 600;
+}
+.hub-scope-pill.is-global { background: #1b4332; color: #ffffff; }
+.hub-scope-pill.is-class { background: #e0f2fe; color: #075985; }
+.hub-role-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.14rem 0.5rem;
+    border-radius: 6px;
+    font-size: 0.73rem;
+    font-weight: 600;
+}
+.hub-role-tag.is-admin { background: #fef3c7; color: #92400e; }
+.hub-role-tag.is-teacher { background: #edf5f0; color: #1b4332; }
+.hub-msg-card {
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 0.9rem 1.05rem;
+    background: #ffffff;
+}
+.hub-msg-card.is-unreplied {
+    border-left: 3.5px solid #d97706;
+    background: #fffdf8;
+}
+.hub-msg-card.is-replied {
+    border-left: 3.5px solid #1b4332;
+}
+.hub-msg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+.hub-msg-head-left {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 0.88rem;
+}
+.hub-msg-time {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+.hub-msg-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+.hub-msg-subject {
+    margin-top: 0.48rem;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+.hub-msg-content {
+    margin-top: 0.42rem;
+    font-size: 0.88rem;
+    color: var(--text-primary);
+    line-height: 1.62;
+    background: #faf8f2;
+    padding: 0.6rem 0.8rem;
+    border-radius: 8px;
+}
+.hub-replies-thread {
+    margin-top: 0.65rem;
+    padding-left: 0.85rem;
+    border-left: 2px solid #c5dccf;
+    display: flex;
+    flex-direction: column;
+    gap: 0.48rem;
+}
+.hub-reply-bubble {
+    background: #f0f7f3;
+    border: 1px solid #d4e8dc;
+    border-radius: 8px;
+    padding: 0.58rem 0.78rem;
+}
+.hub-reply-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.78rem;
+    color: #1b4332;
+    margin-bottom: 0.24rem;
+}
+.hub-reply-meta span {
+    color: var(--text-muted);
+}
+.hub-reply-text {
+    font-size: 0.85rem;
+    color: var(--text-primary);
+    line-height: 1.55;
+}
+.hub-reply-composer {
+    margin-top: 0.68rem;
+    padding-top: 0.68rem;
+    border-top: 1px dashed var(--border-subtle);
+}

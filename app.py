@@ -5,7 +5,7 @@ import random
 import time
 from datetime import timedelta
 from functools import wraps
-from flask import Flask, request, jsonify, render_template, session, send_from_directory
+from flask import Flask, request, jsonify, render_template, session, send_from_directory, send_file
 from werkzeug.middleware.proxy_fix import ProxyFix
 try:
     from flask_cors import CORS
@@ -13,7 +13,7 @@ except ImportError:
     CORS = None
 from config import SECRET_KEY, PORT, HOST, DEBUG, DATA_DIR, ADMIN_USERNAME, ADMIN_PASSWORD_FROM_ENV
 from database import init_db
-from models import UserModel, VocabListModel, WordModel, StatsModel, AdminModel, ClassModel, TrackingModel
+from models import UserModel, VocabListModel, WordModel, StatsModel, AdminModel, ClassModel, TrackingModel, HubModel
 from question_engine import generate_quiz_round, DEFAULT_DISTRACTORS
 from story_engine import generate_absurd_story
 from security import (
@@ -38,7 +38,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE='Lax',
     SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', 'False').lower() == 'true',
     PERMANENT_SESSION_LIFETIME=timedelta(days=14),
-    MAX_CONTENT_LENGTH=4 * 1024 * 1024,  # 4 MB hard payload limit
+    MAX_CONTENT_LENGTH=12 * 1024 * 1024,  # 12 MB hard payload limit (supports 10 MB class file pushes)
 )
 
 # Restrict CORS strictly to explicitly configured origins (same-origin by default)
@@ -65,7 +65,7 @@ def _attach_security_headers(response):
 
 @app.errorhandler(413)
 def _handle_payload_too_large(_err):
-    return jsonify({'success': False, 'error': '上传或请求体过大（上限 4 MB）'}), 413
+    return jsonify({'success': False, 'error': '上传或请求体过大（上限 10 MB）'}), 413
 
 
 @app.errorhandler(500)
@@ -1358,6 +1358,160 @@ def api_teacher_student_tracking():
     if not res or res.get('role') == 'teacher' or res.get('class_id') not in owned_ids:
         return _neon_json_response({'success': False, 'error': '无权查看非本班学生学情'}, 403, reason='Cross-Class Tracking Denied', inspect_text=request.path)
     return jsonify({'success': True, **res})
+
+
+# ----------------- Class File Push & Student-Teacher/Admin Messaging Hub -----------------
+def _current_hub_role():
+    if session.get('is_admin'):
+        return 'admin'
+    if session.get('is_teacher') or session.get('role') == 'teacher':
+        return 'teacher'
+    return 'student'
+
+
+@app.route('/api/hub/files', methods=['GET'])
+@login_required
+def api_hub_list_files():
+    role = _current_hub_role()
+    class_id = request.args.get('class_id')
+    try:
+        files = HubModel.list_files(session['user_id'], role, class_id)
+        return jsonify({'success': True, 'files': files})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class File List Denied', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/hub/files', methods=['POST'])
+@login_required
+def api_hub_upload_file():
+    role = _current_hub_role()
+    if role not in ('admin', 'teacher'):
+        return _neon_json_response({'success': False, 'error': '仅教师和管理员可推送班级文件'}, 403, reason='Unauthorized File Push Attempt', inspect_text=request.path)
+    upload = request.files.get('file')
+    if not upload or not (upload.filename or '').strip():
+        return jsonify({'success': False, 'error': '请选择要推送的文件'}), 400
+    raw_bytes = upload.read(10 * 1024 * 1024 + 1)
+    if len(raw_bytes) > 10 * 1024 * 1024:
+        return jsonify({'success': False, 'error': '文件大小不能超过 10 MB'}), 413
+    try:
+        res = HubModel.upload_file(
+            session['user_id'],
+            session.get('username', role),
+            role,
+            request.form.get('target_scope', 'class'),
+            request.form.get('class_id'),
+            request.form.get('title', ''),
+            request.form.get('description', ''),
+            upload.filename or '',
+            raw_bytes,
+        )
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class File Push Denied', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/hub/files/<int:file_id>/download', methods=['GET'])
+@login_required
+def api_hub_download_file(file_id):
+    role = _current_hub_role()
+    try:
+        info = HubModel.get_file_for_download(file_id, session['user_id'], role)
+        return send_file(
+            info['path'],
+            mimetype=info['mime_type'],
+            as_attachment=True,
+            download_name=info['original_filename'],
+        )
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class File Download Denied', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
+
+
+@app.route('/api/hub/files/<int:file_id>', methods=['DELETE'])
+@login_required
+def api_hub_delete_file(file_id):
+    role = _current_hub_role()
+    if role not in ('admin', 'teacher'):
+        return _neon_json_response({'success': False, 'error': '权限不足'}, 403, reason='Unauthorized File Delete Attempt', inspect_text=request.path)
+    try:
+        res = HubModel.delete_file(file_id, session['user_id'], role)
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class File Delete Denied', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
+
+
+@app.route('/api/hub/messages', methods=['GET'])
+@login_required
+def api_hub_list_messages():
+    role = _current_hub_role()
+    msgs, unreplied = HubModel.list_messages(session['user_id'], role)
+    payload = {'success': True, 'messages': msgs, 'unreplied_count': unreplied}
+    if role == 'student':
+        payload['recipients'] = HubModel.get_student_recipients(session['user_id'])
+    return jsonify(payload)
+
+
+@app.route('/api/hub/messages', methods=['POST'])
+@login_required
+def api_hub_create_message():
+    role = _current_hub_role()
+    if role != 'student':
+        return jsonify({'success': False, 'error': '仅学生账号可在此发送师生留言'}), 403
+    data = request.get_json(silent=True) or {}
+    try:
+        res = HubModel.create_message(
+            session['user_id'],
+            session.get('username', 'student'),
+            data.get('recipient_type', ''),
+            data.get('recipient_id', ''),
+            data.get('subject', ''),
+            data.get('content', ''),
+        )
+        return jsonify({'success': True, **res})
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/hub/messages/<int:msg_id>/reply', methods=['POST'])
+@login_required
+def api_hub_reply_message(msg_id):
+    role = _current_hub_role()
+    if role not in ('admin', 'teacher'):
+        return _neon_json_response({'success': False, 'error': '仅教师或管理员可回复留言'}, 403, reason='Unauthorized Message Reply Attempt', inspect_text=request.path)
+    data = request.get_json(silent=True) or {}
+    try:
+        res = HubModel.reply_message(
+            msg_id,
+            session['user_id'],
+            session.get('username', role),
+            role,
+            data.get('content', ''),
+        )
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Teacher Message Reply Denied', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/hub/messages/<int:msg_id>', methods=['DELETE'])
+@login_required
+def api_hub_delete_message(msg_id):
+    role = _current_hub_role()
+    try:
+        res = HubModel.delete_message(msg_id, session['user_id'], role)
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Unauthorized Message Delete Attempt', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
 
 
 if __name__ == '__main__':

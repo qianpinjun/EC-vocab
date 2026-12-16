@@ -95,13 +95,16 @@ const TeacherModule = {
         const rosterPanel = document.getElementById('teacherPanelRoster');
         const lbPanel = document.getElementById('teacherPanelLeaderboard');
         const annPanel = document.getElementById('teacherPanelAnnouncements');
+        const hubPanel = document.getElementById('teacherPanelHub');
         if (stuPanel) stuPanel.style.display = target === 'students' ? 'block' : 'none';
         if (rosterPanel) rosterPanel.style.display = target === 'roster' ? 'block' : 'none';
         if (lbPanel) lbPanel.style.display = target === 'leaderboard' ? 'block' : 'none';
         if (annPanel) annPanel.style.display = target === 'announcements' ? 'block' : 'none';
+        if (hubPanel) hubPanel.style.display = target === 'hub' ? 'block' : 'none';
         if (target === 'roster') this.loadStudentPool();
         if (target === 'leaderboard') this.loadLeaderboard();
         if (target === 'announcements') this.loadAnnouncements();
+        if (target === 'hub' && window.HubModule) HubModule.loadTeacherHub(this.activeClassId, this.activeClassName);
     },
 
     updateTransferBadge(count) {
@@ -214,6 +217,10 @@ const TeacherModule = {
                     await this.loadLeaderboard();
                 } else if (this.activeSubTab === 'announcements') {
                     await this.loadAnnouncements();
+                } else if (this.activeSubTab === 'hub' && window.HubModule) {
+                    await HubModule.loadTeacherHub(this.activeClassId, this.activeClassName);
+                } else if (window.HubModule) {
+                    HubModule.refreshTeacherUnreadBadge();
                 }
             }
             if (notify) showToast('教师工作台数据已刷新', 'success');

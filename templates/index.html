@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico?v=20261210c">
     <link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png?v=20261210c">
     <meta name="theme-color" content="#1b4332">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261216b">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261216c">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
@@ -57,6 +57,7 @@
                     <button class="segment-btn" data-mode="vocab" data-tab="quiz">词汇训练</button>
                     <button class="segment-btn" data-mode="grammar">语法 Packet 4</button>
                     <button class="segment-btn" data-mode="ranking">全校排行</button>
+                    <button class="segment-btn" id="navBtnHub" data-mode="hub" style="display: none;">资料与留言</button>
                     <button class="segment-btn" id="navBtnTeacher" data-mode="teacher" style="display: none;">教师工作台</button>
                     <button class="segment-btn" id="navBtnAdmin" data-mode="admin" style="display: none;">管理后台</button>
                 </nav>
@@ -1060,6 +1061,66 @@ dialogue 对话，对白"></textarea>
                 </div>
             </div>
 
+            <!-- Student Class Files & Messaging Hub Workspace -->
+            <div id="hubWorkspace" style="display: none;">
+                <div class="panel-header lb-header">
+                    <div class="header-left">
+                        <span class="editorial-kicker">CLASS HUB · 班级资料与师生信箱</span>
+                        <h2>资料下载与师生留言</h2>
+                        <p class="subtitle">下载老师或管理员向本班推送的学习资料与讲义，并直接向任课教师或管理员发送留言、查看回复。</p>
+                    </div>
+                    <div class="header-right">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnStuHubRefresh"><i class="fa-solid fa-rotate"></i> 刷新</button>
+                    </div>
+                </div>
+
+                <!-- Student Section 1: Class & Global Files -->
+                <div class="content-card" style="margin-bottom: 1.25rem;">
+                    <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; margin-bottom: 0.85rem;">
+                        <div class="admin-log-title-wrap">
+                            <strong><i class="fa-solid fa-folder-open"></i> 班级资料与下发文件</strong>
+                            <span class="admin-log-count" id="stuHubFileCount">0 份资料</span>
+                        </div>
+                        <span style="font-size:0.82rem; color:var(--text-muted);">仅展示推送给本班及全校的学习文件</span>
+                    </div>
+                    <div id="stuHubFilesList" class="hub-files-list"></div>
+                </div>
+
+                <!-- Student Section 2: Send Note to Teacher/Admin + Reply History -->
+                <div class="admin-classes-layout">
+                    <div class="content-card">
+                        <div class="card-head"><h3><i class="fa-regular fa-paper-plane"></i> 给老师或管理员留言</h3></div>
+                        <form id="formStuHubMessage" class="form-compact">
+                            <div class="field-group">
+                                <label for="stuHubRecipientSelect">选择收件人</label>
+                                <select id="stuHubRecipientSelect" class="form-input"></select>
+                            </div>
+                            <div class="field-group">
+                                <label for="stuHubMsgSubject">主题（选填）</label>
+                                <input type="text" id="stuHubMsgSubject" class="form-input" maxlength="100" placeholder="例如：关于 Packet 4 作业的疑问 / 网站使用建议">
+                            </div>
+                            <div class="field-group">
+                                <label for="stuHubMsgContent">留言内容</label>
+                                <textarea id="stuHubMsgContent" class="form-textarea" rows="5" maxlength="1500" placeholder="请输入你想给老师或管理员说的话、提问或反馈..." required></textarea>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-block" id="btnStuSendMessage">
+                                <i class="fa-solid fa-paper-plane"></i> 发送留言
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="content-card">
+                        <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; margin-bottom: 0.85rem;">
+                            <div class="admin-log-title-wrap">
+                                <strong><i class="fa-regular fa-comments"></i> 我的留言与老师回复</strong>
+                                <span class="admin-log-count" id="stuHubMsgCount">0 条留言</span>
+                            </div>
+                        </div>
+                        <div id="stuHubMessagesList" class="hub-msg-list"></div>
+                    </div>
+                </div>
+            </div>
+
             <!-- School Admin Console Workspace (Visible ONLY to Admin) -->
             <div id="adminWorkspace" style="display: none;">
                 <div class="panel-header lb-header">
@@ -1074,6 +1135,7 @@ dialogue 对话，对白"></textarea>
                             <button type="button" class="lb-sort-btn" data-admin-tab="classes">班级与教师分组</button>
                             <button type="button" class="lb-sort-btn" data-admin-tab="logins">登录日志与设备</button>
                             <button type="button" class="lb-sort-btn" data-admin-tab="banks">词库管控与新建</button>
+                            <button type="button" class="lb-sort-btn" data-admin-tab="hub">资料与学生留言 <span id="adminMsgBadge" class="t-req-badge" style="display:none;">0</span></button>
                         </div>
                         <button type="button" class="btn btn-secondary btn-sm" id="btnAdminRefresh">刷新</button>
                     </div>
@@ -1317,6 +1379,63 @@ dialogue 对话，对白"></textarea>
                         </div>
                     </div>
                 </div>
+
+                <!-- Admin Tab 3: Push Files to Classes & Student Messages Inbox -->
+                <div id="adminPanelHub" style="display: none;">
+                    <div class="admin-classes-layout" style="margin-bottom: 1.25rem;">
+                        <div class="content-card">
+                            <div class="card-head"><h3><i class="fa-solid fa-cloud-arrow-up"></i> 推送文件到班级 / 全校</h3></div>
+                            <form id="formAdminPushFile" class="form-compact">
+                                <div class="field-group">
+                                    <label for="adminPushTargetClass">推送范围</label>
+                                    <select id="adminPushTargetClass" class="form-input"></select>
+                                </div>
+                                <div class="field-group">
+                                    <label for="adminPushFileInput">选择文件（上限 10 MB）</label>
+                                    <input type="file" id="adminPushFileInput" class="form-input" accept=".pdf,.docx,.pptx,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.mp3,.mp4,.zip" required>
+                                    <div id="adminPushFileHint" style="font-size:0.78rem; color:var(--text-muted); margin-top:0.35rem;">支持 PDF / Word / PPT / Excel / TXT / CSV / 图片 / 音视频 / ZIP，单个文件上限 10 MB</div>
+                                </div>
+                                <div class="field-group">
+                                    <label for="adminPushFileTitle">资料标题</label>
+                                    <input type="text" id="adminPushFileTitle" class="form-input" maxlength="120" placeholder="例如：G8 期中语法复习讲义（选填，默认文件名）">
+                                </div>
+                                <div class="field-group">
+                                    <label for="adminPushFileDesc">补充说明（选填）</label>
+                                    <textarea id="adminPushFileDesc" class="form-textarea" rows="2" maxlength="400" placeholder="例如：请于本周五前下载阅读并完成配套练习。"></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-block" id="btnAdminPushFile">
+                                    <i class="fa-solid fa-paper-plane"></i> 立即推送文件
+                                </button>
+                            </form>
+                        </div>
+
+                        <div class="content-card">
+                            <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; margin-bottom: 0.85rem; flex-wrap:wrap; gap:0.5rem;">
+                                <div class="admin-log-title-wrap">
+                                    <strong><i class="fa-solid fa-folder-open"></i> 已推送资料列表</strong>
+                                    <span class="admin-log-count" id="adminHubFileCount">0 份资料</span>
+                                </div>
+                                <select id="adminHubFileFilter" class="form-input admin-inline-select" style="max-width: 190px;"></select>
+                            </div>
+                            <div id="adminHubFilesList" class="hub-files-list"></div>
+                        </div>
+                    </div>
+
+                    <div class="content-card">
+                        <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; margin-bottom: 0.85rem; flex-wrap:wrap; gap:0.65rem;">
+                            <div class="admin-log-title-wrap">
+                                <strong><i class="fa-regular fa-comments"></i> 学生留言收件箱（可回复或删除）</strong>
+                                <span class="admin-log-count" id="adminHubMsgCount">0 条留言</span>
+                            </div>
+                            <div class="lb-sort-bar" id="adminHubMsgFilterBar">
+                                <button type="button" class="lb-sort-btn active" data-amsg-filter="to_admin">发给管理员</button>
+                                <button type="button" class="lb-sort-btn" data-amsg-filter="all">全校全部留言</button>
+                                <button type="button" class="lb-sort-btn" data-amsg-filter="unreplied">待回复</button>
+                            </div>
+                        </div>
+                        <div id="adminHubMessagesList" class="hub-msg-list"></div>
+                    </div>
+                </div>
             </div>
 
             <!-- Teacher Console Workspace (Visible ONLY to Teachers, Strictly Scoped to Assigned Classes) -->
@@ -1340,6 +1459,7 @@ dialogue 对话，对白"></textarea>
                             <button type="button" class="lb-sort-btn" data-teacher-tab="roster">选人与转班审批 <span id="teacherTransferBadge" class="t-req-badge" style="display:none;">0</span></button>
                             <button type="button" class="lb-sort-btn" data-teacher-tab="leaderboard">本班排行榜</button>
                             <button type="button" class="lb-sort-btn" data-teacher-tab="announcements">班级作业公告</button>
+                            <button type="button" class="lb-sort-btn" data-teacher-tab="hub">资料与学生留言 <span id="teacherMsgBadge" class="t-req-badge" style="display:none;">0</span></button>
                         </div>
                         <button type="button" class="btn btn-secondary btn-sm" id="btnTeacherRefresh">刷新</button>
                     </div>
@@ -1523,6 +1643,62 @@ dialogue 对话，对白"></textarea>
                                 </div>
                                 <div id="teacherAnnouncementsList" class="hw-ann-list"></div>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Teacher Tab 4: Push Class Files & Reply/Delete Student Notes -->
+                    <div id="teacherPanelHub" style="display: none;">
+                        <div class="admin-classes-layout" style="margin-bottom: 1.25rem;">
+                            <div class="content-card">
+                                <div class="card-head">
+                                    <h3><i class="fa-solid fa-cloud-arrow-up"></i> 推送文件到本班</h3>
+                                    <span class="admin-class-pill" id="teacherPushTargetClassLabel">当前班级</span>
+                                </div>
+                                <form id="formTeacherPushFile" class="form-compact">
+                                    <div class="field-group">
+                                        <label for="teacherPushFileInput">选择文件（上限 10 MB）</label>
+                                        <input type="file" id="teacherPushFileInput" class="form-input" accept=".pdf,.docx,.pptx,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.mp3,.mp4,.zip" required>
+                                        <div id="teacherPushFileHint" style="font-size:0.78rem; color:var(--text-muted); margin-top:0.35rem;">支持 PDF / Word / PPT / Excel / TXT / CSV / 图片 / 音视频 / ZIP，单个文件上限 10 MB</div>
+                                    </div>
+                                    <div class="field-group">
+                                        <label for="teacherPushFileTitle">资料标题</label>
+                                        <input type="text" id="teacherPushFileTitle" class="form-input" maxlength="120" placeholder="例如：本周阅读讲义与答案（选填，默认文件名）">
+                                    </div>
+                                    <div class="field-group">
+                                        <label for="teacherPushFileDesc">补充说明（选填）</label>
+                                        <textarea id="teacherPushFileDesc" class="form-textarea" rows="2" maxlength="400" placeholder="例如：课堂补充资料，请本班同学下载查看。"></textarea>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary btn-block" id="btnTeacherPushFile">
+                                        <i class="fa-solid fa-paper-plane"></i> 推送至当前班级
+                                    </button>
+                                </form>
+                            </div>
+
+                            <div class="content-card">
+                                <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; margin-bottom: 0.85rem;">
+                                    <div class="admin-log-title-wrap">
+                                        <strong><i class="fa-solid fa-folder-open"></i> 本班资料列表</strong>
+                                        <span class="admin-log-count" id="teacherHubFileCount">0 份资料</span>
+                                    </div>
+                                    <span style="font-size:0.82rem; color:var(--text-muted);">本班学生登录后可在「资料与留言」直接下载</span>
+                                </div>
+                                <div id="teacherHubFilesList" class="hub-files-list"></div>
+                            </div>
+                        </div>
+
+                        <div class="content-card">
+                            <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; margin-bottom: 0.85rem; flex-wrap:wrap; gap:0.65rem;">
+                                <div class="admin-log-title-wrap">
+                                    <strong><i class="fa-regular fa-comments"></i> 学生发给我的留言（可回复或删除）</strong>
+                                    <span class="admin-log-count" id="teacherHubMsgCount">0 条留言</span>
+                                </div>
+                                <div class="lb-sort-bar" id="teacherHubMsgFilterBar">
+                                    <button type="button" class="lb-sort-btn active" data-tmsg-filter="all">全部</button>
+                                    <button type="button" class="lb-sort-btn" data-tmsg-filter="unreplied">待回复</button>
+                                    <button type="button" class="lb-sort-btn" data-tmsg-filter="replied">已回复</button>
+                                </div>
+                            </div>
+                            <div id="teacherHubMessagesList" class="hub-msg-list"></div>
                         </div>
                     </div>
                 </div>
@@ -1883,18 +2059,19 @@ dialogue 对话，对白"></textarea>
     <!-- Scripts (Deferred for non-blocking parallel download & exact execution order) -->
     <script defer src="/static/js/question_bank.js?v=20261213a"></script>
     <script defer src="/static/js/story_ai.js?v=20261213a"></script>
-    <script defer src="/static/js/api.js?v=20261216b"></script>
+    <script defer src="/static/js/api.js?v=20261216c"></script>
     <script defer src="/static/js/vocab.js?v=20261205c"></script>
     <script defer src="/static/js/vocab_games.js?v=20261215c"></script>
     <script defer src="/static/js/quiz.js?v=20261214d"></script>
     <script defer src="/static/js/grammar_data.js?v=20261127a"></script>
     <script defer src="/static/js/grammar.js?v=20261214d"></script>
     <script defer src="/static/js/leaderboard.js?v=20261215a"></script>
-    <script defer src="/static/js/admin.js?v=20261216a"></script>
-    <script defer src="/static/js/teacher.js?v=20261216b"></script>
+    <script defer src="/static/js/admin.js?v=20261216c"></script>
+    <script defer src="/static/js/teacher.js?v=20261216c"></script>
+    <script defer src="/static/js/hub.js?v=20261216c"></script>
     <script defer src="/static/js/activity_tracker.js?v=20261216a"></script>
     <script defer src="/static/js/onboarding.js?v=20261201a"></script>
     <script defer src="/static/js/neon_shield.js?v=20261201a"></script>
-    <script defer src="/static/js/main.js?v=20261216a"></script>
+    <script defer src="/static/js/main.js?v=20261216c"></script>
 </body>
 </html>

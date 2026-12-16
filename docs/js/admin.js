@@ -22,13 +22,16 @@ const AdminModule = {
                 const clsPanel = document.getElementById('adminPanelClasses');
                 const logPanel = document.getElementById('adminPanelLogins');
                 const bankPanel = document.getElementById('adminPanelBanks');
+                const hubPanel = document.getElementById('adminPanelHub');
                 if (accPanel) accPanel.style.display = target === 'accounts' ? 'block' : 'none';
                 if (clsPanel) clsPanel.style.display = target === 'classes' ? 'block' : 'none';
                 if (logPanel) logPanel.style.display = target === 'logins' ? 'block' : 'none';
                 if (bankPanel) bankPanel.style.display = target === 'banks' ? 'block' : 'none';
+                if (hubPanel) hubPanel.style.display = target === 'hub' ? 'block' : 'none';
                 if (target === 'classes') this.loadClasses();
                 if (target === 'logins') this.loadLoginLogs();
                 if (target === 'banks') this.loadWordbanks();
+                if (target === 'hub' && window.HubModule) HubModule.loadAdminHub();
             });
         });
 
@@ -202,6 +205,10 @@ const AdminModule = {
                 await this.loadLoginLogs();
             } else if (this.activeSubTab === 'banks') {
                 await this.loadWordbanks();
+            } else if (this.activeSubTab === 'hub' && window.HubModule) {
+                await HubModule.loadAdminHub();
+            } else if (window.HubModule) {
+                HubModule.refreshAdminUnreadBadge();
             }
             if (notify) showToast('管理后台数据已刷新', 'success');
         } catch (err) {

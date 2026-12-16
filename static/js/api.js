@@ -9,10 +9,13 @@ function getCsrfToken() {
 
 async function fetchJson(endpoint, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
+    const isForm = (typeof FormData !== 'undefined') && (options.body instanceof FormData);
     const defaultHeaders = {
-        'Content-Type': 'application/json',
         'Accept': 'application/json'
     };
+    if (!isForm) {
+        defaultHeaders['Content-Type'] = 'application/json';
+    }
     if (method !== 'GET' && method !== 'HEAD') {
         const csrf = getCsrfToken();
         if (csrf) defaultHeaders['X-CSRF-Token'] = csrf;
@@ -518,6 +521,71 @@ const API = {
                     body: JSON.stringify(payload || {})
                 }).catch(() => {});
             } catch (e) {}
+        }
+    },
+    hub: {
+        async listFiles(classId = null) {
+            const q = classId ? `?class_id=${encodeURIComponent(classId)}` : '';
+            return await fetchJson(`/hub/files${q}`);
+        },
+        async uploadFile({ file, title = '', description = '', target_scope = 'class', class_id = '' }) {
+            const fd = new FormData();
+            fd.append('file', file);
+            fd.append('title', title);
+            fd.append('description', description);
+            fd.append('target_scope', target_scope);
+            if (class_id !== null && class_id !== undefined && String(class_id) !== '') {
+                fd.append('class_id', String(class_id));
+            }
+            return await fetchJson('/hub/files', {
+                method: 'POST',
+                body: fd
+            });
+        },
+        async downloadFile(fileId, filename = 'download') {
+            const res = await fetch(`${API_BASE}/hub/files/${encodeURIComponent(fileId)}/download`, {
+                method: 'GET',
+                credentials: 'same-origin'
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                if (err && err.neon_easter_egg && window.NeonShield) {
+                    NeonShield.handleServerPayload(err);
+                }
+                throw new Error(err.error || `下载失败 (${res.status})`);
+            }
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename || 'download';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            return { success: true };
+        },
+        async deleteFile(fileId) {
+            return await fetchJson(`/hub/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+        },
+        async listMessages() {
+            return await fetchJson('/hub/messages');
+        },
+        async sendMessage({ recipient_type, recipient_id, subject = '', content }) {
+            return await fetchJson('/hub/messages', {
+                method: 'POST',
+                body: JSON.stringify({ recipient_type, recipient_id, subject, content })
+            });
+        },
+        async replyMessage(msgId, content, studentId = '') {
+            return await fetchJson(`/hub/messages/${encodeURIComponent(msgId)}/reply`, {
+                method: 'POST',
+                body: JSON.stringify({ content, student_id: studentId })
+            });
+        },
+        async deleteMessage(msgId, studentId = '') {
+            const q = studentId ? `?student_id=${encodeURIComponent(studentId)}` : '';
+            return await fetchJson(`/hub/messages/${encodeURIComponent(msgId)}${q}`, { method: 'DELETE' });
         }
     }
 };

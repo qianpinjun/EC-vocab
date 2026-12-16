@@ -760,6 +760,139 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         })
         self.assertEqual(r_unass_req.status_code, 400)
 
+    # ------------------------------------------------------------------
+    # Class File Push & Student-Teacher/Admin Messaging Hub RBAC
+    # ------------------------------------------------------------------
+    def test_14_class_files_and_student_messaging_rbac(self):
+        self._login(self.client_admin, 'admin', os.environ['ADMIN_PASSWORD'])
+        c1_id = self.client_admin.post('/api/admin/classes', json={'name': 'Hub Class 1'}).get_json()['class_id']
+        c2_id = self.client_admin.post('/api/admin/classes', json={'name': 'Hub Class 2'}).get_json()['class_id']
+
+        t1_id = self.client_admin.post('/api/admin/teachers', json={
+            'username': 'hub_t1', 'password': 'TeachPass99!', 'class_id': c1_id,
+        }).get_json()['teacher']['id']
+        self.client_admin.post('/api/admin/teachers', json={
+            'username': 'hub_t2', 'password': 'TeachPass99!', 'class_id': c2_id,
+        })
+
+        s1_id = self._register(self.client_a, 'hub_stu1', 'StuPass123!', 'hs1@school.edu').get_json()['user']['id']
+        s2_id = self._register(self.client_b, 'hub_stu2', 'StuPass123!', 'hs2@school.edu').get_json()['user']['id']
+        self.client_admin.post('/api/admin/classes/assign_student', json={'student_id': s1_id, 'class_id': c1_id})
+        self.client_admin.post('/api/admin/classes/assign_student', json={'student_id': s2_id, 'class_id': c2_id})
+
+        c_t1 = self.app.test_client()
+        c_t2 = self.app.test_client()
+        self.assertEqual(self._login(c_t1, 'hub_t1', 'TeachPass99!').status_code, 200)
+        self.assertEqual(self._login(c_t2, 'hub_t2', 'TeachPass99!').status_code, 200)
+
+        # 1. File magic-byte spoofing blocked (400); cross-class push blocked (403); student upload blocked (403)
+        r_fake_pdf = c_t1.post('/api/hub/files', data={
+            'class_id': str(c1_id),
+            'title': 'Fake PDF',
+            'file': (io.BytesIO(b'<html><script>alert(1)</script></html>'), 'evil.pdf'),
+        }, content_type='multipart/form-data')
+        self.assertEqual(r_fake_pdf.status_code, 400)
+
+        r_cross_push = c_t1.post('/api/hub/files', data={
+            'class_id': str(c2_id),
+            'title': 'Cross Class Hack',
+            'file': (io.BytesIO(b'%PDF-1.4\nhello'), 'notes.pdf'),
+        }, content_type='multipart/form-data')
+        self.assertEqual(r_cross_push.status_code, 403)
+        self.assertTrue(r_cross_push.get_json().get('neon_easter_egg'))
+
+        r_stu_up = self.client_a.post('/api/hub/files', data={
+            'class_id': str(c1_id),
+            'file': (io.BytesIO(b'hello'), 'note.txt'),
+        }, content_type='multipart/form-data')
+        self.assertEqual(r_stu_up.status_code, 403)
+
+        # 2. Teacher1 pushes real PDF to Class 1; Admin pushes global TXT to All Classes
+        pdf_bytes = b'%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF'
+        r_ok_pdf = c_t1.post('/api/hub/files', data={
+            'class_id': str(c1_id),
+            'title': 'Packet 4 课堂讲义',
+            'description': '请本班同学下载',
+            'file': (io.BytesIO(pdf_bytes), 'Packet4_讲义.pdf'),
+        }, content_type='multipart/form-data')
+        self.assertEqual(r_ok_pdf.status_code, 200)
+        c1_file_id = r_ok_pdf.get_json()['file_id']
+
+        r_global = self.client_admin.post('/api/hub/files', data={
+            'target_scope': 'all',
+            'title': '全校考试须知',
+            'file': (io.BytesIO(b'School Exam Rules'), 'rules.txt'),
+        }, content_type='multipart/form-data')
+        self.assertEqual(r_global.status_code, 200)
+        global_file_id = r_global.get_json()['file_id']
+
+        # 3. Student1 sees BOTH files & downloads Class 1 PDF; Student2 sees ONLY global & gets 403 on Class 1 PDF!
+        s1_files = [f['id'] for f in self.client_a.get('/api/hub/files').get_json()['files']]
+        s2_files = [f['id'] for f in self.client_b.get('/api/hub/files').get_json()['files']]
+        self.assertIn(c1_file_id, s1_files)
+        self.assertIn(global_file_id, s1_files)
+        self.assertNotIn(c1_file_id, s2_files)
+        self.assertIn(global_file_id, s2_files)
+
+        dl_ok = self.client_a.get(f'/api/hub/files/{c1_file_id}/download')
+        self.assertEqual(dl_ok.status_code, 200)
+        self.assertEqual(dl_ok.data, pdf_bytes)
+
+        dl_idor = self.client_b.get(f'/api/hub/files/{c1_file_id}/download')
+        self.assertEqual(dl_idor.status_code, 403)
+        self.assertTrue(dl_idor.get_json().get('neon_easter_egg'))
+
+        # Teacher1 CANNOT delete Admin's global file (403), CAN delete own Class 1 file (200)
+        self.assertEqual(c_t1.delete(f'/api/hub/files/{global_file_id}').status_code, 403)
+        self.assertEqual(c_t1.delete(f'/api/hub/files/{c1_file_id}').status_code, 200)
+
+        # 4. Student1 sends notes to Teacher1 and Admin
+        r_m1 = self.client_a.post('/api/hub/messages', json={
+            'recipient_type': 'teacher',
+            'recipient_id': str(t1_id),
+            'subject': '定语从句提问',
+            'content': '老师好，非限制性定语从句可以用 that 吗？',
+        })
+        self.assertEqual(r_m1.status_code, 200)
+        m1_id = r_m1.get_json()['message_id']
+
+        r_m2 = self.client_a.post('/api/hub/messages', json={
+            'recipient_type': 'admin',
+            'recipient_id': 'admin',
+            'subject': '词库建议',
+            'content': '希望增加更多 SAT 词汇！',
+        })
+        self.assertEqual(r_m2.status_code, 200)
+        m2_id = r_m2.get_json()['message_id']
+
+        # Student2 sees ZERO of Student1's messages and CANNOT delete them (403)
+        self.assertEqual(self.client_b.get('/api/hub/messages').get_json()['messages'], [])
+        self.assertEqual(self.client_b.delete(f'/api/hub/messages/{m1_id}').status_code, 403)
+
+        # Teacher2 sees ZERO messages and CANNOT reply to or delete Teacher1's or Admin's notes (403 + Neon)
+        self.assertEqual(c_t2.get('/api/hub/messages').get_json()['messages'], [])
+        r_t2_rep = c_t2.post(f'/api/hub/messages/{m1_id}/reply', json={'content': 'Hack reply'})
+        self.assertEqual(r_t2_rep.status_code, 403)
+        self.assertTrue(r_t2_rep.get_json().get('neon_easter_egg'))
+        self.assertEqual(c_t2.delete(f'/api/hub/messages/{m1_id}').status_code, 403)
+
+        # Teacher1 sees m1 (unreplied=1), replies -> Student1 sees reply -> Teacher1 deletes m1
+        t1_msgs = c_t1.get('/api/hub/messages').get_json()
+        self.assertEqual(t1_msgs['unreplied_count'], 1)
+        self.assertEqual([m['id'] for m in t1_msgs['messages']], [m1_id])
+        self.assertEqual(c_t1.post(f'/api/hub/messages/{m1_id}/reply', json={'content': '不可以，逗号后不能用 that！'}).status_code, 200)
+
+        s1_msgs = self.client_a.get('/api/hub/messages').get_json()['messages']
+        m1_after = next(m for m in s1_msgs if m['id'] == m1_id)
+        self.assertEqual(len(m1_after['replies']), 1)
+        self.assertIn('that', m1_after['replies'][0]['content'])
+
+        # Admin replies to m2 and deletes m2; Teacher1 deletes m1
+        self.assertEqual(self.client_admin.post(f'/api/hub/messages/{m2_id}/reply', json={'content': '收到，下周安排更新！'}).status_code, 200)
+        self.assertEqual(c_t1.delete(f'/api/hub/messages/{m1_id}').status_code, 200)
+        self.assertEqual(self.client_admin.delete(f'/api/hub/messages/{m2_id}').status_code, 200)
+        self.assertEqual(self.client_a.get('/api/hub/messages').get_json()['messages'], [])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
