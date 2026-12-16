@@ -1177,6 +1177,93 @@ def api_teacher_delete_announcement(ann_id):
         return jsonify({'success': False, 'error': str(e)}), 400
 
 
+@app.route('/api/teacher/student_pool', methods=['GET'])
+@teacher_required
+def api_teacher_student_pool():
+    class_id = request.args.get('class_id')
+    try:
+        res = ClassModel.get_teacher_student_pool(session['user_id'], class_id)
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class Student Pool Access Denied', inspect_text=request.path)
+
+
+@app.route('/api/teacher/claim_student', methods=['POST'])
+@teacher_required
+def api_teacher_claim_student():
+    data = request.get_json(silent=True) or {}
+    try:
+        res = ClassModel.claim_student(session['user_id'], data.get('class_id'), data.get('student_id'))
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/teacher/release_student', methods=['POST'])
+@teacher_required
+def api_teacher_release_student():
+    data = request.get_json(silent=True) or {}
+    try:
+        res = ClassModel.release_student(session['user_id'], data.get('student_id'))
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Cross-Class Student Release Denied', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/teacher/transfer_requests', methods=['POST'])
+@teacher_required
+def api_teacher_create_transfer_request():
+    data = request.get_json(silent=True) or {}
+    try:
+        res = ClassModel.create_transfer_request(
+            session['user_id'],
+            data.get('class_id'),
+            data.get('student_id'),
+            data.get('reason', ''),
+        )
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/teacher/transfer_requests/respond', methods=['POST'])
+@teacher_required
+def api_teacher_respond_transfer_request():
+    data = request.get_json(silent=True) or {}
+    try:
+        res = ClassModel.respond_transfer_request(
+            session['user_id'],
+            session.get('username', 'teacher'),
+            data.get('request_id'),
+            data.get('decision', ''),
+            data.get('response_note', ''),
+        )
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Unauthorized Transfer Approval Attempt', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
+@app.route('/api/teacher/transfer_requests/cancel', methods=['POST'])
+@teacher_required
+def api_teacher_cancel_transfer_request():
+    data = request.get_json(silent=True) or {}
+    try:
+        res = ClassModel.cancel_transfer_request(session['user_id'], data.get('request_id'))
+        return jsonify({'success': True, **res})
+    except PermissionError as e:
+        return _neon_json_response({'success': False, 'error': str(e)}, 403, reason='Unauthorized Transfer Cancel Attempt', inspect_text=request.path)
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
 @app.route('/api/student/anti_addiction', methods=['POST'])
 @login_required
 def api_student_anti_addiction():

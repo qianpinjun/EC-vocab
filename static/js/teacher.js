@@ -6,6 +6,12 @@ const TeacherModule = {
     activeClassName: '',
     activeSubTab: 'students',
     students: [],
+    poolStudents: [],
+    poolFilter: 'all',
+    incomingRequests: [],
+    outgoingRequests: [],
+    pendingTransferCount: 0,
+    modalCtx: null,
     lbSort: 'total',
     announcements: [],
 
@@ -14,18 +20,36 @@ const TeacherModule = {
         subTabs.forEach(btn => {
             btn.addEventListener('click', () => {
                 const target = btn.getAttribute('data-teacher-tab') || 'students';
-                this.activeSubTab = target;
-                subTabs.forEach(b => b.classList.toggle('active', b === btn));
-                const stuPanel = document.getElementById('teacherPanelStudents');
-                const lbPanel = document.getElementById('teacherPanelLeaderboard');
-                const annPanel = document.getElementById('teacherPanelAnnouncements');
-                if (stuPanel) stuPanel.style.display = target === 'students' ? 'block' : 'none';
-                if (lbPanel) lbPanel.style.display = target === 'leaderboard' ? 'block' : 'none';
-                if (annPanel) annPanel.style.display = target === 'announcements' ? 'block' : 'none';
-                if (target === 'leaderboard') this.loadLeaderboard();
-                if (target === 'announcements') this.loadAnnouncements();
+                this.switchSubTab(target);
             });
         });
+
+        const poolFilterBtns = document.querySelectorAll('#teacherPoolFilterBar .lb-sort-btn');
+        poolFilterBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.poolFilter = btn.getAttribute('data-pool-filter') || 'all';
+                poolFilterBtns.forEach(b => b.classList.toggle('active', b === btn));
+                this.renderStudentPool();
+            });
+        });
+
+        const poolSearchEl = document.getElementById('teacherPoolSearch');
+        if (poolSearchEl) {
+            poolSearchEl.addEventListener('input', () => this.renderStudentPool());
+        }
+
+        const btnCloseModal = document.getElementById('btnCloseTeacherTransferModal');
+        const btnCancelModal = document.getElementById('btnCancelTeacherTransferModal');
+        const btnSubmitModal = document.getElementById('btnSubmitTeacherTransferModal');
+        const modalEl = document.getElementById('teacherTransferModal');
+        if (btnCloseModal) btnCloseModal.addEventListener('click', () => this.closeTransferModal());
+        if (btnCancelModal) btnCancelModal.addEventListener('click', () => this.closeTransferModal());
+        if (btnSubmitModal) btnSubmitModal.addEventListener('click', () => this.handleSubmitTransferModal());
+        if (modalEl) {
+            modalEl.addEventListener('click', (e) => {
+                if (e.target === modalEl) this.closeTransferModal();
+            });
+        }
 
         const classSel = document.getElementById('teacherClassSelect');
         if (classSel) {
@@ -60,6 +84,36 @@ const TeacherModule = {
                 e.preventDefault();
                 await this.handleCreateAnnouncement();
             });
+        }
+    },
+
+    switchSubTab(target = 'students') {
+        this.activeSubTab = target;
+        const subTabs = document.querySelectorAll('#teacherSubTabs .lb-sort-btn');
+        subTabs.forEach(b => b.classList.toggle('active', (b.getAttribute('data-teacher-tab') || 'students') === target));
+        const stuPanel = document.getElementById('teacherPanelStudents');
+        const rosterPanel = document.getElementById('teacherPanelRoster');
+        const lbPanel = document.getElementById('teacherPanelLeaderboard');
+        const annPanel = document.getElementById('teacherPanelAnnouncements');
+        if (stuPanel) stuPanel.style.display = target === 'students' ? 'block' : 'none';
+        if (rosterPanel) rosterPanel.style.display = target === 'roster' ? 'block' : 'none';
+        if (lbPanel) lbPanel.style.display = target === 'leaderboard' ? 'block' : 'none';
+        if (annPanel) annPanel.style.display = target === 'announcements' ? 'block' : 'none';
+        if (target === 'roster') this.loadStudentPool();
+        if (target === 'leaderboard') this.loadLeaderboard();
+        if (target === 'announcements') this.loadAnnouncements();
+    },
+
+    updateTransferBadge(count) {
+        const n = Math.max(0, Number(count || 0));
+        this.pendingTransferCount = n;
+        const badge = document.getElementById('teacherTransferBadge');
+        if (!badge) return;
+        if (n > 0) {
+            badge.textContent = String(n);
+            badge.style.display = 'inline-flex';
+        } else {
+            badge.style.display = 'none';
         }
     },
 
@@ -138,6 +192,9 @@ const TeacherModule = {
             setTxt('teacherStatVocab', sum.total_vocab_reviewed ?? 0);
             setTxt('teacherStatGrammar', sum.total_grammar_completed ?? 0);
             setTxt('teacherStatAnns', sum.announcement_count ?? 0);
+            if (typeof sum.pending_transfer_count === 'number') {
+                this.updateTransferBadge(sum.pending_transfer_count);
+            }
 
             this.syncClassSelector();
 
@@ -151,7 +208,9 @@ const TeacherModule = {
                 if (mainWrap) mainWrap.style.display = 'block';
                 const q = (document.getElementById('teacherStudentSearch')?.value || '').trim().toLowerCase();
                 this.renderStudentsTable(q);
-                if (this.activeSubTab === 'leaderboard') {
+                if (this.activeSubTab === 'roster') {
+                    await this.loadStudentPool();
+                } else if (this.activeSubTab === 'leaderboard') {
                     await this.loadLeaderboard();
                 } else if (this.activeSubTab === 'announcements') {
                     await this.loadAnnouncements();
@@ -174,7 +233,14 @@ const TeacherModule = {
             );
         }
         if (!list.length) {
-            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:2rem; color:var(--text-muted);">本班暂无已分配学生（请联系管理员在「管理后台 → 班级与教师分组」中分配本班学生）</td></tr>';
+            tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:2rem; color:var(--text-muted);">
+                本班暂无学生。您可以直接前往「选人与转班审批」从全校学生名单中选择本班学生。
+                <div style="margin-top:0.7rem;">
+                    <button type="button" class="btn btn-primary btn-sm" id="btnGoTeacherRoster"><i class="fa-solid fa-user-plus"></i> 前往选择本班学生</button>
+                </div>
+            </td></tr>`;
+            const goBtn = document.getElementById('btnGoTeacherRoster');
+            if (goBtn) goBtn.addEventListener('click', () => this.switchSubTab('roster'));
             return;
         }
         tbody.innerHTML = list.map(s => {
@@ -432,6 +498,372 @@ const TeacherModule = {
             await this.loadAnnouncements();
         } catch (err) {
             showToast(err.message, 'error');
+        }
+    },
+
+    // =========================================================================
+    // School Student Picker & Teacher-to-Teacher Transfer Requests
+    // =========================================================================
+    async loadStudentPool() {
+        if (!window.API || !API.teacher || !this.activeClassId) return;
+        const tbody = document.getElementById('teacherPoolBody');
+        const inList = document.getElementById('teacherIncomingList');
+        if (tbody && !this.poolStudents.length) {
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:2rem; color:var(--text-muted);">正在载入全校学生名单与转班审批...</td></tr>';
+        }
+        if (inList && !this.incomingRequests.length) {
+            inList.innerHTML = '<div style="padding:0.75rem; color:var(--text-muted);">正在检查待审批转班申请...</div>';
+        }
+        try {
+            const res = await API.teacher.getStudentPool(this.activeClassId);
+            this.poolStudents = res.students || [];
+            this.incomingRequests = res.incoming_requests || [];
+            this.outgoingRequests = res.outgoing_requests || [];
+            this.updateTransferBadge(res.pending_transfer_count || 0);
+            this.renderIncomingRequests();
+            this.renderStudentPool();
+            this.renderOutgoingRequests();
+        } catch (err) {
+            if (tbody) {
+                tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:2rem; color:var(--state-error);">加载失败：${this.esc(err.message)}</td></tr>`;
+            }
+            showToast('加载学生名单失败: ' + err.message, 'error');
+        }
+    },
+
+    renderTransferStatusPill(status) {
+        if (status === 'pending') return '<span class="t-status-pill is-pending">待对方核实</span>';
+        if (status === 'approved') return '<span class="t-status-pill is-approved">已同意转班</span>';
+        if (status === 'rejected') return '<span class="t-status-pill is-rejected">已拒绝</span>';
+        return '<span class="t-status-pill is-cancelled">已关闭</span>';
+    },
+
+    renderIncomingRequests() {
+        const listEl = document.getElementById('teacherIncomingList');
+        const cntEl = document.getElementById('teacherIncomingCount');
+        const cardEl = document.getElementById('teacherIncomingCard');
+        if (!listEl) return;
+
+        const pendingList = this.incomingRequests.filter(r => r.status === 'pending');
+        if (cntEl) cntEl.textContent = `${pendingList.length} 条待审批`;
+        if (cardEl) cardEl.classList.toggle('has-pending', pendingList.length > 0);
+
+        if (!this.incomingRequests.length) {
+            listEl.innerHTML = '<div class="t-empty-box">暂无其他老师发来的转班核实申请。</div>';
+            return;
+        }
+
+        listEl.innerHTML = this.incomingRequests.map(r => {
+            const isPending = r.status === 'pending';
+            const actionsHtml = isPending
+                ? `<div class="t-req-actions">
+                       <button type="button" class="btn btn-primary btn-sm" data-tr-respond="approve" data-req-id="${this.esc(r.id)}" data-stu-id="${this.esc(r.student_id)}"><i class="fa-solid fa-check"></i> 核实属实 · 同意转出</button>
+                       <button type="button" class="btn btn-secondary btn-sm is-reject-btn" data-tr-respond="reject" data-req-id="${this.esc(r.id)}" data-stu-id="${this.esc(r.student_id)}"><i class="fa-solid fa-xmark"></i> 核实不符 · 拒绝</button>
+                   </div>`
+                : `<div class="t-req-resolved-note">
+                       ${this.renderTransferStatusPill(r.status)}
+                       ${r.response_note ? `<span class="t-req-note-text">备注：${this.esc(r.response_note)}</span>` : ''}
+                       ${r.resolved_at ? `<span class="t-req-time">${this.esc(this.fmtExactTime(r.resolved_at))}</span>` : ''}
+                   </div>`;
+
+            return `
+                <div class="t-req-item ${isPending ? 'is-pending' : 'is-done'}">
+                    <div class="t-req-main">
+                        <div class="t-req-head">
+                            <strong>学生：${this.esc(r.student_username)}</strong>
+                            <span class="t-req-route">${this.esc(r.from_class_name || '本班')} &rarr; ${this.esc(r.to_class_name || '目标班')}</span>
+                            ${isPending ? '<span class="t-status-pill is-pending">待您核实</span>' : ''}
+                        </div>
+                        <div class="t-req-meta">
+                            <span><i class="fa-regular fa-user"></i> 申请教师：<b>${this.esc(r.to_teacher_username)}</b></span>
+                            <span><i class="fa-regular fa-clock"></i> ${this.esc(this.fmtExactTime(r.created_at))}</span>
+                        </div>
+                        <div class="t-req-reason">申请理由：${this.esc(r.reason)}</div>
+                    </div>
+                    ${actionsHtml}
+                </div>
+            `;
+        }).join('');
+
+        listEl.querySelectorAll('button[data-tr-respond]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const decision = btn.getAttribute('data-tr-respond');
+                const reqId = btn.getAttribute('data-req-id');
+                const reqObj = this.incomingRequests.find(x => String(x.id) === String(reqId));
+                if (reqObj) this.openTransferDecisionModal(reqObj, decision);
+            });
+        });
+    },
+
+    renderStudentPool() {
+        const tbody = document.getElementById('teacherPoolBody');
+        const cntEl = document.getElementById('teacherPoolCount');
+        if (!tbody) return;
+
+        const q = (document.getElementById('teacherPoolSearch')?.value || '').trim().toLowerCase();
+        let list = this.poolStudents.slice();
+        if (this.poolFilter === 'unassigned') {
+            list = list.filter(s => s.status === 'unassigned');
+        } else if (this.poolFilter === 'other_teacher') {
+            list = list.filter(s => s.status === 'other_teacher');
+        } else if (this.poolFilter === 'mine') {
+            list = list.filter(s => s.status === 'in_active_class' || s.status === 'my_other_class');
+        }
+        if (q) {
+            list = list.filter(s =>
+                String(s.username || '').toLowerCase().includes(q) ||
+                String(s.class_name || '').toLowerCase().includes(q) ||
+                String(s.teacher_username || '').toLowerCase().includes(q)
+            );
+        }
+
+        const unassignedTotal = this.poolStudents.filter(s => s.status === 'unassigned').length;
+        if (cntEl) cntEl.textContent = `${list.length} / ${this.poolStudents.length} 位学生（未分班 ${unassignedTotal} 人）`;
+
+        if (!list.length) {
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:1.75rem; color:var(--text-muted);">当前筛选条件下暂无学生</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = list.map(s => {
+            let classInfoHtml = '<span style="color:var(--text-muted);">未分班（尚无任课教师）</span>';
+            if (s.class_name) {
+                const tTxt = s.teacher_username ? ` · ${this.esc(s.teacher_username)}` : ' · 暂无任课教师';
+                classInfoHtml = `<span class="admin-class-pill">${this.esc(s.class_name)}</span><span style="font-size:0.82rem; color:var(--text-muted); margin-left:0.35rem;">${tTxt}</span>`;
+            }
+
+            let statusPill = '';
+            let actionHtml = '';
+            if (s.status === 'unassigned') {
+                statusPill = '<span class="t-status-pill is-open">可选择</span>';
+                actionHtml = `<button type="button" class="btn-mini is-ok" data-pool-act="claim" data-stu-id="${this.esc(s.id)}" data-stu-name="${this.esc(s.username)}"><i class="fa-solid fa-plus"></i> 加入本班</button>`;
+            } else if (s.status === 'in_active_class') {
+                statusPill = '<span class="t-status-pill is-mine">本班学生</span>';
+                actionHtml = `<button type="button" class="btn-mini is-warn" data-pool-act="release" data-stu-id="${this.esc(s.id)}" data-stu-name="${this.esc(s.username)}">移出本班</button>`;
+            } else if (s.status === 'my_other_class') {
+                statusPill = '<span class="t-status-pill is-mine">我负责的其他班</span>';
+                actionHtml = `<button type="button" class="btn-mini is-ok" data-pool-act="claim" data-stu-id="${this.esc(s.id)}" data-stu-name="${this.esc(s.username)}">调入本班</button>`;
+            } else {
+                statusPill = '<span class="t-status-pill is-locked"><i class="fa-solid fa-lock"></i> 已被其他老师选择</span>';
+                if (s.pending_by_me_request_id) {
+                    actionHtml = `<span class="t-status-pill is-pending" style="margin-right:0.35rem;">已申请·待审批</span>
+                        <button type="button" class="btn-mini" data-pool-act="cancel_req" data-req-id="${this.esc(s.pending_by_me_request_id)}" data-stu-id="${this.esc(s.id)}">撤回</button>`;
+                } else {
+                    actionHtml = `<button type="button" class="btn-mini is-req" data-pool-act="request" data-stu-id="${this.esc(s.id)}"><i class="fa-regular fa-paper-plane"></i> 申请转入本班</button>`;
+                }
+            }
+
+            return `
+                <tr class="${s.is_disabled ? 'admin-row-disabled' : ''}">
+                    <td>
+                        <strong>${this.esc(s.username)}</strong>
+                        ${s.is_disabled ? '<span class="admin-status-pill status-disabled" style="margin-left:0.35rem;">已停用</span>' : ''}
+                    </td>
+                    <td>${classInfoHtml}</td>
+                    <td>${statusPill}</td>
+                    <td style="text-align:right;">
+                        <div class="admin-row-actions" style="justify-content:flex-end;">${actionHtml}</div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        tbody.querySelectorAll('button[data-pool-act]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const act = btn.getAttribute('data-pool-act');
+                const sid = btn.getAttribute('data-stu-id');
+                const sname = btn.getAttribute('data-stu-name') || sid;
+                try {
+                    if (act === 'claim') {
+                        btn.disabled = true;
+                        const res = await API.teacher.claimStudent(this.activeClassId, sid);
+                        showToast(res.message || `已将「${sname}」加入本班`, 'success');
+                        await Promise.all([this.loadStudentPool(), this.loadAll(false)]);
+                    } else if (act === 'release') {
+                        if (!confirm(`确定将学生「${sname}」移出「${this.activeClassName}」吗？移出后该生将变为未分班状态，其他老师可重新选择。`)) return;
+                        btn.disabled = true;
+                        const res = await API.teacher.releaseStudent(sid);
+                        showToast(res.message || '已移出本班', 'success');
+                        await Promise.all([this.loadStudentPool(), this.loadAll(false)]);
+                    } else if (act === 'request') {
+                        const stuObj = this.poolStudents.find(x => String(x.id) === String(sid));
+                        if (stuObj) this.openTransferRequestModal(stuObj);
+                    } else if (act === 'cancel_req') {
+                        const reqId = btn.getAttribute('data-req-id');
+                        if (!confirm('确定撤回这条待审批的转班申请吗？')) return;
+                        btn.disabled = true;
+                        const res = await API.teacher.cancelTransferRequest(reqId, sid);
+                        showToast(res.message || '已撤回申请', 'success');
+                        await this.loadStudentPool();
+                    }
+                } catch (err) {
+                    btn.disabled = false;
+                    showToast(err.message, 'error');
+                }
+            });
+        });
+    },
+
+    renderOutgoingRequests() {
+        const listEl = document.getElementById('teacherOutgoingList');
+        const cntEl = document.getElementById('teacherOutgoingCount');
+        if (!listEl) return;
+        if (cntEl) cntEl.textContent = `${this.outgoingRequests.length} 条记录`;
+        if (!this.outgoingRequests.length) {
+            listEl.innerHTML = '<div class="t-empty-box">您暂未向其他老师发起过转班纠错申请。</div>';
+            return;
+        }
+
+        listEl.innerHTML = this.outgoingRequests.map(r => {
+            const isPending = r.status === 'pending';
+            return `
+                <div class="t-req-item ${isPending ? 'is-pending' : 'is-done'}">
+                    <div class="t-req-main">
+                        <div class="t-req-head">
+                            <strong>学生：${this.esc(r.student_username)}</strong>
+                            <span class="t-req-route">${this.esc(r.from_class_name)}（${this.esc(r.from_teacher_username)}） &rarr; ${this.esc(r.to_class_name)}</span>
+                            ${this.renderTransferStatusPill(r.status)}
+                        </div>
+                        <div class="t-req-meta">
+                            <span><i class="fa-regular fa-clock"></i> 提交时间：${this.esc(this.fmtExactTime(r.created_at))}</span>
+                            ${r.resolved_at ? `<span>处理时间：${this.esc(this.fmtExactTime(r.resolved_at))}</span>` : ''}
+                        </div>
+                        <div class="t-req-reason">我的申请理由：${this.esc(r.reason)}</div>
+                        ${r.response_note ? `<div class="t-req-note-line">对方回复：${this.esc(r.response_note)}</div>` : ''}
+                    </div>
+                    ${isPending ? `<div class="t-req-actions"><button type="button" class="btn btn-secondary btn-sm" data-out-cancel="${this.esc(r.id)}" data-stu-id="${this.esc(r.student_id)}">撤回申请</button></div>` : ''}
+                </div>
+            `;
+        }).join('');
+
+        listEl.querySelectorAll('button[data-out-cancel]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const reqId = btn.getAttribute('data-out-cancel');
+                const sid = btn.getAttribute('data-stu-id');
+                if (!confirm('确定撤回这条待审批的转班申请吗？')) return;
+                try {
+                    btn.disabled = true;
+                    const res = await API.teacher.cancelTransferRequest(reqId, sid);
+                    showToast(res.message || '已撤回申请', 'success');
+                    await this.loadStudentPool();
+                } catch (err) {
+                    btn.disabled = false;
+                    showToast(err.message, 'error');
+                }
+            });
+        });
+    },
+
+    openTransferRequestModal(stuObj) {
+        this.modalCtx = { mode: 'create', student: stuObj };
+        const modal = document.getElementById('teacherTransferModal');
+        const kicker = document.getElementById('tModalKicker');
+        const title = document.getElementById('tModalTitle');
+        const summary = document.getElementById('tModalSummaryBox');
+        const label = document.getElementById('tModalNoteLabel');
+        const input = document.getElementById('tModalNoteInput');
+        const submitBtn = document.getElementById('btnSubmitTeacherTransferModal');
+
+        if (kicker) kicker.textContent = 'TRANSFER REQUEST · 转班纠错申请';
+        if (title) title.textContent = `申请将「${stuObj.username}」转入「${this.activeClassName}」`;
+        if (summary) {
+            summary.innerHTML = `
+                <div><strong>目标学生：</strong>${this.esc(stuObj.username)}</div>
+                <div><strong>当前归属：</strong>${this.esc(stuObj.class_name)}（任课教师：<b>${this.esc(stuObj.teacher_username || '对方老师')}</b>）</div>
+                <div><strong>申请转入：</strong>${this.esc(this.activeClassName)}</div>
+            `;
+        }
+        if (label) label.textContent = '纠错/转班理由（必填，发送给对方老师核实）';
+        if (input) {
+            input.value = '';
+            input.placeholder = `例如：该生实际是我班（${this.activeClassName}）学生，请您核实确认后同意转出。`;
+        }
+        if (submitBtn) {
+            submitBtn.textContent = '发送转班申请';
+            submitBtn.className = 'btn btn-primary';
+            submitBtn.disabled = false;
+        }
+        if (modal) modal.style.display = 'flex';
+        if (input) setTimeout(() => input.focus(), 50);
+    },
+
+    openTransferDecisionModal(reqObj, decision) {
+        this.modalCtx = { mode: 'respond', req: reqObj, decision };
+        const isApprove = decision === 'approve';
+        const modal = document.getElementById('teacherTransferModal');
+        const kicker = document.getElementById('tModalKicker');
+        const title = document.getElementById('tModalTitle');
+        const summary = document.getElementById('tModalSummaryBox');
+        const label = document.getElementById('tModalNoteLabel');
+        const input = document.getElementById('tModalNoteInput');
+        const submitBtn = document.getElementById('btnSubmitTeacherTransferModal');
+
+        if (kicker) kicker.textContent = isApprove ? 'APPROVE TRANSFER · 同意转出确认' : 'REJECT TRANSFER · 拒绝转班确认';
+        if (title) title.textContent = isApprove ? `确认同意「${reqObj.student_username}」转出至「${reqObj.to_class_name}」` : `拒绝「${reqObj.student_username}」的转出申请`;
+        if (summary) {
+            summary.innerHTML = `
+                <div><strong>学生姓名：</strong>${this.esc(reqObj.student_username)}</div>
+                <div><strong>申请教师：</strong>${this.esc(reqObj.to_teacher_username)}（目标班级：${this.esc(reqObj.to_class_name)}）</div>
+                <div><strong>对方理由：</strong>${this.esc(reqObj.reason)}</div>
+            `;
+        }
+        if (label) label.textContent = isApprove ? '核实备注（选填）' : '拒绝理由（选填，将反馈给对方老师）';
+        if (input) {
+            input.value = '';
+            input.placeholder = isApprove ? '例如：已核实花名册，确系选错，同意转出。' : '例如：已核对本班点名册，该生确在本班上课，无法转出。';
+        }
+        if (submitBtn) {
+            submitBtn.textContent = isApprove ? '确认同意转出' : '确认拒绝申请';
+            submitBtn.className = isApprove ? 'btn btn-primary' : 'btn btn-secondary';
+            submitBtn.disabled = false;
+        }
+        if (modal) modal.style.display = 'flex';
+        if (input) setTimeout(() => input.focus(), 50);
+    },
+
+    closeTransferModal() {
+        const modal = document.getElementById('teacherTransferModal');
+        if (modal) modal.style.display = 'none';
+        this.modalCtx = null;
+    },
+
+    async handleSubmitTransferModal() {
+        if (!this.modalCtx) return;
+        const input = document.getElementById('tModalNoteInput');
+        const submitBtn = document.getElementById('btnSubmitTeacherTransferModal');
+        const note = (input?.value || '').trim();
+
+        if (this.modalCtx.mode === 'create') {
+            if (note.length < 2) {
+                showToast('请填写至少 2 个字的申请理由，方便对方老师核实', 'warning');
+                if (input) input.focus();
+                return;
+            }
+            try {
+                if (submitBtn) submitBtn.disabled = true;
+                const res = await API.teacher.createTransferRequest(this.activeClassId, this.modalCtx.student.id, note);
+                showToast(res.message || '转班申请已发送', 'success');
+                this.closeTransferModal();
+                await this.loadStudentPool();
+            } catch (err) {
+                if (submitBtn) submitBtn.disabled = false;
+                showToast(err.message, 'error');
+            }
+            return;
+        }
+
+        if (this.modalCtx.mode === 'respond') {
+            try {
+                if (submitBtn) submitBtn.disabled = true;
+                const { req, decision } = this.modalCtx;
+                const res = await API.teacher.respondTransferRequest(req.id, req.student_id, decision, note);
+                showToast(res.message || (decision === 'approve' ? '已同意转出' : '已拒绝申请'), 'success');
+                this.closeTransferModal();
+                await Promise.all([this.loadStudentPool(), this.loadAll(false)]);
+            } catch (err) {
+                if (submitBtn) submitBtn.disabled = false;
+                showToast(err.message, 'error');
+            }
         }
     }
 };

@@ -715,6 +715,8 @@ function validateAndSanitizeSyncStore(
   if (prev.last_resume_logged_at) sanitized.last_resume_logged_at = prev.last_resume_logged_at;
   if (prev.anti_addiction_ban_until) sanitized.anti_addiction_ban_until = prev.anti_addiction_ban_until;
   if (Array.isArray(prev.login_history)) sanitized.login_history = prev.login_history;
+  delete sanitized.transfer_requests;
+  if (Array.isArray(prev.transfer_requests)) sanitized.transfer_requests = prev.transfer_requests;
   if (nextSessions.length > 0 || Array.isArray(prev.activity_sessions)) sanitized.activity_sessions = nextSessions.slice(0, 40);
   if (nextAlerts.length > 0 || Array.isArray(prev.activity_alerts)) sanitized.activity_alerts = nextAlerts.slice(0, 50);
   if (prev.last_logout_at) sanitized.last_logout_at = prev.last_logout_at;
@@ -1166,21 +1168,44 @@ async function buildTeacherOverviewPayload(teacherSub: string, requestedClassId:
         classes: [],
         active_class_id: null,
         active_class_name: '',
-        summary: { student_count: 0, total_vocab_reviewed: 0, total_grammar_completed: 0, announcement_count: 0 },
+        summary: { student_count: 0, total_vocab_reviewed: 0, total_grammar_completed: 0, announcement_count: 0, pending_transfer_count: 0 },
         students: [],
       },
     };
   }
 
-  // Filter directly inside Postgres to ONLY this class's students (huge speedup over full table scan!)
-  const [{ data: userRows }, { count: annCnt }] = await Promise.all([
+  // Filter directly inside Postgres to ONLY this class's students + lightweight pending transfer count across owned classes
+  const teacherKey = String(teacherSub || '').toLowerCase();
+  const [{ data: userRows }, { count: annCnt }, { data: ownedStuTrRows }] = await Promise.all([
     supabase
       .from('ec_users')
       .select('username, display_name, email, data, updated_at')
       .eq('data->>class_id', String(activeId))
       .limit(MAX_LEADERBOARD_ENTRIES),
     supabase.from('ec_announcements').select('id', { count: 'exact', head: true }).eq('class_id', activeId),
+    supabase
+      .from('ec_users')
+      .select('username, class_id:data->>class_id, transfer_requests:data->transfer_requests')
+      .in('data->>class_id', ownedIds.map(String))
+      .limit(MAX_ACCOUNT_QUERY_LIMIT),
   ]);
+
+  let pendingTransferCount = 0;
+  for (const r of (ownedStuTrRows || []) as any[]) {
+    const curCid = Number(r.class_id || 0);
+    if (!ownedIds.includes(curCid)) continue;
+    const trs = Array.isArray(r.transfer_requests) ? r.transfer_requests : [];
+    for (const tr of trs) {
+      if (
+        tr &&
+        tr.status === 'pending' &&
+        Number(tr.from_class_id || 0) === curCid &&
+        String(tr.to_teacher_id || '').toLowerCase() !== teacherKey
+      ) {
+        pendingTransferCount++;
+      }
+    }
+  }
 
   let totV = 0;
   let totG = 0;
@@ -1236,6 +1261,7 @@ async function buildTeacherOverviewPayload(teacherSub: string, requestedClassId:
         total_vocab_reviewed: totV,
         total_grammar_completed: totG,
         announcement_count: annCnt ?? 0,
+        pending_transfer_count: pendingTransferCount,
       },
       students,
     },
@@ -2403,11 +2429,25 @@ Deno.serve(async (req: Request) => {
         const { data: cls } = await supabase.from('ec_classes').select('id, name').eq('id', cid).maybeSingle();
         if (!cls) return jsonResp(req, { success: false, error: '班级不存在' }, 404);
 
+        const nowIso = new Date().toISOString();
         const { data: usersRows } = await supabase.from('ec_users').select('username, data').limit(MAX_ACCOUNT_QUERY_LIMIT);
         for (const u of (usersRows || [])) {
-          if (u.data && Number(u.data.class_id || 0) === cid) {
-            const nextData = { ...u.data, class_id: null };
-            await supabase.from('ec_users').update({ data: nextData, updated_at: new Date().toISOString() }).eq('username', u.username);
+          if (!u.data || typeof u.data !== 'object') continue;
+          const inDeletedClass = Number(u.data.class_id || 0) === cid;
+          const trs = Array.isArray(u.data.transfer_requests) ? u.data.transfer_requests : [];
+          let trChanged = false;
+          const nextTrs = trs.map((tr: any) => {
+            if (tr && tr.status === 'pending' && (Number(tr.from_class_id) === cid || Number(tr.to_class_id) === cid)) {
+              trChanged = true;
+              return { ...tr, status: 'cancelled', response_note: '相关班级已删除，申请自动关闭', resolved_at: nowIso };
+            }
+            return tr;
+          });
+          if (inDeletedClass || trChanged) {
+            const nextData = { ...u.data };
+            if (inDeletedClass) nextData.class_id = null;
+            if (trChanged) nextData.transfer_requests = nextTrs;
+            await supabase.from('ec_users').update({ data: nextData, updated_at: nowIso }).eq('username', u.username);
           }
         }
         await supabase.from('ec_classes').delete().eq('id', cid);
@@ -2437,8 +2477,19 @@ Deno.serve(async (req: Request) => {
         if (cid !== null && !clsRes.data) {
           return jsonResp(req, { success: false, error: '目标班级不存在' }, 404);
         }
+        const nowIso = new Date().toISOString();
+        const prevCid = (row.data && row.data.class_id !== undefined && row.data.class_id !== null && row.data.class_id !== '')
+          ? Number(row.data.class_id)
+          : null;
         const nextData = (row.data && typeof row.data === 'object') ? { ...row.data, class_id: cid } : { role: 'student', class_id: cid, lists: [], words: [], stats: {} };
-        await supabase.from('ec_users').update({ data: nextData, updated_at: new Date().toISOString() }).eq('username', studentKey);
+        if (prevCid !== cid && Array.isArray(nextData.transfer_requests)) {
+          nextData.transfer_requests = nextData.transfer_requests.map((tr: any) =>
+            (tr && tr.status === 'pending')
+              ? { ...tr, status: 'cancelled', response_note: '管理员已调整该学生班级，申请自动关闭', resolved_at: nowIso }
+              : tr
+          );
+        }
+        await supabase.from('ec_users').update({ data: nextData, updated_at: nowIso }).eq('username', studentKey);
         if (lbCacheRows) {
           const hit = lbCacheRows.find((r) => r.key === studentKey);
           if (hit) hit.class_id = cid;
@@ -2738,6 +2789,511 @@ Deno.serve(async (req: Request) => {
         await supabase.from('ec_announcements').delete().eq('id', aid);
         await writeAudit(sess.sub, 'delete_announcement', `ann:${aid}`, req);
         return jsonResp(req, { success: true, message: '公告已删除' });
+      }
+
+      // ---- GET /teacher/student_pool (School Student Picker + Teacher-to-Teacher Transfer Requests) ----
+      if (req.method === 'GET' && path === '/teacher/student_pool') {
+        const res = resolveClassId(url.searchParams.get('class_id'));
+        if (!res.ok) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '无权访问非本人负责的班级' }, 403, 'Cross-Class Student Pool Access Denied', path);
+        }
+        if (res.activeId === null) {
+          return jsonResp(req, {
+            success: true,
+            classes: [],
+            active_class_id: null,
+            active_class_name: '',
+            students: [],
+            incoming_requests: [],
+            outgoing_requests: [],
+            pending_transfer_count: 0,
+          });
+        }
+
+        const teacherKey = String(sess.sub || '').toLowerCase();
+        const [{ data: allClassesRaw }, { data: userRows }] = await Promise.all([
+          supabase.from('ec_classes').select('id, name, teacher_username').order('id', { ascending: true }),
+          supabase
+            .from('ec_users')
+            .select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, transfer_requests:data->transfer_requests')
+            .limit(MAX_ACCOUNT_QUERY_LIMIT),
+        ]);
+
+        const teacherDisplayMap = new Map<string, string>();
+        for (const u of (userRows || []) as any[]) {
+          const k = String(u.username || '').toLowerCase();
+          if (k && u.role === 'teacher') {
+            teacherDisplayMap.set(k, String(u.display_name || u.username || k));
+          }
+        }
+
+        const classInfoMap = new Map<number, { id: number; name: string; teacher_key: string; teacher_display: string }>();
+        for (const c of (allClassesRaw || []) as any[]) {
+          const cid = Number(c.id);
+          const tk = String(c.teacher_username || '').trim().toLowerCase();
+          classInfoMap.set(cid, {
+            id: cid,
+            name: String(c.name || ''),
+            teacher_key: tk,
+            teacher_display: tk ? (teacherDisplayMap.get(tk) || tk) : '',
+          });
+        }
+
+        const incomingRequests: Array<Record<string, any>> = [];
+        const outgoingRequests: Array<Record<string, any>> = [];
+        const pendingByMeMap = new Map<string, string>();
+        const students: Array<Record<string, any>> = [];
+
+        for (const u of (userRows || []) as any[]) {
+          const k = String(u.username || '').toLowerCase();
+          if (!k || k === ADMIN_USERNAME || u.role === 'teacher') continue;
+          const display = String(u.display_name || u.username || k);
+          const isDis = u.disabled === true || u.disabled === 'true';
+          const rawCid = (u.class_id !== undefined && u.class_id !== null && u.class_id !== '') ? Number(u.class_id) : null;
+          const clsInfo = rawCid ? classInfoMap.get(rawCid) : undefined;
+          const curCid = clsInfo ? clsInfo.id : null;
+
+          const trList = Array.isArray(u.transfer_requests) ? u.transfer_requests : [];
+          for (const tr of trList) {
+            if (!tr || !tr.id) continue;
+            const fromCid = Number(tr.from_class_id || 0);
+            const toCid = Number(tr.to_class_id || 0);
+            const toTKey = String(tr.to_teacher_id || '').toLowerCase();
+            const isStalePending = tr.status === 'pending' && curCid !== fromCid;
+            const liveFromCls = classInfoMap.get(fromCid);
+            const liveToCls = classInfoMap.get(toCid);
+            const item = {
+              id: String(tr.id),
+              student_id: k,
+              student_username: display,
+              from_class_id: fromCid,
+              from_class_name: liveFromCls?.name || String(tr.from_class_name || ''),
+              from_teacher_id: liveFromCls?.teacher_key || String(tr.from_teacher_id || ''),
+              from_teacher_username: liveFromCls?.teacher_display || String(tr.from_teacher_username || ''),
+              to_class_id: toCid,
+              to_class_name: liveToCls?.name || String(tr.to_class_name || ''),
+              to_teacher_id: toTKey,
+              to_teacher_username: teacherDisplayMap.get(toTKey) || String(tr.to_teacher_username || toTKey),
+              reason: String(tr.reason || ''),
+              status: isStalePending ? 'cancelled' : String(tr.status || 'pending'),
+              response_note: String(tr.response_note || ''),
+              resolved_by: String(tr.resolved_by || ''),
+              created_at: String(tr.created_at || ''),
+              resolved_at: String(tr.resolved_at || ''),
+            };
+            if (ownedIds.includes(fromCid) && toTKey !== teacherKey) {
+              incomingRequests.push(item);
+            }
+            if (toTKey === teacherKey) {
+              outgoingRequests.push(item);
+              if (item.status === 'pending' && toCid === res.activeId) {
+                pendingByMeMap.set(k, item.id);
+              }
+            }
+          }
+
+          let status = 'unassigned';
+          if (curCid !== null && curCid === res.activeId) {
+            status = 'in_active_class';
+          } else if (curCid !== null && ownedIds.includes(curCid)) {
+            status = 'my_other_class';
+          } else if (curCid !== null && clsInfo && clsInfo.teacher_key && clsInfo.teacher_key !== teacherKey) {
+            status = 'other_teacher';
+          }
+          students.push({
+            id: k,
+            username: display,
+            is_disabled: isDis,
+            class_id: curCid,
+            class_name: clsInfo ? clsInfo.name : '',
+            teacher_id: clsInfo && clsInfo.teacher_key ? clsInfo.teacher_key : null,
+            teacher_username: clsInfo ? clsInfo.teacher_display : '',
+            status,
+            pending_by_me_request_id: pendingByMeMap.get(k) || null,
+          });
+        }
+
+        students.sort((a, b) => String(a.username).localeCompare(String(b.username)));
+        const sortReqs = (arr: Array<Record<string, any>>) =>
+          arr.sort((a, b) => {
+            const pa = a.status === 'pending' ? 0 : 1;
+            const pb = b.status === 'pending' ? 0 : 1;
+            if (pa !== pb) return pa - pb;
+            return String(b.created_at).localeCompare(String(a.created_at));
+          });
+        sortReqs(incomingRequests);
+        sortReqs(outgoingRequests);
+        const pendingCnt = incomingRequests.filter((r) => r.status === 'pending').length;
+
+        return jsonResp(req, {
+          success: true,
+          classes: ownedClasses,
+          active_class_id: res.activeId,
+          active_class_name: res.activeName,
+          students,
+          incoming_requests: incomingRequests.slice(0, 40),
+          outgoing_requests: outgoingRequests.slice(0, 40),
+          pending_transfer_count: pendingCnt,
+        });
+      }
+
+      // ---- POST /teacher/claim_student (Directly claim ONLY unassigned or own-other-class student!) ----
+      if (req.method === 'POST' && path === '/teacher/claim_student') {
+        const body = await req.json().catch(() => ({}));
+        const res = resolveClassId(body.class_id);
+        if (!res.ok || res.activeId === null) {
+          return jsonResp(req, { success: false, error: '无权向该班级添加学生' }, 403);
+        }
+        const studentKey = String(body.student_id || '').trim().toLowerCase();
+        if (!studentKey || studentKey === ADMIN_USERNAME) {
+          return jsonResp(req, { success: false, error: '只能选择学生账号加入班级' }, 400);
+        }
+
+        const teacherKey = String(sess.sub || '').toLowerCase();
+        const [{ data: stuRow }, { data: allClassesRaw }] = await Promise.all([
+          supabase.from('ec_users').select('username, display_name, data').eq('username', studentKey).maybeSingle(),
+          supabase.from('ec_classes').select('id, name, teacher_username'),
+        ]);
+        if (!stuRow || stuRow.data?.role === 'teacher') {
+          return jsonResp(req, { success: false, error: '只能选择学生账号加入班级' }, 400);
+        }
+
+        const d = (stuRow.data && typeof stuRow.data === 'object') ? { ...stuRow.data } : { role: 'student', lists: [], words: [], stats: {} };
+        const curCid = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+        const disp = String(stuRow.display_name || stuRow.username || studentKey);
+        if (curCid === res.activeId) {
+          return jsonResp(req, { success: true, class_id: res.activeId, message: `学生「${disp}」已经在本班中` });
+        }
+
+        const curCls = curCid ? (allClassesRaw || []).find((c: any) => Number(c.id) === curCid) : null;
+        const curOwner = curCls ? String(curCls.teacher_username || '').trim().toLowerCase() : '';
+        // STRICT RULE: Cannot directly choose a student already chosen by another teacher!
+        if (curCls && curOwner && curOwner !== teacherKey) {
+          return jsonResp(req, {
+            success: false,
+            error: `无法直接选择：学生「${disp}」已在「${curCls.name}」（${curOwner}）名下，如有误选请向对方老师提交转班申请。`,
+          }, 403);
+        }
+
+        const nowIso = new Date().toISOString();
+        d.class_id = res.activeId;
+        if (curCid !== null && ownedIds.includes(curCid) && Array.isArray(d.transfer_requests)) {
+          d.transfer_requests = d.transfer_requests.map((tr: any) =>
+            (tr && tr.status === 'pending')
+              ? { ...tr, status: 'cancelled', response_note: '任课教师已将该学生调整至名下其他班级', resolved_at: nowIso }
+              : tr
+          );
+        }
+        await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
+        if (lbCacheRows) {
+          const hit = lbCacheRows.find((r) => r.key === studentKey);
+          if (hit) hit.class_id = res.activeId;
+        }
+        await writeAudit(sess.sub, 'teacher_claim_student', `${studentKey}->class:${res.activeId}`, req);
+        return jsonResp(req, {
+          success: true,
+          class_id: res.activeId,
+          message: `已将学生「${disp}」加入「${res.activeName}」`,
+        });
+      }
+
+      // ---- POST /teacher/release_student (Release own student back to unassigned) ----
+      if (req.method === 'POST' && path === '/teacher/release_student') {
+        const body = await req.json().catch(() => ({}));
+        const studentKey = String(body.student_id || '').trim().toLowerCase();
+        if (!ownedIds.length || !studentKey || studentKey === ADMIN_USERNAME) {
+          return neonJsonResp(req, { success: false, error: '权限不足：只能移出您本人负责班级的学生' }, 403, 'Cross-Class Student Release Denied', path);
+        }
+        const { data: stuRow } = await supabase.from('ec_users').select('username, display_name, data').eq('username', studentKey).maybeSingle();
+        if (!stuRow || stuRow.data?.role === 'teacher') {
+          return jsonResp(req, { success: false, error: '无效的学生账号' }, 400);
+        }
+        const d = (stuRow.data && typeof stuRow.data === 'object') ? { ...stuRow.data } : {};
+        const curCid = Number(d.class_id || 0);
+        if (!ownedIds.includes(curCid)) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：只能移出您本人负责班级的学生' }, 403, 'Cross-Class Student Release Denied', path);
+        }
+        const nowIso = new Date().toISOString();
+        d.class_id = null;
+        if (Array.isArray(d.transfer_requests)) {
+          d.transfer_requests = d.transfer_requests.map((tr: any) =>
+            (tr && tr.status === 'pending')
+              ? { ...tr, status: 'cancelled', response_note: '原任课教师已将该学生移出班级，可直接认领', resolved_at: nowIso }
+              : tr
+          );
+        }
+        await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
+        if (lbCacheRows) {
+          const hit = lbCacheRows.find((r) => r.key === studentKey);
+          if (hit) hit.class_id = null;
+        }
+        const disp = String(stuRow.display_name || stuRow.username || studentKey);
+        await writeAudit(sess.sub, 'teacher_release_student', `${studentKey}:from:${curCid}`, req);
+        return jsonResp(req, { success: true, message: `已将学生「${disp}」移出本班（现为未分班状态）` });
+      }
+
+      // ---- POST /teacher/transfer_requests (Request a student currently assigned to another teacher) ----
+      if (req.method === 'POST' && path === '/teacher/transfer_requests') {
+        const body = await req.json().catch(() => ({}));
+        const res = resolveClassId(body.class_id);
+        if (!res.ok || res.activeId === null) {
+          return jsonResp(req, { success: false, error: '无权向该班级发起转班申请' }, 403);
+        }
+        const studentKey = String(body.student_id || '').trim().toLowerCase();
+        const cleanReason = String(body.reason || '').trim().slice(0, 300);
+        if (!studentKey || studentKey === ADMIN_USERNAME) {
+          return jsonResp(req, { success: false, error: '只能对学生账号提交转班申请' }, 400);
+        }
+        if (cleanReason.length < 2) {
+          return jsonResp(req, { success: false, error: '请填写至少 2 个字的转班/纠错理由，方便对方老师核实' }, 400);
+        }
+
+        const teacherKey = String(sess.sub || '').toLowerCase();
+        const [{ data: stuRow }, { data: allClassesRaw }] = await Promise.all([
+          supabase.from('ec_users').select('username, display_name, data').eq('username', studentKey).maybeSingle(),
+          supabase.from('ec_classes').select('id, name, teacher_username'),
+        ]);
+        if (!stuRow || stuRow.data?.role === 'teacher') {
+          return jsonResp(req, { success: false, error: '只能对学生账号提交转班申请' }, 400);
+        }
+
+        const d = (stuRow.data && typeof stuRow.data === 'object') ? { ...stuRow.data } : {};
+        const curCid = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+        const curCls = curCid ? (allClassesRaw || []).find((c: any) => Number(c.id) === curCid) : null;
+        const fromOwner = curCls ? String(curCls.teacher_username || '').trim().toLowerCase() : '';
+        if (!curCls || !fromOwner) {
+          return jsonResp(req, { success: false, error: '该学生当前未被其他老师认领，您可以直接点击「加入本班」选择，无需提交申请' }, 400);
+        }
+        if (curCid === res.activeId) {
+          return jsonResp(req, { success: false, error: '该学生已经在本班中' }, 400);
+        }
+        if (ownedIds.includes(curCid!) || fromOwner === teacherKey) {
+          return jsonResp(req, { success: false, error: '该学生就在您负责的其他班级中，可直接调入本班，无需提交申请' }, 400);
+        }
+
+        const prevTrs = Array.isArray(d.transfer_requests) ? d.transfer_requests.slice() : [];
+        const dup = prevTrs.find((tr: any) =>
+          tr &&
+          tr.status === 'pending' &&
+          Number(tr.to_class_id) === res.activeId &&
+          String(tr.to_teacher_id || '').toLowerCase() === teacherKey
+        );
+        if (dup) {
+          return jsonResp(req, { success: false, error: '您已对该学生提交过待审批的转班申请，请等待对方老师审核' }, 400);
+        }
+
+        // Look up opposing teacher's display name
+        const { data: oppRow } = await supabase.from('ec_users').select('display_name').eq('username', fromOwner).maybeSingle();
+        const oppDisplay = String(oppRow?.display_name || fromOwner);
+        const nowIso = new Date().toISOString();
+        const reqId = `tr_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+        const disp = String(stuRow.display_name || stuRow.username || studentKey);
+
+        prevTrs.unshift({
+          id: reqId,
+          student_id: studentKey,
+          student_username: disp,
+          from_class_id: curCid,
+          from_class_name: String(curCls.name || ''),
+          from_teacher_id: fromOwner,
+          from_teacher_username: oppDisplay,
+          to_class_id: res.activeId,
+          to_class_name: res.activeName,
+          to_teacher_id: teacherKey,
+          to_teacher_username: sess.display_name || sess.sub,
+          reason: cleanReason,
+          status: 'pending',
+          response_note: '',
+          resolved_by: '',
+          created_at: nowIso,
+          resolved_at: '',
+        });
+        d.transfer_requests = prevTrs.slice(0, 30);
+        await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
+        await writeAudit(sess.sub, 'teacher_transfer_request', `${studentKey}:${curCid}->${res.activeId}`, req);
+        return jsonResp(req, {
+          success: true,
+          request_id: reqId,
+          message: `已向「${oppDisplay}」提交学生「${disp}」的转班纠错申请，请等待对方核实审批。`,
+        });
+      }
+
+      // ---- POST /teacher/transfer_requests/respond (Owning Teacher Approves or Rejects) ----
+      if (req.method === 'POST' && path === '/teacher/transfer_requests/respond') {
+        const body = await req.json().catch(() => ({}));
+        const reqId = String(body.request_id || '').trim();
+        const hintStudent = String(body.student_id || '').trim().toLowerCase();
+        const decision = String(body.decision || '').trim().toLowerCase();
+        const note = String(body.response_note || '').trim().slice(0, 300);
+
+        if (!reqId) return jsonResp(req, { success: false, error: '无效的申请 ID' }, 400);
+        if (decision !== 'approve' && decision !== 'reject') {
+          return jsonResp(req, { success: false, error: '无效的审批操作（仅支持 approve 或 reject）' }, 400);
+        }
+
+        // Locate student row holding this request
+        let stuRow: any = null;
+        if (hintStudent) {
+          const { data } = await supabase.from('ec_users').select('username, display_name, data').eq('username', hintStudent).maybeSingle();
+          if (data && Array.isArray(data.data?.transfer_requests) && data.data.transfer_requests.some((tr: any) => String(tr?.id) === reqId)) {
+            stuRow = data;
+          }
+        }
+        if (!stuRow) {
+          const { data: scanRows } = await supabase
+            .from('ec_users')
+            .select('username, transfer_requests:data->transfer_requests')
+            .limit(MAX_ACCOUNT_QUERY_LIMIT);
+          const matched = (scanRows || []).find((r: any) =>
+            Array.isArray(r.transfer_requests) && r.transfer_requests.some((tr: any) => String(tr?.id) === reqId)
+          );
+          if (matched) {
+            const { data } = await supabase.from('ec_users').select('username, display_name, data').eq('username', matched.username).maybeSingle();
+            stuRow = data;
+          }
+        }
+        if (!stuRow) return jsonResp(req, { success: false, error: '该转班申请不存在' }, 404);
+
+        const studentKey = String(stuRow.username || '').toLowerCase();
+        const disp = String(stuRow.display_name || stuRow.username || studentKey);
+        const d = (stuRow.data && typeof stuRow.data === 'object') ? { ...stuRow.data } : {};
+        const trList = Array.isArray(d.transfer_requests) ? d.transfer_requests.map((x: any) => ({ ...x })) : [];
+        const targetReq = trList.find((tr: any) => String(tr?.id) === reqId);
+        if (!targetReq) return jsonResp(req, { success: false, error: '该转班申请不存在' }, 404);
+
+        // STRICT RBAC: Only the current owning teacher of from_class_id can approve/reject!
+        const fromCid = Number(targetReq.from_class_id || 0);
+        if (!ownedIds.includes(fromCid)) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '权限不足：仅该学生当前所属班级的任课教师有权审批此申请' }, 403, 'Unauthorized Transfer Approval Attempt', path);
+        }
+        if (targetReq.status !== 'pending') {
+          return jsonResp(req, { success: false, error: '该申请已被处理，请刷新列表' }, 400);
+        }
+
+        const nowIso = new Date().toISOString();
+        const resolverName = sess.display_name || sess.sub;
+        const curCid = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+        if (curCid !== fromCid) {
+          targetReq.status = 'cancelled';
+          targetReq.response_note = '该学生已不在原班级，申请自动失效';
+          targetReq.resolved_by = resolverName;
+          targetReq.resolved_at = nowIso;
+          d.transfer_requests = trList;
+          await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
+          return jsonResp(req, { success: false, error: '该学生当前已不在本班，此申请已自动关闭' }, 400);
+        }
+
+        if (decision === 'reject') {
+          targetReq.status = 'rejected';
+          targetReq.response_note = note || '经核实该生确为本班学生';
+          targetReq.resolved_by = resolverName;
+          targetReq.resolved_at = nowIso;
+          d.transfer_requests = trList;
+          await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
+          await writeAudit(sess.sub, 'teacher_transfer_reject', `${studentKey}:${reqId}`, req);
+          return jsonResp(req, {
+            success: true,
+            status: 'rejected',
+            message: `已拒绝学生「${disp}」的转出申请，该生继续保留在本班。`,
+          });
+        }
+
+        // Approve path: verify target class still exists
+        const toCid = Number(targetReq.to_class_id || 0);
+        const { data: toCls } = await supabase.from('ec_classes').select('id, name').eq('id', toCid).maybeSingle();
+        if (!toCls) {
+          targetReq.status = 'cancelled';
+          targetReq.response_note = '目标班级已不存在，申请自动失效';
+          targetReq.resolved_by = resolverName;
+          targetReq.resolved_at = nowIso;
+          d.transfer_requests = trList;
+          await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
+          return jsonResp(req, { success: false, error: '目标班级已不存在，无法完成转班' }, 400);
+        }
+
+        // Atomic move + resolve + auto-close competing pending requests
+        d.class_id = toCid;
+        for (const tr of trList) {
+          if (String(tr.id) === reqId) {
+            tr.status = 'approved';
+            tr.response_note = note || '核实属实，已同意转出';
+            tr.resolved_by = resolverName;
+            tr.resolved_at = nowIso;
+          } else if (tr.status === 'pending') {
+            tr.status = 'cancelled';
+            tr.response_note = '该学生已转入其他班级，申请自动关闭';
+            tr.resolved_by = resolverName;
+            tr.resolved_at = nowIso;
+          }
+        }
+        d.transfer_requests = trList;
+        await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
+        if (lbCacheRows) {
+          const hit = lbCacheRows.find((r) => r.key === studentKey);
+          if (hit) hit.class_id = toCid;
+        }
+        await writeAudit(sess.sub, 'teacher_transfer_approve', `${studentKey}:${fromCid}->${toCid}`, req);
+        return jsonResp(req, {
+          success: true,
+          status: 'approved',
+          message: `已同意转出：学生「${disp}」已正式移入「${toCls.name}」。`,
+        });
+      }
+
+      // ---- POST /teacher/transfer_requests/cancel (Requester Withdraws Own Pending Request) ----
+      if (req.method === 'POST' && path === '/teacher/transfer_requests/cancel') {
+        const body = await req.json().catch(() => ({}));
+        const reqId = String(body.request_id || '').trim();
+        const hintStudent = String(body.student_id || '').trim().toLowerCase();
+        if (!reqId) return jsonResp(req, { success: false, error: '无效的申请 ID' }, 400);
+
+        let stuRow: any = null;
+        if (hintStudent) {
+          const { data } = await supabase.from('ec_users').select('username, data').eq('username', hintStudent).maybeSingle();
+          if (data && Array.isArray(data.data?.transfer_requests) && data.data.transfer_requests.some((tr: any) => String(tr?.id) === reqId)) {
+            stuRow = data;
+          }
+        }
+        if (!stuRow) {
+          const { data: scanRows } = await supabase
+            .from('ec_users')
+            .select('username, transfer_requests:data->transfer_requests')
+            .limit(MAX_ACCOUNT_QUERY_LIMIT);
+          const matched = (scanRows || []).find((r: any) =>
+            Array.isArray(r.transfer_requests) && r.transfer_requests.some((tr: any) => String(tr?.id) === reqId)
+          );
+          if (matched) {
+            const { data } = await supabase.from('ec_users').select('username, data').eq('username', matched.username).maybeSingle();
+            stuRow = data;
+          }
+        }
+        if (!stuRow) return jsonResp(req, { success: false, error: '申请不存在' }, 404);
+
+        const studentKey = String(stuRow.username || '').toLowerCase();
+        const d = (stuRow.data && typeof stuRow.data === 'object') ? { ...stuRow.data } : {};
+        const trList = Array.isArray(d.transfer_requests) ? d.transfer_requests.map((x: any) => ({ ...x })) : [];
+        const targetReq = trList.find((tr: any) => String(tr?.id) === reqId);
+        if (!targetReq) return jsonResp(req, { success: false, error: '申请不存在' }, 404);
+
+        if (String(targetReq.to_teacher_id || '').toLowerCase() !== String(sess.sub || '').toLowerCase()) {
+          await recordLoginLog(sess.display_name || sess.sub, 'hack_attempt', req, false);
+          return neonJsonResp(req, { success: false, error: '无权撤回其他教师提交的申请' }, 403, 'Unauthorized Transfer Cancel Attempt', path);
+        }
+        if (targetReq.status !== 'pending') {
+          return jsonResp(req, { success: false, error: '只能撤回待审批状态的申请' }, 400);
+        }
+
+        const nowIso = new Date().toISOString();
+        targetReq.status = 'cancelled';
+        targetReq.response_note = '申请人主动撤回';
+        targetReq.resolved_at = nowIso;
+        d.transfer_requests = trList;
+        await supabase.from('ec_users').update({ data: d, updated_at: nowIso }).eq('username', studentKey);
+        await writeAudit(sess.sub, 'teacher_transfer_cancel', `${studentKey}:${reqId}`, req);
+        return jsonResp(req, { success: true, message: '已撤回该转班申请' });
       }
     }
 

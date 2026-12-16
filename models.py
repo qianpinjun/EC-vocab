@@ -1071,6 +1071,14 @@ class ClassModel:
             cur.execute("SELECT id FROM classes WHERE id = ?", (cid,))
             if not cur.fetchone():
                 raise ValueError("班级不存在")
+            cur.execute(
+                """
+                UPDATE student_transfer_requests
+                SET status = 'cancelled', response_note = '相关班级已删除，申请自动关闭', resolved_at = CURRENT_TIMESTAMP
+                WHERE status = 'pending' AND (from_class_id = ? OR to_class_id = ?)
+                """,
+                (cid, cid),
+            )
             cur.execute("UPDATE users SET class_id = NULL WHERE class_id = ?", (cid,))
             cur.execute("DELETE FROM classes WHERE id = ?", (cid,))
 
@@ -1079,7 +1087,7 @@ class ClassModel:
         uid = int(student_user_id)
         cid = int(class_id) if class_id not in (None, '', 0, '0') else None
         with db_cursor() as cur:
-            cur.execute("SELECT id, COALESCE(is_admin, 0) AS is_admin, COALESCE(role, 'student') AS role FROM users WHERE id = ?", (uid,))
+            cur.execute("SELECT id, class_id, COALESCE(is_admin, 0) AS is_admin, COALESCE(role, 'student') AS role FROM users WHERE id = ?", (uid,))
             row = cur.fetchone()
             if not row or row['is_admin'] or row['role'] != 'student':
                 raise ValueError("只能为学生账号分配班级")
@@ -1087,7 +1095,17 @@ class ClassModel:
                 cur.execute("SELECT id FROM classes WHERE id = ?", (cid,))
                 if not cur.fetchone():
                     raise ValueError("目标班级不存在")
+            old_cid = row['class_id']
             cur.execute("UPDATE users SET class_id = ? WHERE id = ?", (cid, uid))
+            if old_cid != cid:
+                cur.execute(
+                    """
+                    UPDATE student_transfer_requests
+                    SET status = 'cancelled', response_note = '管理员已调整该学生班级，申请自动关闭', resolved_at = CURRENT_TIMESTAMP
+                    WHERE student_user_id = ? AND status = 'pending'
+                    """,
+                    (uid,),
+                )
 
     @staticmethod
     def create_teacher(username, password, class_id=None):
@@ -1182,6 +1200,17 @@ class ClassModel:
             rows = [dict(r) for r in cur.fetchall()]
             cur.execute("SELECT COUNT(*) FROM class_announcements WHERE class_id = ?", (active_cid,))
             ann_cnt = int(cur.fetchone()[0] or 0)
+            owned_ids = [c['id'] for c in classes]
+            placeholders = ','.join('?' for _ in owned_ids)
+            cur.execute(f"""
+                SELECT COUNT(*)
+                FROM student_transfer_requests r
+                JOIN users u ON u.id = r.student_user_id
+                WHERE r.status = 'pending'
+                  AND r.from_class_id IN ({placeholders})
+                  AND u.class_id = r.from_class_id
+            """, tuple(owned_ids))
+            pending_transfer_cnt = int(cur.fetchone()[0] or 0)
 
         students = []
         tot_v = 0
@@ -1229,9 +1258,424 @@ class ClassModel:
                 'total_vocab_reviewed': tot_v,
                 'total_grammar_completed': tot_g,
                 'announcement_count': ann_cnt,
+                'pending_transfer_count': pending_transfer_cnt,
             },
             'students': students,
         }
+
+    @staticmethod
+    def get_teacher_student_pool(teacher_user_id, requested_class_id=None):
+        tid = int(teacher_user_id)
+        classes, active_cid = ClassModel._resolve_teacher_class_id(tid, requested_class_id)
+        if active_cid is None:
+            return {
+                'classes': [],
+                'active_class_id': None,
+                'active_class_name': '',
+                'students': [],
+                'incoming_requests': [],
+                'outgoing_requests': [],
+                'pending_transfer_count': 0,
+            }
+        owned_ids = [c['id'] for c in classes]
+        active_class = next(c for c in classes if c['id'] == active_cid)
+
+        with db_cursor(commit=False) as cur:
+            # All students (strictly data-minimized: no emails, passwords, or cross-class study stats)
+            cur.execute("""
+                SELECT
+                    u.id,
+                    u.username,
+                    u.class_id,
+                    COALESCE(u.is_disabled, 0) AS is_disabled,
+                    COALESCE(c.name, '') AS class_name,
+                    c.teacher_user_id,
+                    COALESCE(t.username, '') AS teacher_username
+                FROM users u
+                LEFT JOIN classes c ON c.id = u.class_id
+                LEFT JOIN users t ON t.id = c.teacher_user_id
+                WHERE u.password_hash IS NOT NULL AND u.password_hash != ''
+                  AND COALESCE(u.is_admin, 0) = 0
+                  AND COALESCE(NULLIF(u.role, ''), 'student') = 'student'
+                ORDER BY u.username COLLATE NOCASE ASC
+            """)
+            stu_rows = [dict(r) for r in cur.fetchall()]
+
+            placeholders = ','.join('?' for _ in owned_ids)
+            cur.execute(f"""
+                SELECT
+                    r.id,
+                    r.student_user_id AS student_id,
+                    COALESCE(su.username, '') AS student_username,
+                    r.from_class_id,
+                    COALESCE(fc.name, '') AS from_class_name,
+                    r.from_teacher_user_id AS from_teacher_id,
+                    COALESCE(ft.username, '') AS from_teacher_username,
+                    r.to_class_id,
+                    COALESCE(tc.name, '') AS to_class_name,
+                    r.to_teacher_user_id AS to_teacher_id,
+                    COALESCE(tt.username, '') AS to_teacher_username,
+                    r.reason,
+                    r.status,
+                    r.response_note,
+                    r.resolved_by,
+                    r.created_at,
+                    r.resolved_at,
+                    su.class_id AS current_student_class_id
+                FROM student_transfer_requests r
+                LEFT JOIN users su ON su.id = r.student_user_id
+                LEFT JOIN classes fc ON fc.id = r.from_class_id
+                LEFT JOIN users ft ON ft.id = r.from_teacher_user_id
+                LEFT JOIN classes tc ON tc.id = r.to_class_id
+                LEFT JOIN users tt ON tt.id = r.to_teacher_user_id
+                WHERE r.from_class_id IN ({placeholders})
+                   OR r.to_teacher_user_id = ?
+                ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.id DESC
+                LIMIT 120
+            """, tuple(owned_ids) + (tid,))
+            req_rows = [dict(r) for r in cur.fetchall()]
+
+        incoming_requests = []
+        outgoing_requests = []
+        pending_by_me_map = {}  # student_id -> request_id (for active_cid)
+
+        for r in req_rows:
+            is_stale_pending = (r['status'] == 'pending' and r['current_student_class_id'] != r['from_class_id'])
+            item = {
+                'id': r['id'],
+                'student_id': r['student_id'],
+                'student_username': r['student_username'],
+                'from_class_id': r['from_class_id'],
+                'from_class_name': r['from_class_name'],
+                'from_teacher_id': r['from_teacher_id'],
+                'from_teacher_username': r['from_teacher_username'],
+                'to_class_id': r['to_class_id'],
+                'to_class_name': r['to_class_name'],
+                'to_teacher_id': r['to_teacher_id'],
+                'to_teacher_username': r['to_teacher_username'],
+                'reason': r['reason'] or '',
+                'status': 'cancelled' if is_stale_pending else r['status'],
+                'response_note': r['response_note'] or '',
+                'resolved_by': r['resolved_by'] or '',
+                'created_at': r['created_at'] or '',
+                'resolved_at': r['resolved_at'] or '',
+            }
+            if r['from_class_id'] in owned_ids and r['to_teacher_id'] != tid:
+                incoming_requests.append(item)
+            if r['to_teacher_id'] == tid:
+                outgoing_requests.append(item)
+                if item['status'] == 'pending' and int(r['to_class_id']) == int(active_cid):
+                    pending_by_me_map[int(r['student_id'])] = r['id']
+
+        students = []
+        for s in stu_rows:
+            cid = s['class_id']
+            has_valid_class = bool(cid and s['class_name'])
+            owner_tid = s['teacher_user_id']
+            if has_valid_class and int(cid) == int(active_cid):
+                status = 'in_active_class'
+            elif has_valid_class and int(cid) in owned_ids:
+                status = 'my_other_class'
+            elif has_valid_class and owner_tid is not None and int(owner_tid) != tid:
+                status = 'other_teacher'
+            else:
+                status = 'unassigned'
+            students.append({
+                'id': s['id'],
+                'username': s['username'],
+                'is_disabled': bool(s['is_disabled']),
+                'class_id': cid if has_valid_class else None,
+                'class_name': s['class_name'] if has_valid_class else '',
+                'teacher_id': owner_tid if has_valid_class else None,
+                'teacher_username': s['teacher_username'] if has_valid_class else '',
+                'status': status,
+                'pending_by_me_request_id': pending_by_me_map.get(int(s['id']), None),
+            })
+
+        pending_cnt = sum(1 for r in incoming_requests if r['status'] == 'pending')
+        return {
+            'classes': classes,
+            'active_class_id': active_cid,
+            'active_class_name': active_class['name'],
+            'students': students,
+            'incoming_requests': incoming_requests[:40],
+            'outgoing_requests': outgoing_requests[:40],
+            'pending_transfer_count': pending_cnt,
+        }
+
+    @staticmethod
+    def claim_student(teacher_user_id, requested_class_id, student_user_id):
+        tid = int(teacher_user_id)
+        classes, active_cid = ClassModel._resolve_teacher_class_id(tid, requested_class_id)
+        if active_cid is None:
+            raise PermissionError("您当前尚未被管理员分配任何班级")
+        owned_ids = [c['id'] for c in classes]
+        active_class = next(c for c in classes if c['id'] == active_cid)
+        try:
+            sid = int(student_user_id)
+        except (TypeError, ValueError):
+            raise ValueError("无效的学生 ID")
+
+        with db_cursor() as cur:
+            cur.execute("""
+                SELECT
+                    u.id,
+                    u.username,
+                    u.class_id,
+                    COALESCE(u.is_admin, 0) AS is_admin,
+                    COALESCE(NULLIF(u.role, ''), 'student') AS role,
+                    c.name AS class_name,
+                    c.teacher_user_id,
+                    COALESCE(t.username, '') AS teacher_username
+                FROM users u
+                LEFT JOIN classes c ON c.id = u.class_id
+                LEFT JOIN users t ON t.id = c.teacher_user_id
+                WHERE u.id = ?
+            """, (sid,))
+            row = cur.fetchone()
+            if not row or row['is_admin'] or row['role'] != 'student':
+                raise ValueError("只能选择学生账号加入班级")
+
+            cur_cid = row['class_id']
+            cur_owner = row['teacher_user_id']
+            if cur_cid is not None and int(cur_cid) == int(active_cid):
+                return {'message': f"学生「{row['username']}」已经在本班中", 'class_id': active_cid}
+
+            # STRICT RULE: Cannot directly choose a student already chosen by another teacher!
+            if cur_cid is not None and row['class_name'] and cur_owner is not None and int(cur_owner) != tid:
+                raise PermissionError(
+                    f"无法直接选择：学生「{row['username']}」已在「{row['class_name']}」（{row['teacher_username'] or '其他老师'}）名下，如有误选请向对方老师提交转班申请。"
+                )
+
+            cur.execute("UPDATE users SET class_id = ? WHERE id = ?", (active_cid, sid))
+            if cur_cid is not None and int(cur_cid) in owned_ids:
+                # Moving between the same teacher's own classes: close stale pending requests from old class
+                cur.execute(
+                    """
+                    UPDATE student_transfer_requests
+                    SET status = 'cancelled', response_note = '任课教师已将该学生调整至名下其他班级', resolved_at = CURRENT_TIMESTAMP
+                    WHERE student_user_id = ? AND status = 'pending'
+                    """,
+                    (sid,),
+                )
+            return {
+                'message': f"已将学生「{row['username']}」加入「{active_class['name']}」",
+                'class_id': active_cid,
+            }
+
+    @staticmethod
+    def release_student(teacher_user_id, student_user_id):
+        tid = int(teacher_user_id)
+        owned_ids = [c['id'] for c in ClassModel.get_teacher_classes(tid)]
+        if not owned_ids:
+            raise PermissionError("您当前尚未被管理员分配任何班级")
+        try:
+            sid = int(student_user_id)
+        except (TypeError, ValueError):
+            raise ValueError("无效的学生 ID")
+
+        with db_cursor() as cur:
+            cur.execute(
+                "SELECT id, username, class_id, COALESCE(is_admin, 0) AS is_admin, COALESCE(NULLIF(role, ''), 'student') AS role FROM users WHERE id = ?",
+                (sid,),
+            )
+            row = cur.fetchone()
+            if not row or row['is_admin'] or row['role'] != 'student':
+                raise ValueError("无效的学生账号")
+            if row['class_id'] not in owned_ids:
+                raise PermissionError("权限不足：只能移出您本人负责班级的学生")
+            cur.execute("UPDATE users SET class_id = NULL WHERE id = ?", (sid,))
+            cur.execute(
+                """
+                UPDATE student_transfer_requests
+                SET status = 'cancelled', response_note = '原任课教师已将该学生移出班级，可直接认领', resolved_at = CURRENT_TIMESTAMP
+                WHERE student_user_id = ? AND status = 'pending'
+                """,
+                (sid,),
+            )
+            return {'message': f"已将学生「{row['username']}」移出本班（现为未分班状态）"}
+
+    @staticmethod
+    def create_transfer_request(teacher_user_id, requested_class_id, student_user_id, reason=''):
+        tid = int(teacher_user_id)
+        classes, to_cid = ClassModel._resolve_teacher_class_id(tid, requested_class_id)
+        if to_cid is None:
+            raise PermissionError("您当前尚未被管理员分配任何班级")
+        owned_ids = [c['id'] for c in classes]
+        try:
+            sid = int(student_user_id)
+        except (TypeError, ValueError):
+            raise ValueError("无效的学生 ID")
+        clean_reason = (reason or '').strip()[:300]
+        if len(clean_reason) < 2:
+            raise ValueError("请填写至少 2 个字的转班/纠错理由，方便对方老师核实")
+
+        with db_cursor() as cur:
+            cur.execute("""
+                SELECT
+                    u.id,
+                    u.username,
+                    u.class_id,
+                    COALESCE(u.is_admin, 0) AS is_admin,
+                    COALESCE(NULLIF(u.role, ''), 'student') AS role,
+                    c.name AS class_name,
+                    c.teacher_user_id,
+                    COALESCE(t.username, '') AS teacher_username
+                FROM users u
+                LEFT JOIN classes c ON c.id = u.class_id
+                LEFT JOIN users t ON t.id = c.teacher_user_id
+                WHERE u.id = ?
+            """, (sid,))
+            row = cur.fetchone()
+            if not row or row['is_admin'] or row['role'] != 'student':
+                raise ValueError("只能对学生账号提交转班申请")
+
+            from_cid = row['class_id']
+            from_tid = row['teacher_user_id']
+            if from_cid is None or not row['class_name'] or from_tid is None:
+                raise ValueError("该学生当前未被其他老师认领，您可以直接点击「加入本班」选择，无需提交申请")
+            if int(from_cid) == int(to_cid):
+                raise ValueError("该学生已经在本班中")
+            if int(from_cid) in owned_ids or int(from_tid) == tid:
+                raise ValueError("该学生就在您负责的其他班级中，可直接调入本班，无需提交申请")
+
+            cur.execute("""
+                SELECT id FROM student_transfer_requests
+                WHERE student_user_id = ? AND to_class_id = ? AND to_teacher_user_id = ? AND status = 'pending'
+            """, (sid, to_cid, tid))
+            if cur.fetchone():
+                raise ValueError("您已对该学生提交过待审批的转班申请，请等待对方老师审核")
+
+            cur.execute("""
+                INSERT INTO student_transfer_requests
+                    (student_user_id, from_class_id, from_teacher_user_id, to_class_id, to_teacher_user_id, reason, status)
+                VALUES (?, ?, ?, ?, ?, ?, 'pending')
+            """, (sid, int(from_cid), int(from_tid), int(to_cid), tid, clean_reason))
+            req_id = cur.lastrowid
+            return {
+                'request_id': req_id,
+                'message': f"已向「{row['teacher_username'] or '对方老师'}」提交学生「{row['username']}」的转班纠错申请，请等待对方核实审批。",
+            }
+
+    @staticmethod
+    def respond_transfer_request(teacher_user_id, teacher_username, request_id, decision, response_note=''):
+        tid = int(teacher_user_id)
+        owned_ids = [c['id'] for c in ClassModel.get_teacher_classes(tid)]
+        try:
+            rid = int(request_id)
+        except (TypeError, ValueError):
+            raise ValueError("无效的申请 ID")
+        dec = (decision or '').strip().lower()
+        if dec not in ('approve', 'reject'):
+            raise ValueError("无效的审批操作（仅支持 approve 或 reject）")
+        note = (response_note or '').strip()[:300]
+
+        with db_cursor() as cur:
+            cur.execute("""
+                SELECT
+                    r.*,
+                    su.username AS student_username,
+                    su.class_id AS current_student_class_id,
+                    tc.name AS to_class_name,
+                    tc.teacher_user_id AS current_to_teacher_id
+                FROM student_transfer_requests r
+                LEFT JOIN users su ON su.id = r.student_user_id
+                LEFT JOIN classes tc ON tc.id = r.to_class_id
+                WHERE r.id = ?
+            """, (rid,))
+            req = cur.fetchone()
+            if not req:
+                raise ValueError("该转班申请不存在")
+
+            # STRICT RBAC: Only the current teacher owning from_class_id can approve/reject!
+            if not owned_ids or int(req['from_class_id']) not in owned_ids:
+                raise PermissionError("权限不足：仅该学生当前所属班级的任课教师有权审批此申请")
+
+            if req['status'] != 'pending':
+                raise ValueError("该申请已被处理，请刷新列表")
+
+            # Stale guard: student already left from_class_id (e.g. admin moved or released)
+            if req['current_student_class_id'] is None or int(req['current_student_class_id']) != int(req['from_class_id']):
+                cur.execute(
+                    """
+                    UPDATE student_transfer_requests
+                    SET status = 'cancelled', response_note = '该学生已不在原班级，申请自动失效', resolved_by = ?, resolved_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    """,
+                    (teacher_username, rid),
+                )
+                raise ValueError("该学生当前已不在本班，此申请已自动关闭")
+
+            if dec == 'reject':
+                cur.execute(
+                    """
+                    UPDATE student_transfer_requests
+                    SET status = 'rejected', response_note = ?, resolved_by = ?, resolved_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    """,
+                    (note or '经核实该生确为本班学生', teacher_username, rid),
+                )
+                return {
+                    'status': 'rejected',
+                    'message': f"已拒绝学生「{req['student_username']}」的转出申请，该生继续保留在本班。",
+                }
+
+            # Approve path: verify target class still exists
+            if not req['to_class_name']:
+                cur.execute(
+                    """
+                    UPDATE student_transfer_requests
+                    SET status = 'cancelled', response_note = '目标班级已不存在，申请自动失效', resolved_by = ?, resolved_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    """,
+                    (teacher_username, rid),
+                )
+                raise ValueError("目标班级已不存在，无法完成转班")
+
+            cur.execute("UPDATE users SET class_id = ? WHERE id = ?", (int(req['to_class_id']), int(req['student_user_id'])))
+            cur.execute(
+                """
+                UPDATE student_transfer_requests
+                SET status = 'approved', response_note = ?, resolved_by = ?, resolved_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (note or '核实属实，已同意转出', teacher_username, rid),
+            )
+            # Auto-close any other conflicting pending requests for the same student
+            cur.execute(
+                """
+                UPDATE student_transfer_requests
+                SET status = 'cancelled', response_note = '该学生已转入其他班级，申请自动关闭', resolved_by = ?, resolved_at = CURRENT_TIMESTAMP
+                WHERE student_user_id = ? AND status = 'pending' AND id != ?
+                """,
+                (teacher_username, int(req['student_user_id']), rid),
+            )
+            return {
+                'status': 'approved',
+                'message': f"已同意转出：学生「{req['student_username']}」已正式移入「{req['to_class_name']}」。",
+            }
+
+    @staticmethod
+    def cancel_transfer_request(teacher_user_id, request_id):
+        tid = int(teacher_user_id)
+        try:
+            rid = int(request_id)
+        except (TypeError, ValueError):
+            raise ValueError("无效的申请 ID")
+        with db_cursor() as cur:
+            cur.execute("SELECT id, to_teacher_user_id, status FROM student_transfer_requests WHERE id = ?", (rid,))
+            req = cur.fetchone()
+            if not req:
+                raise ValueError("申请不存在")
+            if int(req['to_teacher_user_id']) != tid:
+                raise PermissionError("无权撤回其他教师提交的申请")
+            if req['status'] != 'pending':
+                raise ValueError("只能撤回待审批状态的申请")
+            cur.execute(
+                "UPDATE student_transfer_requests SET status = 'cancelled', response_note = '申请人主动撤回', resolved_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (rid,),
+            )
+            return {'message': '已撤回该转班申请'}
 
     @staticmethod
     def get_teacher_leaderboard(teacher_user_id, requested_class_id=None, sort_by='total'):

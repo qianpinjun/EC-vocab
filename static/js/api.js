@@ -316,6 +316,40 @@ const API = {
         },
         async getStudentTracking(username) {
             return await fetchJson(`/teacher/student_tracking?username=${encodeURIComponent(username)}`);
+        },
+        async getStudentPool(classId = null) {
+            const q = classId ? `?class_id=${encodeURIComponent(classId)}` : '';
+            return await fetchJson(`/teacher/student_pool${q}`);
+        },
+        async claimStudent(classId, studentId) {
+            return await fetchJson('/teacher/claim_student', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, student_id: studentId })
+            });
+        },
+        async releaseStudent(studentId) {
+            return await fetchJson('/teacher/release_student', {
+                method: 'POST',
+                body: JSON.stringify({ student_id: studentId })
+            });
+        },
+        async createTransferRequest(classId, studentId, reason) {
+            return await fetchJson('/teacher/transfer_requests', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, student_id: studentId, reason })
+            });
+        },
+        async respondTransferRequest(requestId, studentId, decision, responseNote = '') {
+            return await fetchJson('/teacher/transfer_requests/respond', {
+                method: 'POST',
+                body: JSON.stringify({ request_id: requestId, student_id: studentId, decision, response_note: responseNote })
+            });
+        },
+        async cancelTransferRequest(requestId, studentId) {
+            return await fetchJson('/teacher/transfer_requests/cancel', {
+                method: 'POST',
+                body: JSON.stringify({ request_id: requestId, student_id: studentId })
+            });
         }
     },
     admin: {

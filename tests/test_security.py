@@ -628,6 +628,138 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         self.assertEqual(c_t1.delete(f'/api/teacher/announcements/{ann_id}').status_code, 200)
         self.assertEqual(self.client_a.get('/api/student/announcements').get_json()['announcements'], [])
 
+    # ------------------------------------------------------------------
+    # Teacher Student Picker & Teacher-to-Teacher Transfer Request Workflow
+    # ------------------------------------------------------------------
+    def test_13_teacher_student_picker_and_transfer_requests(self):
+        # 1. Admin creates 3 classes + 3 teachers, plus 2 unassigned students
+        self._login(self.client_admin, 'admin', os.environ['ADMIN_PASSWORD'])
+        c1_id = self.client_admin.post('/api/admin/classes', json={'name': 'G8 Pick 1'}).get_json()['class_id']
+        c2_id = self.client_admin.post('/api/admin/classes', json={'name': 'G8 Pick 2'}).get_json()['class_id']
+        c3_id = self.client_admin.post('/api/admin/classes', json={'name': 'G8 Pick 3'}).get_json()['class_id']
+
+        for uname, cid in (('pick_t1', c1_id), ('pick_t2', c2_id), ('pick_t3', c3_id)):
+            r = self.client_admin.post('/api/admin/teachers', json={
+                'username': uname, 'password': 'TeachPass99!', 'class_id': cid,
+            })
+            self.assertEqual(r.status_code, 200)
+
+        s1_id = self._register(self.client_a, 'pick_stu_a', 'StuPass123!', 'secret_a@school.edu').get_json()['user']['id']
+        s2_id = self._register(self.client_b, 'pick_stu_b', 'StuPass123!', 'secret_b@school.edu').get_json()['user']['id']
+
+        c_t1 = self.app.test_client()
+        c_t2 = self.app.test_client()
+        c_t3 = self.app.test_client()
+        self.assertEqual(self._login(c_t1, 'pick_t1', 'TeachPass99!').status_code, 200)
+        self.assertEqual(self._login(c_t2, 'pick_t2', 'TeachPass99!').status_code, 200)
+        self.assertEqual(self._login(c_t3, 'pick_t3', 'TeachPass99!').status_code, 200)
+
+        # Student must NEVER access teacher student pool
+        self.assertEqual(self.client_a.get('/api/teacher/student_pool').status_code, 403)
+
+        # 2. Pool shows both students as unassigned and leaks NO emails/passwords
+        pool1 = c_t1.get('/api/teacher/student_pool').get_json()
+        self.assertTrue(pool1['success'])
+        self.assertNotIn('secret_a@school.edu', str(pool1))
+        self.assertNotIn('password_hash', str(pool1))
+        stu_a_row = next(s for s in pool1['students'] if s['id'] == s1_id)
+        self.assertEqual(stu_a_row['status'], 'unassigned')
+
+        # 3. Teacher1 directly claims unassigned student A -> 200
+        r_claim1 = c_t1.post('/api/teacher/claim_student', json={'class_id': c1_id, 'student_id': s1_id})
+        self.assertEqual(r_claim1.status_code, 200)
+
+        # 4. Teacher2 CANNOT directly claim student A (already chosen by Teacher1) -> 403!
+        r_steal = c_t2.post('/api/teacher/claim_student', json={'class_id': c2_id, 'student_id': s1_id})
+        self.assertEqual(r_steal.status_code, 403)
+
+        # Teacher2 CANNOT release Teacher1's student -> 403 + Neon Shield!
+        r_bad_rel = c_t2.post('/api/teacher/release_student', json={'student_id': s1_id})
+        self.assertEqual(r_bad_rel.status_code, 403)
+        self.assertTrue(r_bad_rel.get_json().get('neon_easter_egg'))
+
+        # 5. Teacher2 submits a transfer request for student A -> 200; duplicate -> 400
+        r_req1 = c_t2.post('/api/teacher/transfer_requests', json={
+            'class_id': c2_id,
+            'student_id': s1_id,
+            'reason': '该生实际在 G8 Pick 2 班上课，可能选错了',
+        })
+        self.assertEqual(r_req1.status_code, 200)
+        req1_id = r_req1.get_json()['request_id']
+
+        r_dup = c_t2.post('/api/teacher/transfer_requests', json={
+            'class_id': c2_id,
+            'student_id': s1_id,
+            'reason': '重复申请',
+        })
+        self.assertEqual(r_dup.status_code, 400)
+
+        # Unrelated Teacher3 CANNOT approve, reject, or cancel this request -> 403 + Neon Shield!
+        r_t3_app = c_t3.post('/api/teacher/transfer_requests/respond', json={
+            'request_id': req1_id, 'decision': 'approve',
+        })
+        self.assertEqual(r_t3_app.status_code, 403)
+        self.assertTrue(r_t3_app.get_json().get('neon_easter_egg'))
+
+        r_t3_cancel = c_t3.post('/api/teacher/transfer_requests/cancel', json={'request_id': req1_id})
+        self.assertEqual(r_t3_cancel.status_code, 403)
+        self.assertTrue(r_t3_cancel.get_json().get('neon_easter_egg'))
+
+        # 6. Teacher1 sees pending_transfer_count == 1 in overview and incoming request in pool
+        t1_ov = c_t1.get('/api/teacher/overview').get_json()
+        self.assertEqual(t1_ov['summary']['pending_transfer_count'], 1)
+        pool1_in = c_t1.get('/api/teacher/student_pool').get_json()
+        self.assertEqual(pool1_in['pending_transfer_count'], 1)
+        self.assertEqual(pool1_in['incoming_requests'][0]['id'], req1_id)
+
+        # 7. Teacher1 REJECTS req1 -> student A stays in Class 1!
+        r_rej = c_t1.post('/api/teacher/transfer_requests/respond', json={
+            'request_id': req1_id,
+            'decision': 'reject',
+            'response_note': '已核对花名册，该生确在1班',
+        })
+        self.assertEqual(r_rej.status_code, 200)
+        self.assertEqual(r_rej.get_json()['status'], 'rejected')
+        self.assertEqual([s['id'] for s in c_t1.get('/api/teacher/overview').get_json()['students']], [s1_id])
+        self.assertEqual(c_t2.get('/api/teacher/overview').get_json()['students'], [])
+
+        # 8. Teacher2 submits a second request AND Teacher3 submits a competing request;
+        #    Teacher1 APPROVES Teacher2's request -> student A moves to Class 2 & Teacher3's request auto-closes!
+        req2_id = c_t2.post('/api/teacher/transfer_requests', json={
+            'class_id': c2_id, 'student_id': s1_id, 'reason': '刚教务确认该生确实转入2班了',
+        }).get_json()['request_id']
+        req3_id = c_t3.post('/api/teacher/transfer_requests', json={
+            'class_id': c3_id, 'student_id': s1_id, 'reason': '我也申请一下',
+        }).get_json()['request_id']
+
+        r_app = c_t1.post('/api/teacher/transfer_requests/respond', json={
+            'request_id': req2_id,
+            'decision': 'approve',
+            'response_note': '确认属实，同意转出',
+        })
+        self.assertEqual(r_app.status_code, 200)
+        self.assertEqual(r_app.get_json()['status'], 'approved')
+
+        # Student A is now in Class 2, NOT Class 1!
+        self.assertEqual(c_t1.get('/api/teacher/overview').get_json()['students'], [])
+        self.assertEqual([s['id'] for s in c_t2.get('/api/teacher/overview').get_json()['students']], [s1_id])
+
+        # Competing request req3 is automatically closed (not pending anymore)
+        t3_out = c_t3.get('/api/teacher/student_pool').get_json()['outgoing_requests']
+        req3_row = next(r for r in t3_out if r['id'] == req3_id)
+        self.assertEqual(req3_row['status'], 'cancelled')
+
+        # 9. Teacher2 releases student A -> back to unassigned -> Teacher3 can directly claim!
+        self.assertEqual(c_t2.post('/api/teacher/release_student', json={'student_id': s1_id}).status_code, 200)
+        self.assertEqual(c_t3.post('/api/teacher/claim_student', json={'class_id': c3_id, 'student_id': s1_id}).status_code, 200)
+        self.assertEqual([s['id'] for s in c_t3.get('/api/teacher/overview').get_json()['students']], [s1_id])
+
+        # Unassigned student B cannot be transfer-requested (must claim directly!)
+        r_unass_req = c_t1.post('/api/teacher/transfer_requests', json={
+            'class_id': c1_id, 'student_id': s2_id, 'reason': '想申请未分班学生',
+        })
+        self.assertEqual(r_unass_req.status_code, 400)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

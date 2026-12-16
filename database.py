@@ -86,6 +86,30 @@ def init_db():
         """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_announcements_class ON class_announcements (class_id, created_at DESC)")
 
+        # Teacher-to-teacher student transfer / correction requests
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS student_transfer_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_user_id INTEGER NOT NULL,
+                from_class_id INTEGER NOT NULL,
+                from_teacher_user_id INTEGER NOT NULL,
+                to_class_id INTEGER NOT NULL,
+                to_teacher_user_id INTEGER NOT NULL,
+                reason TEXT DEFAULT '',
+                status TEXT DEFAULT 'pending',
+                response_note TEXT DEFAULT '',
+                resolved_by TEXT DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                resolved_at TIMESTAMP DEFAULT '',
+                FOREIGN KEY (student_user_id) REFERENCES users (id) ON DELETE CASCADE,
+                FOREIGN KEY (from_class_id) REFERENCES classes (id) ON DELETE CASCADE,
+                FOREIGN KEY (to_class_id) REFERENCES classes (id) ON DELETE CASCADE
+            )
+        """)
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_transfer_req_student ON student_transfer_requests (student_user_id, status)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_transfer_req_from_teacher ON student_transfer_requests (from_teacher_user_id, status)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_transfer_req_to_teacher ON student_transfer_requests (to_teacher_user_id, status)")
+
         # Vocab Lists table
         cur.execute("""
             CREATE TABLE IF NOT EXISTS vocab_lists (

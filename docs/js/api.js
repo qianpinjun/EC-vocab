@@ -1714,6 +1714,46 @@ const API = {
         async getStudentTracking(username) {
             if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
             return await edgeFetch(`/teacher/student_tracking?username=${encodeURIComponent(username)}`, { method: 'GET' });
+        },
+        async getStudentPool(classId = null) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            const q = classId ? `?class_id=${encodeURIComponent(classId)}` : '';
+            return await edgeFetch(`/teacher/student_pool${q}`, { method: 'GET' });
+        },
+        async claimStudent(classId, studentId) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch('/teacher/claim_student', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, student_id: studentId })
+            });
+        },
+        async releaseStudent(studentId) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch('/teacher/release_student', {
+                method: 'POST',
+                body: JSON.stringify({ student_id: studentId })
+            });
+        },
+        async createTransferRequest(classId, studentId, reason) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch('/teacher/transfer_requests', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, student_id: studentId, reason })
+            });
+        },
+        async respondTransferRequest(requestId, studentId, decision, responseNote = '') {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch('/teacher/transfer_requests/respond', {
+                method: 'POST',
+                body: JSON.stringify({ request_id: requestId, student_id: studentId, decision, response_note: responseNote })
+            });
+        },
+        async cancelTransferRequest(requestId, studentId) {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录教师账号');
+            return await edgeFetch('/teacher/transfer_requests/cancel', {
+                method: 'POST',
+                body: JSON.stringify({ request_id: requestId, student_id: studentId })
+            });
         }
     },
     admin: {

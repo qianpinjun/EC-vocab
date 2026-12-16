@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico?v=20261210c">
     <link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png?v=20261210c">
     <meta name="theme-color" content="#1b4332">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261216a">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261216b">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
@@ -1328,7 +1328,7 @@ dialogue 对话，对白"></textarea>
                             <h2>教师工作台</h2>
                             <span class="admin-class-pill" id="teacherActiveClassBadge">我的班级</span>
                         </div>
-                        <p class="subtitle">仅管理管理员分配至您名下的班级与学生，查看本班排行榜并发布班级作业公告。</p>
+                        <p class="subtitle">管理本班学生学习进度、选择未分班学生加入本班，或与其他任课教师互相核实审批转班纠错申请。</p>
                     </div>
                     <div class="header-right">
                         <div id="teacherClassSelectWrap" style="display:none; align-items:center; gap:0.45rem;">
@@ -1337,6 +1337,7 @@ dialogue 对话，对白"></textarea>
                         </div>
                         <div class="lb-sort-bar" id="teacherSubTabs">
                             <button type="button" class="lb-sort-btn active" data-teacher-tab="students">本班学生管控</button>
+                            <button type="button" class="lb-sort-btn" data-teacher-tab="roster">选人与转班审批 <span id="teacherTransferBadge" class="t-req-badge" style="display:none;">0</span></button>
                             <button type="button" class="lb-sort-btn" data-teacher-tab="leaderboard">本班排行榜</button>
                             <button type="button" class="lb-sort-btn" data-teacher-tab="announcements">班级作业公告</button>
                         </div>
@@ -1394,6 +1395,69 @@ dialogue 对话，对白"></textarea>
                                     <tbody id="teacherStudentsBody"></tbody>
                                 </table>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Teacher Tab 1B: School Student Picker & Teacher-to-Teacher Transfer Requests -->
+                    <div id="teacherPanelRoster" style="display: none;">
+                        <!-- Incoming Transfer Requests Waiting for THIS Teacher's Verification -->
+                        <div class="content-card t-transfer-inbox-card" id="teacherIncomingCard" style="margin-bottom: 1.2rem;">
+                            <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; margin-bottom: 0.85rem;">
+                                <div class="admin-log-title-wrap">
+                                    <strong><i class="fa-solid fa-inbox"></i> 待我核实审批的转班申请</strong>
+                                    <span class="admin-log-count" id="teacherIncomingCount">0 条待审批</span>
+                                </div>
+                                <span style="font-size:0.82rem; color:var(--text-muted);">其他老师如发现您班中有误选学生会向您发起申请，请核实属实后同意转出或拒绝。</span>
+                            </div>
+                            <div id="teacherIncomingList" class="t-req-list"></div>
+                        </div>
+
+                        <!-- School Student Directory Picker -->
+                        <div class="content-card lb-table-card" style="margin-bottom: 1.2rem;">
+                            <div class="admin-table-bar" style="flex-wrap: wrap; gap: 0.65rem;">
+                                <div class="admin-log-title-wrap">
+                                    <strong><i class="fa-solid fa-user-plus"></i> 全校学生名单（选人加入本班）</strong>
+                                    <span class="admin-log-count" id="teacherPoolCount">0 位学生</span>
+                                </div>
+                                <div class="t-pool-controls">
+                                    <div class="lb-sort-bar" id="teacherPoolFilterBar">
+                                        <button type="button" class="lb-sort-btn active" data-pool-filter="all">全部</button>
+                                        <button type="button" class="lb-sort-btn" data-pool-filter="unassigned">未分班（可选）</button>
+                                        <button type="button" class="lb-sort-btn" data-pool-filter="other_teacher">其他老师班</button>
+                                        <button type="button" class="lb-sort-btn" data-pool-filter="mine">本班学生</button>
+                                    </div>
+                                    <input type="text" id="teacherPoolSearch" class="form-input" placeholder="按学生姓名、班级或老师搜索..." style="max-width: 230px; padding: 0.4rem 0.7rem;">
+                                </div>
+                            </div>
+                            <div class="t-pool-rule-banner">
+                                <i class="fa-solid fa-circle-info"></i>
+                                <span>规则说明：<strong>未分班</strong>的学生可直接点击「加入本班」；<strong>已被其他老师选择</strong>的学生不可直接抢选，如发现选错可点击「申请转入本班」通知对方老师核实审批。</span>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="data-table lb-table">
+                                    <thead>
+                                        <tr>
+                                            <th>学生姓名</th>
+                                            <th>当前所属班级 / 任课教师</th>
+                                            <th>归属状态</th>
+                                            <th style="text-align:right; width: 220px;">操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="teacherPoolBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Outgoing Transfer Requests Submitted by THIS Teacher -->
+                        <div class="content-card">
+                            <div class="admin-table-bar" style="padding: 0 0 0.85rem 0; margin-bottom: 0.85rem;">
+                                <div class="admin-log-title-wrap">
+                                    <strong><i class="fa-solid fa-paper-plane"></i> 我发起的转班纠错申请</strong>
+                                    <span class="admin-log-count" id="teacherOutgoingCount">0 条记录</span>
+                                </div>
+                                <span style="font-size:0.82rem; color:var(--text-muted);">对方老师同意后学生将自动转入您指定的班级。</span>
+                            </div>
+                            <div id="teacherOutgoingList" class="t-req-list"></div>
                         </div>
                     </div>
 
@@ -1715,6 +1779,30 @@ dialogue 对话，对白"></textarea>
             </div>
         </div>
 
+        <!-- Teacher Transfer Request / Approval Modal -->
+        <div class="modal-overlay" id="teacherTransferModal" style="display: none;">
+            <div class="modal-card" style="max-width: 500px; width: 92%;">
+                <div class="modal-header">
+                    <div>
+                        <span class="editorial-kicker" id="tModalKicker">TRANSFER REQUEST · 转班纠错申请</span>
+                        <h3 id="tModalTitle" style="margin-top:0.2rem;">向对方老师发起转班申请</h3>
+                    </div>
+                    <button type="button" class="btn-close" id="btnCloseTeacherTransferModal" aria-label="关闭">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div id="tModalSummaryBox" class="t-modal-summary"></div>
+                    <div class="field-group" style="margin-top:0.85rem;">
+                        <label id="tModalNoteLabel" for="tModalNoteInput">申请理由（必填，方便对方老师核实）</label>
+                        <textarea id="tModalNoteInput" class="form-textarea" rows="3" maxlength="300" placeholder="例如：该同学实际是我班 G8 EC Class 2 学生，可能是分班时选错，请核实后同意转出。"></textarea>
+                    </div>
+                    <div style="display:flex; justify-content:flex-end; gap:0.6rem; margin-top:1rem;">
+                        <button type="button" class="btn btn-secondary" id="btnCancelTeacherTransferModal">取消</button>
+                        <button type="button" class="btn btn-primary" id="btnSubmitTeacherTransferModal">提交申请</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Anti-Addiction 30-Minute Review Check Modal (Mandatory 10-Question Quiz, >=60% to continue or 10-Min Ban) -->
         <div class="modal-overlay aa-modal-overlay" id="antiAddictionModal" style="display: none;">
             <div class="modal-card aa-modal-card">
@@ -1795,15 +1883,15 @@ dialogue 对话，对白"></textarea>
     <!-- Scripts (Deferred for non-blocking parallel download & exact execution order) -->
     <script defer src="/static/js/question_bank.js?v=20261213a"></script>
     <script defer src="/static/js/story_ai.js?v=20261213a"></script>
-    <script defer src="/static/js/api.js?v=20261216a"></script>
+    <script defer src="/static/js/api.js?v=20261216b"></script>
     <script defer src="/static/js/vocab.js?v=20261205c"></script>
     <script defer src="/static/js/vocab_games.js?v=20261215c"></script>
     <script defer src="/static/js/quiz.js?v=20261214d"></script>
     <script defer src="/static/js/grammar_data.js?v=20261127a"></script>
     <script defer src="/static/js/grammar.js?v=20261214d"></script>
-    <script defer src="/static/js/leaderboard.js?v=20261215a"></script></script>
+    <script defer src="/static/js/leaderboard.js?v=20261215a"></script>
     <script defer src="/static/js/admin.js?v=20261216a"></script>
-    <script defer src="/static/js/teacher.js?v=20261216a"></script>
+    <script defer src="/static/js/teacher.js?v=20261216b"></script>
     <script defer src="/static/js/activity_tracker.js?v=20261216a"></script>
     <script defer src="/static/js/onboarding.js?v=20261201a"></script>
     <script defer src="/static/js/neon_shield.js?v=20261201a"></script>
