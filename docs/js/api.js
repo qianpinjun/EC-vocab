@@ -329,10 +329,10 @@ function ensureMissingSeedLists(store) {
             : []
     );
 
-    // Auto-deliver any newly released official EC Packet lists (e.g., Packet 4) to existing student accounts
+    // Auto-deliver any newly released official EC Packet lists (Packet 4, Packet 5, etc.) to existing student accounts
     for (const sList of seed.lists) {
         const nameKey = String(sList.name || '').trim().toLowerCase();
-        if (!nameKey || !nameKey.includes('packet 4')) continue;
+        if (!nameKey || !/packet\s*(?:[4-9]|\d{2,})\b/.test(nameKey)) continue;
         if (!existingListNames.has(nameKey)) {
             const newLid = nextId(store.lists);
             store.lists.push({

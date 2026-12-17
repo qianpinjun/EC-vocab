@@ -57,17 +57,24 @@
       "created_at": "2026-11-29 21:35:00"
     },
     {
+      "id": 11,
+      "name": "EC Packet 5 - Vocab Workshop (Syn & Ant)",
+      "description": "EC Packet 5 核心词汇工作坊（20 词精选 · 含同义词与反义词对比）",
+      "sort_order": 8,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
       "id": 2,
       "name": "G8 EC Word of the Day #1-18",
       "description": "每日一词 G8 系列核心高频词汇 1-18",
-      "sort_order": 8,
+      "sort_order": 9,
       "created_at": "2026-11-09 11:00:02"
     },
     {
       "id": 1,
       "name": "我的首选词库 (全量合集)",
       "description": "收录全部EC进阶核心词汇，可综合刷题",
-      "sort_order": 9,
+      "sort_order": 10,
       "created_at": "2026-11-09 10:57:08"
     }
   ],
@@ -3593,7 +3600,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "burst with, teem with",
+      "antonyms": "lack, want"
     },
     {
       "id": 272,
@@ -3606,7 +3615,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "burst with, teem with",
+      "antonyms": "lack, want"
     },
     {
       "id": 273,
@@ -3619,7 +3630,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "bigmouth, blowhard",
+      "antonyms": "modest"
     },
     {
       "id": 274,
@@ -3632,7 +3645,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "bigmouth, blowhard",
+      "antonyms": "modest"
     },
     {
       "id": 275,
@@ -3645,7 +3660,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "stockpile, hoard",
+      "antonyms": "display"
     },
     {
       "id": 276,
@@ -3658,7 +3675,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "stockpile, hoard",
+      "antonyms": "display"
     },
     {
       "id": 277,
@@ -3671,7 +3690,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "elucidation",
+      "antonyms": "confusion"
     },
     {
       "id": 278,
@@ -3684,7 +3705,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "elucidation",
+      "antonyms": "confusion"
     },
     {
       "id": 279,
@@ -3697,7 +3720,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "dejected, forlorn",
+      "antonyms": "jubilant, elated"
     },
     {
       "id": 280,
@@ -3710,7 +3735,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "dejected, forlorn",
+      "antonyms": "jubilant, elated"
     },
     {
       "id": 281,
@@ -3723,7 +3750,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "swindle, defraud",
+      "antonyms": "repay"
     },
     {
       "id": 282,
@@ -3736,7 +3765,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "swindle, defraud",
+      "antonyms": "repay"
     },
     {
       "id": 283,
@@ -3749,7 +3780,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "moving, poignant",
+      "antonyms": "amusing, hilarious"
     },
     {
       "id": 284,
@@ -3762,7 +3795,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "moving, poignant",
+      "antonyms": "amusing, hilarious"
     },
     {
       "id": 285,
@@ -3775,7 +3810,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "relaxed, slow",
+      "antonyms": "hasty, rushed"
     },
     {
       "id": 286,
@@ -3788,7 +3825,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "relaxed, slow",
+      "antonyms": "hasty, rushed"
     },
     {
       "id": 287,
@@ -3801,7 +3840,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "sluggish, listless",
+      "antonyms": "alert, energetic"
     },
     {
       "id": 288,
@@ -3814,7 +3855,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "sluggish, listless",
+      "antonyms": "alert, energetic"
     },
     {
       "id": 289,
@@ -3827,7 +3870,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "ailment, affliction",
+      "antonyms": "health, well-being"
     },
     {
       "id": 290,
@@ -3840,7 +3885,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "ailment, affliction",
+      "antonyms": "health, well-being"
     },
     {
       "id": 291,
@@ -3853,7 +3900,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "dulcet, creamy",
+      "antonyms": "unripe, harsh"
     },
     {
       "id": 292,
@@ -3866,7 +3915,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "dulcet, creamy",
+      "antonyms": "unripe, harsh"
     },
     {
       "id": 293,
@@ -3879,7 +3930,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "roaming, migratory",
+      "antonyms": "settled, rooted"
     },
     {
       "id": 294,
@@ -3892,7 +3945,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "roaming, migratory",
+      "antonyms": "settled, rooted"
     },
     {
       "id": 295,
@@ -3905,7 +3960,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "bit by bit",
+      "antonyms": "all at once"
     },
     {
       "id": 296,
@@ -3918,7 +3975,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "bit by bit",
+      "antonyms": "all at once"
     },
     {
       "id": 297,
@@ -3931,7 +3990,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "pursuit, venture",
+      "antonyms": "surrender"
     },
     {
       "id": 298,
@@ -3944,7 +4005,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "pursuit, venture",
+      "antonyms": "surrender"
     },
     {
       "id": 299,
@@ -3957,7 +4020,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "haphazard, accidental",
+      "antonyms": "planned, systematic"
     },
     {
       "id": 300,
@@ -3970,7 +4035,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "haphazard, accidental",
+      "antonyms": "planned, systematic"
     },
     {
       "id": 301,
@@ -3983,7 +4050,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "rave, fume",
+      "antonyms": "whisper, murmur"
     },
     {
       "id": 302,
@@ -3996,7 +4065,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "rave, fume",
+      "antonyms": "whisper, murmur"
     },
     {
       "id": 303,
@@ -4009,7 +4080,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "strengthen, bolster",
+      "antonyms": "weaken, undermine"
     },
     {
       "id": 304,
@@ -4022,7 +4095,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "strengthen, bolster",
+      "antonyms": "weaken, undermine"
     },
     {
       "id": 305,
@@ -4035,7 +4110,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "aloneness, solitariness",
+      "antonyms": "the thick of things"
     },
     {
       "id": 306,
@@ -4048,7 +4125,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "aloneness, solitariness",
+      "antonyms": "the thick of things"
     },
     {
       "id": 307,
@@ -4061,7 +4140,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "recognition, standing",
+      "antonyms": "insignificance"
     },
     {
       "id": 308,
@@ -4074,7 +4155,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "recognition, standing",
+      "antonyms": "insignificance"
     },
     {
       "id": 309,
@@ -4087,7 +4170,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "upheaval, tumult",
+      "antonyms": "peace and quiet, order"
     },
     {
       "id": 310,
@@ -4100,7 +4185,9 @@
       "wrong_count": 0,
       "correct_count": 0,
       "mastered": 0,
-      "created_at": "2026-11-29 21:35:00"
+      "created_at": "2026-11-29 21:35:00",
+      "synonyms": "upheaval, tumult",
+      "antonyms": "peace and quiet, order"
     },
     {
       "id": 311,
@@ -4191,6 +4278,606 @@
       "correct_count": 0,
       "mastered": 0,
       "created_at": "2026-12-13 14:00:00"
+    },
+    {
+      "id": 317,
+      "list_id": 11,
+      "word": "agitation",
+      "meaning": "n. 剧烈搅动、骚动；喧闹混乱，激动不安；鼓动、煽动",
+      "phonetic": "/ˌædʒɪˈteɪʃn/",
+      "synonyms": "disquiet, uneasiness, upset",
+      "antonyms": "peace of mind, composure, calm",
+      "example_en": "Many students felt agitation when they heard the exam would be harder.",
+      "example_cn": "听到考试会更难时，许多学生都感到激动不安。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 318,
+      "list_id": 1,
+      "word": "agitation",
+      "meaning": "n. 剧烈搅动、骚动；喧闹混乱，激动不安；鼓动、煽动",
+      "phonetic": "/ˌædʒɪˈteɪʃn/",
+      "synonyms": "disquiet, uneasiness, upset",
+      "antonyms": "peace of mind, composure, calm",
+      "example_en": "Many students felt agitation when they heard the exam would be harder.",
+      "example_cn": "听到考试会更难时，许多学生都感到激动不安。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 319,
+      "list_id": 11,
+      "word": "blurt",
+      "meaning": "v. 脱口而出，说漏嘴",
+      "phonetic": "/blɜːt/",
+      "synonyms": "blab, let slip",
+      "antonyms": "",
+      "example_en": "Please don't blurt out the secret before she tells everyone.",
+      "example_cn": "在她告诉大家之前，请不要把秘密脱口而出说漏嘴。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 320,
+      "list_id": 1,
+      "word": "blurt",
+      "meaning": "v. 脱口而出，说漏嘴",
+      "phonetic": "/blɜːt/",
+      "synonyms": "blab, let slip",
+      "antonyms": "",
+      "example_en": "Please don't blurt out the secret before she tells everyone.",
+      "example_cn": "在她告诉大家之前，请不要把秘密脱口而出说漏嘴。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 321,
+      "list_id": 11,
+      "word": "chronological",
+      "meaning": "adj. 按时间顺序的，按发生时间顺序排列的，按时间计算的（年龄）",
+      "phonetic": "/ˌkrɒnəˈlɒdʒɪkl/",
+      "synonyms": "in sequence, consecutive",
+      "antonyms": "",
+      "example_en": "We put the photos in chronological order from last year to this year.",
+      "example_cn": "我们把照片从去年到今年按时间顺序排列好。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 322,
+      "list_id": 1,
+      "word": "chronological",
+      "meaning": "adj. 按时间顺序的，按发生时间顺序排列的，按时间计算的（年龄）",
+      "phonetic": "/ˌkrɒnəˈlɒdʒɪkl/",
+      "synonyms": "in sequence, consecutive",
+      "antonyms": "",
+      "example_en": "We put the photos in chronological order from last year to this year.",
+      "example_cn": "我们把照片从去年到今年按时间顺序排列好。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 323,
+      "list_id": 11,
+      "word": "countenance",
+      "meaning": "n. 面容，脸色；v. 支持，赞同，容忍",
+      "phonetic": "/ˈkaʊntənəns/",
+      "synonyms": "support, condone",
+      "antonyms": "disapprove of",
+      "example_en": "Her soft countenance told us she was not angry anymore. Our teacher will not countenance cheating in tests.",
+      "example_cn": "她柔和的面容告诉我们她不再气愤了。老师绝不会容忍考试作弊。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 324,
+      "list_id": 1,
+      "word": "countenance",
+      "meaning": "n. 面容，脸色；v. 支持，赞同，容忍",
+      "phonetic": "/ˈkaʊntənəns/",
+      "synonyms": "support, condone",
+      "antonyms": "disapprove of",
+      "example_en": "Her soft countenance told us she was not angry anymore. Our teacher will not countenance cheating in tests.",
+      "example_cn": "她柔和的面容告诉我们她不再气愤了。老师绝不会容忍考试作弊。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 325,
+      "list_id": 11,
+      "word": "diminish",
+      "meaning": "v. 减少，降低，缩小",
+      "phonetic": "/dɪˈmɪnɪʃ/",
+      "synonyms": "lessen, decrease, dwindle",
+      "antonyms": "increase, enlarge, augment",
+      "example_en": "The noise in the playground will diminish after class ends.",
+      "example_cn": "下课后，操场上的喧闹声会逐渐减小。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 326,
+      "list_id": 1,
+      "word": "diminish",
+      "meaning": "v. 减少，降低，缩小",
+      "phonetic": "/dɪˈmɪnɪʃ/",
+      "synonyms": "lessen, decrease, dwindle",
+      "antonyms": "increase, enlarge, augment",
+      "example_en": "The noise in the playground will diminish after class ends.",
+      "example_cn": "下课后，操场上的喧闹声会逐渐减小。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 327,
+      "list_id": 11,
+      "word": "enchant",
+      "meaning": "v. 使陶醉，使着迷；对…施魔法（或念咒语）",
+      "phonetic": "/ɪnˈtʃɑːnt/",
+      "synonyms": "delight, thrill, bewitch",
+      "antonyms": "bore, nauseate, disgust",
+      "example_en": "The beautiful fairy tale will enchant every little kid listening to it.",
+      "example_cn": "这个优美的童话故事会让每一个倾听的小朋友着迷陶醉。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 328,
+      "list_id": 1,
+      "word": "enchant",
+      "meaning": "v. 使陶醉，使着迷；对…施魔法（或念咒语）",
+      "phonetic": "/ɪnˈtʃɑːnt/",
+      "synonyms": "delight, thrill, bewitch",
+      "antonyms": "bore, nauseate, disgust",
+      "example_en": "The beautiful fairy tale will enchant every little kid listening to it.",
+      "example_cn": "这个优美的童话故事会让每一个倾听的小朋友着迷陶醉。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 329,
+      "list_id": 11,
+      "word": "fluctuate",
+      "meaning": "v. （大小、数量、质量等）波动；（在…之间）起伏不定",
+      "phonetic": "/ˈflʌktʃueɪt/",
+      "synonyms": "waver, seesaw, oscillate",
+      "antonyms": "stay put, remain unchanged",
+      "example_en": "The temperature often fluctuates a lot in spring.",
+      "example_cn": "春天的气温常常大幅波动起伏。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 330,
+      "list_id": 1,
+      "word": "fluctuate",
+      "meaning": "v. （大小、数量、质量等）波动；（在…之间）起伏不定",
+      "phonetic": "/ˈflʌktʃueɪt/",
+      "synonyms": "waver, seesaw, oscillate",
+      "antonyms": "stay put, remain unchanged",
+      "example_en": "The temperature often fluctuates a lot in spring.",
+      "example_cn": "春天的气温常常大幅波动起伏。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 331,
+      "list_id": 11,
+      "word": "foster",
+      "meaning": "v. 培养，抚育；鼓励，促进；adj. 寄养的，代养的",
+      "phonetic": "/ˈfɒstə(r)/",
+      "synonyms": "support, nurture, cultivate",
+      "antonyms": "stifle, smother, quash, discourage",
+      "example_en": "Group work helps foster friendship between classmates. The foster girl gets lots of love from her new family.",
+      "example_cn": "小组合作有助于培养同学之间的友谊。这个寄养女孩在新家庭得到了许多关爱。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 332,
+      "list_id": 1,
+      "word": "foster",
+      "meaning": "v. 培养，抚育；鼓励，促进；adj. 寄养的，代养的",
+      "phonetic": "/ˈfɒstə(r)/",
+      "synonyms": "support, nurture, cultivate",
+      "antonyms": "stifle, smother, quash, discourage",
+      "example_en": "Group work helps foster friendship between classmates. The foster girl gets lots of love from her new family.",
+      "example_cn": "小组合作有助于培养同学之间的友谊。这个寄养女孩在新家庭得到了许多关爱。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 333,
+      "list_id": 11,
+      "word": "grovel",
+      "meaning": "v. 卑躬屈膝；趴伏、匍匐在地；沉溺于卑劣、不光彩的事",
+      "phonetic": "/ˈɡrɒvl/",
+      "synonyms": "crouch, cringe, wallow",
+      "antonyms": "",
+      "example_en": "You don't need to grovel just to ask someone for a small favour.",
+      "example_cn": "你不必为了请人帮个小忙就卑躬屈膝。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 334,
+      "list_id": 1,
+      "word": "grovel",
+      "meaning": "v. 卑躬屈膝；趴伏、匍匐在地；沉溺于卑劣、不光彩的事",
+      "phonetic": "/ˈɡrɒvl/",
+      "synonyms": "crouch, cringe, wallow",
+      "antonyms": "",
+      "example_en": "You don't need to grovel just to ask someone for a small favour.",
+      "example_cn": "你不必为了请人帮个小忙就卑躬屈膝。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 335,
+      "list_id": 11,
+      "word": "handicraft",
+      "meaning": "n. 手工艺品；手工艺",
+      "phonetic": "/ˈhændɪkrɑːft/",
+      "synonyms": "manual art, artisanship",
+      "antonyms": "machine-made goods",
+      "example_en": "We learned to make paper rabbits as a simple handicraft in art class.",
+      "example_cn": "我们在美术课上学习制作纸兔子作为一件简单的手工艺品。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 336,
+      "list_id": 1,
+      "word": "handicraft",
+      "meaning": "n. 手工艺品；手工艺",
+      "phonetic": "/ˈhændɪkrɑːft/",
+      "synonyms": "manual art, artisanship",
+      "antonyms": "machine-made goods",
+      "example_en": "We learned to make paper rabbits as a simple handicraft in art class.",
+      "example_cn": "我们在美术课上学习制作纸兔子作为一件简单的手工艺品。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 337,
+      "list_id": 11,
+      "word": "hilarious",
+      "meaning": "adj. 令人捧腹的，极其滑稽的",
+      "phonetic": "/hɪˈleərɪəs/",
+      "synonyms": "highly amusing, side-splitting",
+      "antonyms": "boring, dull, heartrending, humorless, stodgy",
+      "example_en": "My best friend told a hilarious joke that made us laugh hard.",
+      "example_cn": "我最好的朋友讲了一个令人捧腹的笑话，逗得我们大笑不止。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 338,
+      "list_id": 1,
+      "word": "hilarious",
+      "meaning": "adj. 令人捧腹的，极其滑稽的",
+      "phonetic": "/hɪˈleərɪəs/",
+      "synonyms": "highly amusing, side-splitting",
+      "antonyms": "boring, dull, heartrending, humorless, stodgy",
+      "example_en": "My best friend told a hilarious joke that made us laugh hard.",
+      "example_cn": "我最好的朋友讲了一个令人捧腹的笑话，逗得我们大笑不止。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 339,
+      "list_id": 11,
+      "word": "ignite",
+      "meaning": "v. 点燃，（使）燃烧；激起，激动",
+      "phonetic": "/ɪɡˈnaɪt/",
+      "synonyms": "inflame, light, kindle",
+      "antonyms": "quench, extinguish, douse, put out",
+      "example_en": "A small spark can ignite the dry leaves in the forest.",
+      "example_cn": "一点小小的火星就能点燃森林里的干树叶。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 340,
+      "list_id": 1,
+      "word": "ignite",
+      "meaning": "v. 点燃，（使）燃烧；激起，激动",
+      "phonetic": "/ɪɡˈnaɪt/",
+      "synonyms": "inflame, light, kindle",
+      "antonyms": "quench, extinguish, douse, put out",
+      "example_en": "A small spark can ignite the dry leaves in the forest.",
+      "example_cn": "一点小小的火星就能点燃森林里的干树叶。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 341,
+      "list_id": 11,
+      "word": "magnitude",
+      "meaning": "n. 巨大，重要性",
+      "phonetic": "/ˈmæɡnɪtjuːd/",
+      "synonyms": "extent, immensity",
+      "antonyms": "smallness, unimportance, insignificance",
+      "example_en": "We soon realized the magnitude of this difficult project.",
+      "example_cn": "我们很快意识到了这个艰巨项目的巨大规模与重要性。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 342,
+      "list_id": 1,
+      "word": "magnitude",
+      "meaning": "n. 巨大，重要性",
+      "phonetic": "/ˈmæɡnɪtjuːd/",
+      "synonyms": "extent, immensity",
+      "antonyms": "smallness, unimportance, insignificance",
+      "example_en": "We soon realized the magnitude of this difficult project.",
+      "example_cn": "我们很快意识到了这个艰巨项目的巨大规模与重要性。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 343,
+      "list_id": 11,
+      "word": "massive",
+      "meaning": "adj. 大量的，巨大的；大范围的，大规模的",
+      "phonetic": "/ˈmæsɪv/",
+      "synonyms": "bulky, immense",
+      "antonyms": "flimsy, frail, thin",
+      "example_en": "A massive rock blocked the narrow mountain path.",
+      "example_cn": "一块巨大的岩石挡住了狭窄的山路。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 344,
+      "list_id": 1,
+      "word": "massive",
+      "meaning": "adj. 大量的，巨大的；大范围的，大规模的",
+      "phonetic": "/ˈmæsɪv/",
+      "synonyms": "bulky, immense",
+      "antonyms": "flimsy, frail, thin",
+      "example_en": "A massive rock blocked the narrow mountain path.",
+      "example_cn": "一块巨大的岩石挡住了狭窄的山路。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 345,
+      "list_id": 11,
+      "word": "maternal",
+      "meaning": "adj. 母亲的，母性的，母亲般慈爱的",
+      "phonetic": "/məˈtɜːnl/",
+      "synonyms": "protective, sympathetic",
+      "antonyms": "paternal",
+      "example_en": "The cat showed strong maternal love for its little kittens.",
+      "example_cn": "这只猫对它的小猫们表现出强烈的母爱。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 346,
+      "list_id": 1,
+      "word": "maternal",
+      "meaning": "adj. 母亲的，母性的，母亲般慈爱的",
+      "phonetic": "/məˈtɜːnl/",
+      "synonyms": "protective, sympathetic",
+      "antonyms": "paternal",
+      "example_en": "The cat showed strong maternal love for its little kittens.",
+      "example_cn": "这只猫对它的小猫们表现出强烈的母爱。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 347,
+      "list_id": 11,
+      "word": "pall",
+      "meaning": "v. （因见或做得过多而）失去魅力，使人厌倦；n. 阴霾，浓密的云烟，遮蔽物，棺材罩布",
+      "phonetic": "/pɔːl/",
+      "synonyms": "bore, weary, gloom, shadow",
+      "antonyms": "intrigue, fascinate, light, brightness",
+      "example_en": "Playing the same game every day will pall quickly. Dark clouds cast a pall over the quiet town.",
+      "example_cn": "每天玩同样的游戏很快就会让人厌倦。乌云给宁静的小镇蒙上一层阴霾。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 348,
+      "list_id": 1,
+      "word": "pall",
+      "meaning": "v. （因见或做得过多而）失去魅力，使人厌倦；n. 阴霾，浓密的云烟，遮蔽物，棺材罩布",
+      "phonetic": "/pɔːl/",
+      "synonyms": "bore, weary, gloom, shadow",
+      "antonyms": "intrigue, fascinate, light, brightness",
+      "example_en": "Playing the same game every day will pall quickly. Dark clouds cast a pall over the quiet town.",
+      "example_cn": "每天玩同样的游戏很快就会让人厌倦。乌云给宁静的小镇蒙上一层阴霾。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 349,
+      "list_id": 11,
+      "word": "reputable",
+      "meaning": "adj. 有信誉的，值得信赖的",
+      "phonetic": "/ˈrepjətəbl/",
+      "synonyms": "reliable, respectable, trustworthy",
+      "antonyms": "shady, unsavory, questionable, notorious",
+      "example_en": "You should buy books from a reputable online shop.",
+      "example_cn": "你应该从有信誉、值得信赖的网店买书。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 350,
+      "list_id": 1,
+      "word": "reputable",
+      "meaning": "adj. 有信誉的，值得信赖的",
+      "phonetic": "/ˈrepjətəbl/",
+      "synonyms": "reliable, respectable, trustworthy",
+      "antonyms": "shady, unsavory, questionable, notorious",
+      "example_en": "You should buy books from a reputable online shop.",
+      "example_cn": "你应该从有信誉、值得信赖的网店买书。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 351,
+      "list_id": 11,
+      "word": "revere",
+      "meaning": "v. 尊敬，崇敬，敬畏",
+      "phonetic": "/rɪˈvɪə(r)/",
+      "synonyms": "esteem, cherish",
+      "antonyms": "scorn, disdain, mock",
+      "example_en": "We revere those people who help others without asking for reward.",
+      "example_cn": "我们敬仰那些不求回报、乐于助人的人。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 352,
+      "list_id": 1,
+      "word": "revere",
+      "meaning": "v. 尊敬，崇敬，敬畏",
+      "phonetic": "/rɪˈvɪə(r)/",
+      "synonyms": "esteem, cherish",
+      "antonyms": "scorn, disdain, mock",
+      "example_en": "We revere those people who help others without asking for reward.",
+      "example_cn": "我们敬仰那些不求回报、乐于助人的人。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 353,
+      "list_id": 11,
+      "word": "saga",
+      "meaning": "n. 传奇故事；长篇记述，一连串经历的讲述",
+      "phonetic": "/ˈsɑːɡə/",
+      "synonyms": "heroic tale, epic, chronicle",
+      "antonyms": "short anecdote",
+      "example_en": "My grandma told us a saga about her childhood in the countryside.",
+      "example_cn": "奶奶给我们讲述了一段关于她在乡下童年的长篇传奇故事。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 354,
+      "list_id": 1,
+      "word": "saga",
+      "meaning": "n. 传奇故事；长篇记述，一连串经历的讲述",
+      "phonetic": "/ˈsɑːɡə/",
+      "synonyms": "heroic tale, epic, chronicle",
+      "antonyms": "short anecdote",
+      "example_en": "My grandma told us a saga about her childhood in the countryside.",
+      "example_cn": "奶奶给我们讲述了一段关于她在乡下童年的长篇传奇故事。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 355,
+      "list_id": 11,
+      "word": "stodgy",
+      "meaning": "adj. 乏味的；古板保守的；滞涩的",
+      "phonetic": "/ˈstɒdʒi/",
+      "synonyms": "stuffy, tiresome, blah",
+      "antonyms": "forward-looking, avant-garde, progressive",
+      "example_en": "Some people think old rules are stodgy and not useful now.",
+      "example_cn": "有些人认为旧规矩太古板乏味，现在已经不实用了。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
+    },
+    {
+      "id": 356,
+      "list_id": 1,
+      "word": "stodgy",
+      "meaning": "adj. 乏味的；古板保守的；滞涩的",
+      "phonetic": "/ˈstɒdʒi/",
+      "synonyms": "stuffy, tiresome, blah",
+      "antonyms": "forward-looking, avant-garde, progressive",
+      "example_en": "Some people think old rules are stodgy and not useful now.",
+      "example_cn": "有些人认为旧规矩太古板乏味，现在已经不实用了。",
+      "wrong_count": 0,
+      "correct_count": 0,
+      "mastered": 0,
+      "created_at": "2026-12-17 10:15:00"
     }
   ]
 }
