@@ -152,8 +152,12 @@ function setEdgeToken(token) {
             sessionStorage.setItem(EDGE_TOKEN_KEY, token);
             localStorage.setItem(EDGE_TOKEN_KEY, token);
         } else {
+            const curTabTok = sessionStorage.getItem(EDGE_TOKEN_KEY) || '';
             sessionStorage.removeItem(EDGE_TOKEN_KEY);
-            localStorage.removeItem(EDGE_TOKEN_KEY);
+            const sharedTok = localStorage.getItem(EDGE_TOKEN_KEY) || '';
+            if (!curTabTok || sharedTok === curTabTok) {
+                localStorage.removeItem(EDGE_TOKEN_KEY);
+            }
         }
     } catch (e) {}
 }
@@ -932,19 +936,24 @@ function parseAdminBatchText(rawText) {
 
 function requireAdminSession() {
     let uname = (getSessionUsername() || '').toLowerCase();
-    if (uname !== ADMIN_USERNAME && getEdgeUrl() && getEdgeToken()) {
-        // Recover admin session label cleanly from verified Edge JWT claim if local key was cleared
+    if (getEdgeUrl()) {
+        const tok = getEdgeToken();
+        if (!tok) throw new Error('登录状态已失效，请重新登录管理员账号');
         try {
-            const parts = getEdgeToken().split('.');
+            const parts = tok.split('.');
             if (parts.length === 3) {
                 const pad = '='.repeat((4 - (parts[1].length % 4)) % 4);
                 const claims = JSON.parse(atob((parts[1] + pad).replace(/-/g, '+').replace(/_/g, '/')));
-                if (claims && claims.is_admin) {
-                    uname = ADMIN_USERNAME;
-                    setSessionUsername(claims.display_name || ADMIN_USERNAME);
+                if (!claims || !claims.is_admin) {
+                    throw new Error('当前浏览器已切换为其他账号，请刷新页面或重新登录管理员账号');
                 }
+                uname = ADMIN_USERNAME;
+                setSessionUsername(claims.display_name || ADMIN_USERNAME);
+                return;
             }
-        } catch (e) {}
+        } catch (e) {
+            if (e && e.message && e.message.includes('切换')) throw e;
+        }
     }
     if (uname !== ADMIN_USERNAME) {
         throw new Error('权限不足：仅管理员可访问此功能');
@@ -982,6 +991,12 @@ const API = {
                 }
                 const uname = res.user.username;
                 const key = uname.toLowerCase();
+                // Pin this tab's verified JWT into sessionStorage so logging into another account
+                // in a second browser tab can NEVER overwrite this tab's active admin/teacher/student token!
+                const activeTok = getEdgeToken();
+                if (activeTok) {
+                    try { sessionStorage.setItem(EDGE_TOKEN_KEY, activeTok); } catch (e) {}
+                }
                 setSessionUsername(uname);
                 if (!opts.light && !res.user.is_admin && !res.user.is_teacher && res.data) {
                     const accounts = loadLocalAccounts();

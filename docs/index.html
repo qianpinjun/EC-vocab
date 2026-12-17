@@ -23,6 +23,9 @@
     (function () {
         try {
             var tok = sessionStorage.getItem('ec_edge_jwt_v1') || localStorage.getItem('ec_edge_jwt_v1') || '';
+            if (tok && !sessionStorage.getItem('ec_edge_jwt_v1')) {
+                sessionStorage.setItem('ec_edge_jwt_v1', tok);
+            }
             var usr = sessionStorage.getItem('ec_current_user_v2') || localStorage.getItem('ec_current_user_v2') || '';
             if (tok || usr) {
                 document.documentElement.classList.add('ec-auth-checking');
@@ -2115,7 +2118,7 @@ dialogue 对话，对白"></textarea>
     <script defer src="./js/cloud_config.js?v=20261217c"></script>
     <script defer src="./js/question_bank.js?v=20261217a"></script>
     <script defer src="./js/story_ai.js?v=20261217a"></script>
-    <script defer src="./js/api.js?v=20261217b"></script>
+    <script defer src="./js/api.js?v=20261217e"></script>
     <script defer src="./js/vocab.js?v=20261205c"></script>
     <script defer src="./js/vocab_games.js?v=20261215c"></script>
     <script defer src="./js/quiz.js?v=20261214d"></script>
