@@ -951,6 +951,49 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         r_unblocked = self.app.test_client().get('/api/auth/reg_policy', headers={'X-Forwarded-For': bad_ip})
         self.assertEqual(r_unblocked.status_code, 200)
 
+    # ------------------------------------------------------------------
+    # Admin Rename Class Function & RBAC Protection
+    # ------------------------------------------------------------------
+    def test_16_admin_rename_class(self):
+        self._login(self.client_admin, 'admin', os.environ['ADMIN_PASSWORD'])
+        c1_id = self.client_admin.post('/api/admin/classes', json={'name': 'Old Class Alpha'}).get_json()['class_id']
+        c2_id = self.client_admin.post('/api/admin/classes', json={'name': 'Other Class Beta'}).get_json()['class_id']
+
+        self.client_admin.post('/api/admin/teachers', json={
+            'username': 'ren_teacher', 'password': 'TeachPass99!', 'class_id': c1_id,
+        })
+        s_id = self._register(self.client_a, 'ren_student', 'StuPass123!', 'ren@school.edu').get_json()['user']['id']
+        self.client_admin.post('/api/admin/classes/assign_student', json={'student_id': s_id, 'class_id': c1_id})
+
+        c_t = self.app.test_client()
+        self.assertEqual(self._login(c_t, 'ren_teacher', 'TeachPass99!').status_code, 200)
+
+        # 1. Student & Teacher are strictly forbidden from renaming classes (403)
+        self.assertEqual(self.client_a.post('/api/admin/classes/rename', json={'class_id': c1_id, 'name': 'Hacked'}).status_code, 403)
+        self.assertEqual(c_t.post('/api/admin/classes/rename', json={'class_id': c1_id, 'name': 'TeacherRename'}).status_code, 403)
+
+        # 2. Validation: empty, >60 chars, duplicate (case-insensitive), non-existent class -> 400
+        self.assertEqual(self.client_admin.post('/api/admin/classes/rename', json={'class_id': c1_id, 'name': '   '}).status_code, 400)
+        self.assertEqual(self.client_admin.post('/api/admin/classes/rename', json={'class_id': c1_id, 'name': 'X' * 61}).status_code, 400)
+        self.assertEqual(self.client_admin.post('/api/admin/classes/rename', json={'class_id': c1_id, 'name': 'other class beta'}).status_code, 400)
+        self.assertEqual(self.client_admin.post('/api/admin/classes/rename', json={'class_id': 999999, 'name': 'Ghost'}).status_code, 400)
+
+        # 3. Admin renames Class 1 cleanly -> reflected in /admin/classes, /admin/overview, and Teacher overview!
+        r_ok = self.client_admin.post('/api/admin/classes/rename', json={'class_id': c1_id, 'name': 'G8-4/5/6 S班 (Ms. Monica)'})
+        self.assertEqual(r_ok.status_code, 200)
+        body = r_ok.get_json()
+        self.assertTrue(body['success'])
+        self.assertEqual(body['name'], 'G8-4/5/6 S班 (Ms. Monica)')
+
+        classes_after = self.client_admin.get('/api/admin/classes').get_json()['classes']
+        c1_row = next(c for c in classes_after if c['id'] == c1_id)
+        self.assertEqual(c1_row['name'], 'G8-4/5/6 S班 (Ms. Monica)')
+        c2_row = next(c for c in classes_after if c['id'] == c2_id)
+        self.assertEqual(c2_row['name'], 'Other Class Beta')
+
+        t_ov = c_t.get('/api/teacher/overview').get_json()
+        self.assertEqual(t_ov['active_class_name'], 'G8-4/5/6 S班 (Ms. Monica)')
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

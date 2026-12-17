@@ -1054,6 +1054,24 @@ class ClassModel:
             return cur.lastrowid
 
     @staticmethod
+    def rename_class(class_id, new_name):
+        cid = int(class_id)
+        name = (new_name or '').strip()
+        if not name or len(name) > 60:
+            raise ValueError("班级名称不能为空且不超过 60 字")
+        with db_cursor() as cur:
+            cur.execute("SELECT id, name FROM classes WHERE id = ?", (cid,))
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("班级不存在")
+            old_name = row['name']
+            cur.execute("SELECT id FROM classes WHERE LOWER(name) = LOWER(?) AND id != ?", (name, cid))
+            if cur.fetchone():
+                raise ValueError("该班级名称已被其他班级使用")
+            cur.execute("UPDATE classes SET name = ? WHERE id = ?", (name, cid))
+            return {'class_id': cid, 'name': name, 'old_name': old_name}
+
+    @staticmethod
     def assign_teacher(class_id, teacher_user_id=None):
         cid = int(class_id)
         tid = int(teacher_user_id) if teacher_user_id not in (None, '', 0, '0') else None

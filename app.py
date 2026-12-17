@@ -1079,6 +1079,17 @@ def api_admin_create_class():
         return jsonify({'success': False, 'error': str(e)}), 400
 
 
+@app.route('/api/admin/classes/rename', methods=['POST'])
+@admin_required
+def api_admin_rename_class():
+    data = request.get_json(silent=True) or {}
+    try:
+        res = ClassModel.rename_class(data.get('class_id'), data.get('name', ''))
+        return jsonify({'success': True, **res, 'message': f"班级已重命名为「{res['name']}」"})
+    except (ValueError, TypeError) as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+
+
 @app.route('/api/admin/classes/assign_teacher', methods=['POST'])
 @admin_required
 def api_admin_assign_teacher():

@@ -2303,6 +2303,13 @@ const API = {
                 body: JSON.stringify({ name, teacher_id: teacherId || null })
             });
         },
+        async renameClass(classId, name) {
+            requireAdminSession();
+            return await edgeFetch('/admin/classes/rename', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, name })
+            });
+        },
         async assignTeacher(classId, teacherId = null) {
             requireAdminSession();
             return await edgeFetch('/admin/classes/assign_teacher', {

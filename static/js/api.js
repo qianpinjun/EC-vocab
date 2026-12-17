@@ -436,6 +436,12 @@ const API = {
                 body: JSON.stringify({ name, teacher_id: teacherId || null })
             });
         },
+        async renameClass(classId, name) {
+            return await fetchJson('/admin/classes/rename', {
+                method: 'POST',
+                body: JSON.stringify({ class_id: classId, name })
+            });
+        },
         async assignTeacher(classId, teacherId = null) {
             return await fetchJson('/admin/classes/assign_teacher', {
                 method: 'POST',

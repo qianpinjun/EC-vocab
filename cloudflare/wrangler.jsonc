@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ec-vocab-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-17",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ec-vocab-prod",
+      "database_id": "a144a8e8-bb36-4ea1-b788-36049b3abc07"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "ec-api.checkriver.com",
+      "custom_domain": true
+    }
+  ]
+}

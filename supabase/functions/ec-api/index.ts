@@ -2721,6 +2721,45 @@ Deno.serve(async (req: Request) => {
         return jsonResp(req, { success: true, class_id: Number(inserted.id), message: '班级创建成功' });
       }
 
+      // ---- POST /admin/classes/rename (Admin Rename Class) ----
+      if (req.method === 'POST' && path === '/admin/classes/rename') {
+        const body = await req.json().catch(() => ({}));
+        const cid = Number(body.class_id);
+        const name = String(body.name || '').trim();
+        if (!Number.isFinite(cid) || cid <= 0) {
+          return jsonResp(req, { success: false, error: '无效的班级 ID' }, 400);
+        }
+        if (!name || name.length > 60) {
+          return jsonResp(req, { success: false, error: '班级名称不能为空且不超过 60 字' }, 400);
+        }
+        const [{ data: cls }, { data: dup }] = await Promise.all([
+          supabase.from('ec_classes').select('id, name').eq('id', cid).maybeSingle(),
+          supabase.from('ec_classes').select('id, name').ilike('name', name).maybeSingle(),
+        ]);
+        if (!cls) return jsonResp(req, { success: false, error: '班级不存在' }, 404);
+        if (dup && Number(dup.id) !== cid) {
+          return jsonResp(req, { success: false, error: '该班级名称已被其他班级使用' }, 400);
+        }
+        const oldName = String(cls.name || '');
+        const { error: updErr } = await supabase.from('ec_classes').update({ name }).eq('id', cid);
+        if (updErr) return jsonResp(req, { success: false, error: '重命名班级失败' }, 400);
+        try {
+          const allFiles = await readHubFilesIndex();
+          let fileChanged = false;
+          for (const f of allFiles) {
+            if (Number(f?.class_id || 0) === cid && f.class_name !== name) {
+              f.class_name = name;
+              fileChanged = true;
+            }
+          }
+          if (fileChanged) await writeHubFilesIndex(allFiles);
+        } catch {
+          // Non-blocking metadata refresh
+        }
+        await writeAudit(sess.sub, 'rename_class', `${cid}:${oldName}->${name}`, req);
+        return jsonResp(req, { success: true, class_id: cid, name, old_name: oldName, message: `班级已重命名为「${name}」` });
+      }
+
       // ---- POST /admin/classes/assign_teacher ----
       if (req.method === 'POST' && path === '/admin/classes/assign_teacher') {
         const body = await req.json().catch(() => ({}));

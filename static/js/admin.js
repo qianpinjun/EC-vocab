@@ -861,7 +861,10 @@ const AdminModule = {
                                 <span><i class="fa-solid fa-bullhorn"></i> ${c.announcement_count || 0} 条公告</span>
                             </div>
                         </div>
-                        <button type="button" class="btn-mini is-danger" data-del-cls="${this.esc(c.id)}" data-cls-name="${this.esc(c.name)}">删除</button>
+                        <div style="display:flex; gap:0.35rem; flex-shrink:0;">
+                            <button type="button" class="btn-mini" data-rename-cls="${this.esc(c.id)}" data-cls-name="${this.esc(c.name)}">改名</button>
+                            <button type="button" class="btn-mini is-danger" data-del-cls="${this.esc(c.id)}" data-cls-name="${this.esc(c.name)}">删除</button>
+                        </div>
                     </div>
                     <div class="admin-class-teacher-row">
                         <label>任课教师</label>
@@ -898,6 +901,64 @@ const AdminModule = {
                     this.renderClassesGrid();
                     const q = (document.getElementById('adminStudentGroupSearch')?.value || '').trim().toLowerCase();
                     this.renderStudentGroupingTable(q);
+                    showToast(err.message, 'error');
+                }
+            });
+        });
+
+        grid.querySelectorAll('button[data-rename-cls]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const cid = btn.getAttribute('data-rename-cls');
+                const oldName = btn.getAttribute('data-cls-name') || '';
+                const input = prompt(`重命名班级「${oldName}」（不超过 60 字）：`, oldName);
+                if (input === null) return;
+                const nextName = input.trim();
+                if (!nextName) {
+                    showToast('班级名称不能为空', 'error');
+                    return;
+                }
+                if (nextName.length > 60) {
+                    showToast('班级名称不能超过 60 字', 'error');
+                    return;
+                }
+                if (nextName === oldName) return;
+
+                const clsObj = this.classesData.classes.find(c => String(c.id) === String(cid));
+                const prevStudents = this.classesData.students.map(s => ({ id: s.id, class_name: s.class_name }));
+                const prevAccounts = this.accounts.map(a => ({ id: a.id, class_name: a.class_name }));
+
+                // 0ms optimistic update across class cards, dropdowns, student grouping & accounts overview
+                if (clsObj) clsObj.name = nextName;
+                this.classesData.students.forEach(s => {
+                    if (String(s.class_id || '') === String(cid)) s.class_name = nextName;
+                });
+                this.accounts.forEach(a => {
+                    if (String(a.class_id || '') === String(cid)) a.class_name = nextName;
+                });
+                this.populateClassTeacherSelects();
+                this.renderClassesGrid();
+                const q = (document.getElementById('adminStudentGroupSearch')?.value || '').trim().toLowerCase();
+                this.renderStudentGroupingTable(q);
+                const aq = (document.getElementById('adminAccountSearch')?.value || '').trim().toLowerCase();
+                this.renderAccountsTable(aq);
+
+                try {
+                    const res = await API.admin.renameClass(cid, nextName);
+                    showToast(res.message || `班级已重命名为「${nextName}」`, 'success');
+                } catch (err) {
+                    if (clsObj) clsObj.name = oldName;
+                    prevStudents.forEach(ps => {
+                        const s = this.classesData.students.find(x => String(x.id) === String(ps.id));
+                        if (s) s.class_name = ps.class_name;
+                    });
+                    prevAccounts.forEach(pa => {
+                        const a = this.accounts.find(x => String(x.id) === String(pa.id));
+                        if (a) a.class_name = pa.class_name;
+                    });
+                    this.populateClassTeacherSelects();
+                    this.renderClassesGrid();
+                    this.renderStudentGroupingTable(q);
+                    this.renderAccountsTable(aq);
                     showToast(err.message, 'error');
                 }
             });
