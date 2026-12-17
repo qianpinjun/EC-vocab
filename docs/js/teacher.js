@@ -262,7 +262,7 @@ const TeacherModule = {
             if (s.anti_addiction_ban_until && Date.parse(s.anti_addiction_ban_until) > Date.now()) {
                 trkBadges.push('<span class="track-alert-pill is-speed" title="正在 10 分钟防沉迷冷却中">🔒 防沉迷冷却中</span>');
             } else if (s.anti_addiction_ban_count > 0) {
-                trkBadges.push(`<span class="track-alert-pill is-game" title="30 分钟防沉迷抽测未达 60% 触发 10 分钟封禁">🛡️ 防沉迷封禁×${s.anti_addiction_ban_count}</span>`);
+                trkBadges.push(`<span class="track-alert-pill is-game" title="30 分钟防沉迷抽测未达 80% 触发 10 分钟封禁">🛡️ 防沉迷封禁×${s.anti_addiction_ban_count}</span>`);
             }
             const trkHtml = trkBadges.length ? `<div style="display:flex; gap:0.3rem; flex-wrap:wrap; margin-top:0.25rem;">${trkBadges.join('')}</div>` : '';
             return `

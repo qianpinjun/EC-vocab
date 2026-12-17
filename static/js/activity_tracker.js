@@ -12,9 +12,9 @@ const ActivityTracker = {
     IDLE_TIMEOUT_SEC: 15 * 60,     // 15 minutes doing nothing -> counted once (never double-counted) & auto-logout
     WEB_OVERTIME_SEC: 60 * 60,     // 1 hour on the web -> alert + teacher/admin flag
     GAME_OVERTIME_SEC: 30 * 60,    // 30 minutes playing games -> alert + teacher/admin flag
-    AA_CHECK_INTERVAL_SEC: 30 * 60,// Every 30 minutes -> mandatory 10-question review quiz (>=60% or 10m ban)
+    AA_CHECK_INTERVAL_SEC: 30 * 60,// Every 30 minutes -> mandatory 10-question review quiz (>=80% or 10m ban)
     AA_QUESTION_COUNT: 10,
-    AA_PASS_SCORE: 6,              // 60% of 10 questions
+    AA_PASS_SCORE: 8,              // 80% of 10 questions
     FIRST_CHECKPOINT_SEC: 20,      // Early checkpoint at 20s so short Safari/WeChat visits never show 0s
     CHECKPOINT_INTERVAL_SEC: 60,   // Ongoing silent server checkpoint every 60s
 
@@ -224,7 +224,7 @@ const ActivityTracker = {
             this._flushToServer('over_30m_game_alert');
         }
 
-        // 4.5 Anti-Addiction 30-minute active study check (every 30m -> 10 questions, >=60% to pass or 10m ban!)
+        // 4.5 Anti-Addiction 30-minute active study check (every 30m -> 10 questions, >=80% to pass or 10m ban!)
         const studyMilestone = Math.floor(this.activeSeconds / this.AA_CHECK_INTERVAL_SEC);
         if (studyMilestone > this.aaVerifiedMilestone && !this.aaCheckActive) {
             this.triggerAntiAddictionCheck(studyMilestone);
@@ -533,7 +533,7 @@ const ActivityTracker = {
 
         if (fill) fill.style.width = `${pct}%`;
         if (pTxt) pTxt.textContent = `第 ${this.aaIndex + 1} / ${total} 题`;
-        if (sTxt) sTxt.innerHTML = `当前答对 <b>${this.aaScore}</b> 题（达标线 ${this.AA_PASS_SCORE} 题 / 60%）`;
+        if (sTxt) sTxt.innerHTML = `当前答对 <b>${this.aaScore}</b> 题（达标线 ${this.AA_PASS_SCORE} 题 / 80%）`;
         if (badge) badge.textContent = q.tag || '复习抽测';
         if (promptEl) promptEl.textContent = q.prompt;
         if (fb) fb.style.display = 'none';
@@ -624,7 +624,7 @@ const ActivityTracker = {
         const total = this.aaQuestions.length || this.AA_QUESTION_COUNT;
         const score = this.aaScore;
         const pct = Math.round((score / total) * 100);
-        const passed = pct >= 60;
+        const passed = pct >= 80;
 
         const fill = document.getElementById('aaProgressFill');
         if (fill) fill.style.width = '100%';
@@ -660,7 +660,7 @@ const ActivityTracker = {
             }
         } else {
             if (iconEl) iconEl.innerHTML = '<i class="fa-solid fa-shield-xmark" style="color:#b91c1c;"></i>';
-            if (titleEl) titleEl.textContent = `未达标（${score} / ${total} · ${pct}% < 60%）`;
+            if (titleEl) titleEl.textContent = `未达标（${score} / ${total} · ${pct}% < 80%）`;
             if (descEl) descEl.textContent = '为了保护视力与学习效率，已触发防沉迷强制休息 10 分钟，系统正在为您退出登录，10 分钟后可重新登录继续学习。';
             if (contBtn) contBtn.style.display = 'none';
 
@@ -682,7 +682,7 @@ const ActivityTracker = {
                 this._clearPersistedSession();
                 try { if (window.API && API.auth) await API.auth.logout(); } catch (e) {}
                 if (typeof window.forceSessionLogout === 'function') {
-                    window.forceSessionLogout(`防沉迷抽测未达 60%（得分 ${score}/${total}），请休息 10 分钟后再登录！`);
+                    window.forceSessionLogout(`防沉迷抽测未达 80%（得分 ${score}/${total}），请休息 10 分钟后再登录！`);
                 }
                 this.renderLoginCooldownBanner();
             }, 2400);
@@ -714,7 +714,7 @@ const ActivityTracker = {
             const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
             const ss = String(remSec % 60).padStart(2, '0');
             banner.style.display = 'block';
-            txt.innerHTML = `上次 30 分钟复习抽测未达 60%，已进入 10 分钟防沉迷休息冷却。剩余时间：<b>${mm}:${ss}</b>（期间无法登录，请先离开屏幕休息一下）。`;
+            txt.innerHTML = `上次 30 分钟复习抽测未达 80%，已进入 10 分钟防沉迷休息冷却。剩余时间：<b>${mm}:${ss}</b>（期间无法登录，请先离开屏幕休息一下）。`;
         };
         tickBanner();
         const raw = localStorage.getItem('ec_aa_ban_until_v1') || '';

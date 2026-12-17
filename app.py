@@ -360,7 +360,7 @@ def api_auth_login():
             'anti_addiction_banned': True,
             'ban_until': active_ban['ban_until'],
             'remaining_seconds': rem,
-            'error': f'防沉迷冷却中：上次 30 分钟复习抽测未达 60%，请休息 {rem_txt} 后再登录！',
+            'error': f'防沉迷冷却中：上次 30 分钟复习抽测未达 80%，请休息 {rem_txt} 后再登录！',
         }), 403
 
     rate_limiter.reset(user_key)

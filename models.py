@@ -1845,7 +1845,7 @@ class TrackingModel:
         score = max(0, min(100, int(score or 0)))
         total = max(1, min(100, int(total or 10)))
         pct = round((score / total) * 100)
-        passed = (str(action) == 'pass') and pct >= 60
+        passed = (str(action) == 'pass') and pct >= 80
         if passed:
             AdminModel.record_login_log(user_id, username, 'anti_addiction_pass', ip_address, device_label, user_agent, success=True)
             return {'banned': False, 'score': score, 'total': total, 'pct': pct}

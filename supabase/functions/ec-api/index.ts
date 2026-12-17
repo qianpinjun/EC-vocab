@@ -1806,7 +1806,7 @@ Deno.serve(async (req: Request) => {
           anti_addiction_banned: true,
           ban_until: aaBan.banUntil,
           remaining_seconds: aaBan.remainingSec,
-          error: `防沉迷冷却中：上次 30 分钟复习抽测未达 60%，请休息 ${fmtBanRemain(aaBan.remainingSec)} 后再登录！`,
+          error: `防沉迷冷却中：上次 30 分钟复习抽测未达 80%，请休息 ${fmtBanRemain(aaBan.remainingSec)} 后再登录！`,
         }, 403);
       }
 
@@ -2220,7 +2220,7 @@ Deno.serve(async (req: Request) => {
       return jsonResp(req, { success: true });
     }
 
-    // ---- POST /student/anti_addiction (30-min 10-question verification result -> >=60% pass or 10-min server ban) ----
+    // ---- POST /student/anti_addiction (30-min 10-question verification result -> >=80% pass or 10-min server ban) ----
     if (req.method === 'POST' && path === '/student/anti_addiction') {
       const sess = await getAuthSession(req);
       if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
@@ -2230,7 +2230,7 @@ Deno.serve(async (req: Request) => {
       const score = Math.max(0, Math.min(100, Math.round(Number(body.score || 0))));
       const total = Math.max(1, Math.min(100, Math.round(Number(body.total || 10))));
       const pct = Math.round((score / total) * 100);
-      const passed = (String(body.action || '') === 'pass') && pct >= 60;
+      const passed = (String(body.action || '') === 'pass') && pct >= 80;
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
@@ -2254,7 +2254,7 @@ Deno.serve(async (req: Request) => {
         return jsonResp(req, { success: true, banned: false, score, total, pct });
       }
 
-      // Failed (< 60%) -> Enforce 10-minute server-side cooldown ban!
+      // Failed (< 80%) -> Enforce 10-minute server-side cooldown ban!
       const banUntilIso = new Date(nowMs + 10 * 60 * 1000).toISOString();
       d.anti_addiction_ban_until = banUntilIso;
       alertLog.unshift({
