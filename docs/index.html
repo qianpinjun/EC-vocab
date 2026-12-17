@@ -10,7 +10,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./img/apple-touch-icon.png?v=20261210c">
     <meta name="theme-color" content="#1b4332">
     <link rel="stylesheet" href="./css/style.css?v=20261216d">
-    <link rel="preconnect" href="https://ec-api.checkriver.com" crossorigin>
+    <link rel="preconnect" href="https://lwotolrdwhplsbeyvohn.supabase.co" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
@@ -38,7 +38,7 @@
                     }
                 }
                 if (!expired) {
-                    window.__EC_PREFETCH_AUTH__ = fetch('https://ec-api.checkriver.com/auth/status?boot=1', {
+                    window.__EC_PREFETCH_AUTH__ = fetch('https://lwotolrdwhplsbeyvohn.supabase.co/functions/v1/ec-api/auth/status?boot=1', {
                         method: 'GET',
                         headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' }
                     }).then(function (r) {
@@ -2112,7 +2112,7 @@ dialogue 对话，对白"></textarea>
 
     <!-- Scripts (Deferred for non-blocking parallel download & exact execution order) -->
     <script defer src="./js/seed_data.js?v=20261217a"></script>
-    <script defer src="./js/cloud_config.js?v=20261217b"></script>
+    <script defer src="./js/cloud_config.js?v=20261217c"></script>
     <script defer src="./js/question_bank.js?v=20261217a"></script>
     <script defer src="./js/story_ai.js?v=20261217a"></script>
     <script defer src="./js/api.js?v=20261217b"></script>
