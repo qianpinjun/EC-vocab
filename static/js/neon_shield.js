@@ -38,7 +38,7 @@
             /github\s+copilot/i, /\bcopilot\b/i
         ]],
         ['Cursor', [
-            /\bcursor(?:\.sh|\.com|\s+ai)?\b/i
+            /\bcursor\.(?:sh|com)\b/i, /\bcursor\s+ai\b/i
         ]],
         ['Windsurf', [
             /\bwindsurf\b/i, /\bcodeium\b/i
@@ -202,13 +202,9 @@
                         attachNode('authGate');
                     }
                     const cs = window.getComputedStyle(gate);
-                    if (
-                        gate.hidden ||
-                        gate.style.display === 'none' ||
-                        cs.display === 'none' ||
-                        cs.visibility === 'hidden' ||
-                        parseFloat(cs.opacity || '1') < 0.25
-                    ) {
+                    // Silently restore if CSS/extension hid #authGate, without false-positive popups on animations/extensions;
+                    // only trigger popup if #authGate was explicitly removed from DOM or explicitly inline-hidden via F12 (display:none).
+                    if (gate.hidden || gate.style.display === 'none') {
                         violated = true;
                         violationReason = violationReason || 'F12 Login Gate Concealment Intercepted';
                         gate.hidden = false;
@@ -216,13 +212,15 @@
                         gate.style.setProperty('visibility', 'visible', 'important');
                         gate.style.setProperty('opacity', '1', 'important');
                         gate.style.setProperty('pointer-events', 'auto', 'important');
+                    } else if (cs.display === 'none' || cs.visibility === 'hidden') {
+                        // Silent self-heal (never pop up on boot splash / browser extension CSS glitches)
+                        gate.style.setProperty('display', 'block', 'important');
+                        gate.style.setProperty('visibility', 'visible', 'important');
                     }
                     const card = gate.querySelector('.auth-card');
                     if (card) {
                         const ccs = window.getComputedStyle(card);
-                        if (card.hidden || ccs.display === 'none' || ccs.visibility === 'hidden' || parseFloat(ccs.opacity || '1') < 0.25) {
-                            violated = true;
-                            violationReason = violationReason || 'F12 Login Card Tampering Intercepted';
+                        if (card.hidden || card.style.display === 'none' || ccs.display === 'none' || ccs.visibility === 'hidden') {
                             card.hidden = false;
                             card.style.setProperty('display', 'block', 'important');
                             card.style.setProperty('visibility', 'visible', 'important');
@@ -482,6 +480,8 @@
 
     function handleServerPayload(data) {
         if (data && data.neon_easter_egg) {
+            // Never jump-scare an authenticated admin during normal console operations
+            if (_auth.loggedIn && _auth.isAdmin) return false;
             showEasterEgg({
                 message: data.easter_egg_message || undefined,
                 aiName: data.detected_ai || null,
@@ -565,9 +565,11 @@
             }
         } catch (e) {}
 
-        // Intercept pasted exploit / AI-generated hack scripts anywhere on the page
+        // Intercept pasted exploit scripts ONLY inside login/register auth forms (never block teacher/student notes or study content!)
         document.addEventListener('paste', (e) => {
             try {
+                const target = e.target;
+                if (!target || !target.closest || !target.closest('#authGate')) return;
                 const pasted = (e.clipboardData || window.clipboardData)?.getData('text') || '';
                 if (pasted && inspectTextAndTrigger(pasted, 'Pasted Exploit Script')) {
                     e.preventDefault();
@@ -598,12 +600,14 @@
                             ) {
                                 continue;
                             }
+                            // Only block injected scripts that match an ACTUAL exploit/bypass pattern
+                            // (never false-trigger on browser extensions mentioning words like "copilot" or "cursor"!)
                             const code = node.textContent || src || '';
-                            const ai = detectAI(code);
                             const atk = detectAttack(code);
-                            if (ai || atk) {
+                            if (atk) {
+                                const ai = detectAI(code);
                                 node.remove();
-                                showEasterEgg({ reason: ai ? `Injected AI Script (${ai})` : atk, aiName: ai });
+                                showEasterEgg({ reason: ai ? `Injected AI Exploit (${ai})` : atk, aiName: ai });
                                 return;
                             }
                         }
