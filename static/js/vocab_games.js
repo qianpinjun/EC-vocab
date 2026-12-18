@@ -54,10 +54,12 @@ const VocabGamesModule = {
     },
 
     isPlayingGame() {
-        const viewQuiz = document.getElementById('viewQuiz');
+        const vocabWs = document.getElementById('vocabWorkspace');
+        const tabQuiz = document.getElementById('tabQuiz');
         const gamesPanel = document.getElementById('quizGamesPanel');
         const visible = Boolean(
-            viewQuiz && viewQuiz.classList.contains('active') &&
+            vocabWs && vocabWs.style.display !== 'none' &&
+            tabQuiz && tabQuiz.classList.contains('active') &&
             gamesPanel && gamesPanel.style.display !== 'none'
         );
         if (!visible) return false;

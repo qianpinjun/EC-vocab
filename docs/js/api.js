@@ -274,8 +274,12 @@ function setSessionUsername(username) {
             sessionStorage.setItem(SESSION_KEY, username);
             localStorage.setItem(SESSION_KEY, username);
         } else {
+            const curTabUser = sessionStorage.getItem(SESSION_KEY) || '';
             sessionStorage.removeItem(SESSION_KEY);
-            localStorage.removeItem(SESSION_KEY);
+            const sharedUser = localStorage.getItem(SESSION_KEY) || '';
+            if (!curTabUser || sharedUser === curTabUser) {
+                localStorage.removeItem(SESSION_KEY);
+            }
         }
     } catch (e) {}
 }

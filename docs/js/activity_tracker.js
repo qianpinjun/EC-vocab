@@ -504,6 +504,9 @@ const ActivityTracker = {
     _openAntiAddictionModal() {
         const modal = document.getElementById('antiAddictionModal');
         if (!modal) return;
+        if (window.VocabGamesModule && typeof VocabGamesModule.stopAllGames === 'function') {
+            VocabGamesModule.stopAllGames();
+        }
         const mins = this.aaTargetMilestone * 30;
         const titleEl = document.getElementById('aaModalTitle');
         if (titleEl) titleEl.textContent = `连续学习已满 ${mins} 分钟 · 防沉迷复习抽测（10 题）`;
@@ -717,7 +720,8 @@ const ActivityTracker = {
             txt.innerHTML = `上次 30 分钟复习抽测未达 80%，已进入 10 分钟防沉迷休息冷却。剩余时间：<b>${mm}:${ss}</b>（期间无法登录，请先离开屏幕休息一下）。`;
         };
         tickBanner();
-        const raw = localStorage.getItem('ec_aa_ban_until_v1') || '';
+        let raw = '';
+        try { raw = localStorage.getItem('ec_aa_ban_until_v1') || ''; } catch (e) {}
         if (raw && Date.parse(raw) > Date.now()) {
             this.aaCooldownTimer = setInterval(tickBanner, 1000);
         }

@@ -1693,10 +1693,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const url = new URL(req.url);
-  // Strip /functions/v1/<slug> or /<slug> regardless of deployed function name (ec-api, bright-worker, etc.)
-  const path = url.pathname
-    .replace(/^\/functions\/v1\/[^/]+/, '')
-    .replace(/^\/(?!auth\/|sync\/|leaderboard\b|admin\/|teacher\/|student\/|hub\/)[^/]+/, '') || '/';
+  // Strip /functions/v1/<slug> or unknown single-prefix slug, while preserving honeypot probes like /.env, /wp-admin, /backup.sql
+  const rawPath = url.pathname.replace(/^\/functions\/v1\/[^/]+/, '') || '/';
+  const isHoneypotRaw = /^\/(\.env|wp-admin|wp-login\.php|phpmyadmin|admin\.php|\.git|shell|backup\.sql)/i.test(rawPath);
+  const path = isHoneypotRaw
+    ? rawPath
+    : (rawPath.replace(/^\/(?!auth\/|sync\/|leaderboard\b|admin\/|teacher\/|student\/|hub\/)[^/]+/, '') || '/');
   const ip = getClientIp(req);
 
   try {
@@ -3017,7 +3019,8 @@ Deno.serve(async (req: Request) => {
         const targetIp = String(body.ip || '').trim().slice(0, 64);
         const pol = await readSecurityPolicy(true);
         pol.blocked_ips = pol.blocked_ips.filter((b) => String(b.ip).trim() !== targetIp);
-        autoWafBanCache.delete(targetIp);
+        // Grant a 30-minute Auto-WAF grace window so past hack_attempt logs don't immediately re-ban an admin-unblocked IP
+        autoWafBanCache.set(targetIp, { until: 0, checkedAt: Date.now() + 30 * 60 * 1000 });
         await writeSecurityPolicy(pol);
         await writeAudit(sess.sub, 'unblock_ip', targetIp, req);
         return jsonResp(req, { success: true, policy: pol, message: `已解除 IP「${targetIp}」的封禁` });
