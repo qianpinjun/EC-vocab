@@ -435,14 +435,38 @@ _AI_FINGERPRINTS = (
     )),
 )
 
+_SCANNER_UA_PATTERNS = (
+    ('sqlmap', r'\bsqlmap\b'),
+    ('nikto', r'\bnikto\b'),
+    ('nuclei', r'\bnuclei\b'),
+    ('acunetix', r'\bacunetix\b'),
+    ('netsparker', r'\bnetsparker\b'),
+    ('wpscan', r'\bwpscan\b'),
+    ('dirbuster', r'\bdirbuster\b'),
+    ('gobuster', r'\bgobuster\b'),
+    ('ffuf', r'\bffuf\b'),
+    ('zgrab', r'\bzgrab\b'),
+    ('masscan', r'\bmasscan\b'),
+    ('nessus', r'\bnessus\b'),
+    ('openvas', r'\bopenvas\b'),
+    ('havij', r'\bhavij\b'),
+    ('sqlninja', r'\bsqlninja\b'),
+    ('commix', r'\bcommix\b'),
+    ('hydra', r'\bhydra\b'),
+    ('burp', r'\bburpcollaborator\b'),
+)
+
 _ATTACK_PATTERNS = (
     ('SQL Injection Attempt', (
-        r"(?:'|\"|;)\s*(?:or|and)\s+(?:'?\d+'?\s*=\s*'?\d+'?|true\b)",
+        r"(?:'|\"|;|\))\s*(?:or|and)\s+(?:'?\d+'?\s*=\s*'?\d+'?|true\b)",
         r'\bunion\s+(?:all\s+)?select\b',
         r'\b(?:drop|delete|alter|truncate)\s+table\b',
         r"(?:admin|root)['\"]\s*--",
         r';\s*--\s*$',
-        r'\b(?:waitfor\s+delay|pg_sleep|sleep\s*\(\s*\d+\s*\)|information_schema)\b',
+        r'\b(?:waitfor\s+delay|pg_sleep|sleep\s*\(\s*\d+\s*\)|benchmark\s*\(|extractvalue\s*\(|updatexml\s*\(|information_schema|pg_catalog|sqlite_master)\b',
+        r'\b(?:having|where)\s+\d+\s*=\s*\d+',
+        r'\border\s+by\s+\d+\s*(?:--|#|/\*)',
+        r'\b(?:concat\s*\(\s*0x|char\s*\(\s*\d+\s*,|chr\s*\(\s*\d+\s*\))',
     )),
     ('XSS / Script Injection', (
         r'<\s*script\b',
@@ -476,6 +500,17 @@ def detect_ai_signature(text: str = '', user_agent: str = '') -> str:
         for pat in patterns:
             if re.search(pat, blob, flags=re.IGNORECASE | re.DOTALL):
                 return ai_name
+    return None
+
+
+def detect_scanner_user_agent(user_agent: str = '') -> str:
+    """Return automated scanner tool name if User-Agent matches sqlmap/nikto/nuclei/etc."""
+    ua = str(user_agent or '')
+    if not ua.strip():
+        return None
+    for tool, pat in _SCANNER_UA_PATTERNS:
+        if re.search(pat, ua, flags=re.IGNORECASE):
+            return tool
     return None
 
 

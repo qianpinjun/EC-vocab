@@ -789,14 +789,47 @@ const AI_FINGERPRINTS: Array<[string, RegExp[]]> = [
   ['Llama', [/\bllama-?[234]\b/i, /\bmeta\s+ai\b/i, /\bollama\b/i]],
 ];
 
+const SCANNER_UA_PATTERNS: Array<[string, RegExp]> = [
+  ['sqlmap', /\bsqlmap\b/i],
+  ['nikto', /\bnikto\b/i],
+  ['nuclei', /\bnuclei\b/i],
+  ['acunetix', /\bacunetix\b/i],
+  ['netsparker', /\bnetsparker\b/i],
+  ['wpscan', /\bwpscan\b/i],
+  ['dirbuster', /\bdirbuster\b/i],
+  ['gobuster', /\bgobuster\b/i],
+  ['ffuf', /\bffuf\b/i],
+  ['zgrab', /\bzgrab\b/i],
+  ['masscan', /\bmasscan\b/i],
+  ['nessus', /\bnessus\b/i],
+  ['openvas', /\bopenvas\b/i],
+  ['havij', /\bhavij\b/i],
+  ['sqlninja', /\bsqlninja\b/i],
+  ['commix', /\bcommix\b/i],
+  ['hydra', /\bhydra\b/i],
+  ['burp', /\bburpcollaborator\b/i],
+];
+
+function detectScannerUserAgent(userAgent = ''): string | null {
+  const ua = String(userAgent || '');
+  if (!ua) return null;
+  for (const [tool, pat] of SCANNER_UA_PATTERNS) {
+    if (pat.test(ua)) return tool;
+  }
+  return null;
+}
+
 const ATTACK_PATTERNS: Array<[string, RegExp[]]> = [
   ['SQL Injection Attempt', [
-    /(?:'|"|;)\s*(?:or|and)\s+(?:'?\d+'?\s*=\s*'?\d+'?|true\b)/i,
+    /(?:'|"|;|\))\s*(?:or|and)\s+(?:'?\d+'?\s*=\s*'?\d+'?|true\b)/i,
     /\bunion\s+(?:all\s+)?select\b/i,
     /\b(?:drop|delete|alter|truncate)\s+table\b/i,
     /(?:admin|root)['"]\s*--/i,
     /;\s*--\s*$/,
-    /\b(?:waitfor\s+delay|pg_sleep|sleep\s*\(\s*\d+\s*\)|information_schema)\b/i,
+    /\b(?:waitfor\s+delay|pg_sleep|sleep\s*\(\s*\d+\s*\)|benchmark\s*\(|extractvalue\s*\(|updatexml\s*\(|information_schema|pg_catalog|sqlite_master)\b/i,
+    /\b(?:having|where)\s+\d+\s*=\s*\d+/i,
+    /\border\s+by\s+\d+\s*(?:--|#|\/\*)/i,
+    /\b(?:concat\s*\(\s*0x|char\s*\(\s*\d+\s*,|chr\s*\(\s*\d+\s*\))/i,
   ]],
   ['XSS / Script Injection', [
     /<\s*script\b/i,
@@ -1683,10 +1716,27 @@ Deno.serve(async (req: Request) => {
       if (blockedEntry) {
         return jsonResp(req, { success: false, error: '您的网络 IP 已被管理员列入安全封禁名单，禁止访问' }, 403);
       }
-      if (path === '/auth/login' || path === '/auth/register' || path.startsWith('/admin/') || path.startsWith('/teacher/')) {
-        if (await isAutoWafBlockedIp(ip)) {
-          return jsonResp(req, { success: false, error: '该网络触发多次安全入侵拦截，已被防火墙自动封锁 30 分钟' }, 403);
-        }
+      if (await isAutoWafBlockedIp(ip)) {
+        return jsonResp(req, { success: false, error: '该网络触发多次安全入侵拦截，已被防火墙自动封锁 30 分钟' }, 403);
+      }
+    }
+
+    // ---- 0C. Global Scanner Fingerprint & URL Query/Path SQLi WAF ----
+    const reqUa = req.headers.get('user-agent') || '';
+    const scannerTool = detectScannerUserAgent(reqUa);
+    if (scannerTool) {
+      autoWafBanCache.set(ip, { until: Date.now() + 30 * 60 * 1000, checkedAt: Date.now() });
+      await recordLoginLog(`scanner:${scannerTool}`, 'hack_attempt', req, false);
+      return neonJsonResp(req, { success: false, error: '检测到自动化漏洞扫描工具，连接已被安全防火墙拦截' }, 403, `Automated Scanner Blocked (${scannerTool})`, reqUa);
+    }
+    if (url.search || path.length > 1) {
+      let decodedTarget = `${url.pathname} ${url.search}`;
+      try { decodedTarget = decodeURIComponent(decodedTarget); } catch {}
+      try { decodedTarget = decodeURIComponent(decodedTarget); } catch {}
+      const urlAttack = detectAttackPayload(decodedTarget);
+      if (urlAttack) {
+        await recordLoginLog(`waf:${path.slice(0, 32)}`, 'hack_attempt', req, false);
+        return neonJsonResp(req, { success: false, error: '检测到恶意注入载荷，请求已被安全防火墙拦截' }, 403, `${urlAttack} (URL)`, decodedTarget);
       }
     }
 

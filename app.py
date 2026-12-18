@@ -26,6 +26,7 @@ from security import (
     validate_binary_upload,
     minimize_user_payload,
     detect_ai_signature,
+    detect_scanner_user_agent,
     detect_attack_payload,
     build_neon_easter_egg,
     NEON_SIGNATURE,
@@ -53,6 +54,39 @@ init_db()
 
 @app.before_request
 def _enforce_csrf_guard():
+    # Global automated scanner (sqlmap/nikto/nuclei) & URL query/path SQLi WAF
+    ua = request.headers.get('User-Agent', '')
+    scanner = detect_scanner_user_agent(ua)
+    if scanner:
+        ip = get_client_ip(request)
+        try:
+            AdminModel.record_login_log(None, f'scanner:{scanner}', 'hack_attempt', ip, parse_device_label(ua), ua, success=False)
+        except Exception:
+            pass
+        return _neon_json_response(
+            {'success': False, 'error': '检测到自动化漏洞扫描工具，连接已被安全防火墙拦截'},
+            403,
+            f'Automated Scanner Blocked ({scanner})',
+            ua,
+        )
+    raw_qs = request.query_string.decode('utf-8', errors='ignore') if request.query_string else ''
+    if raw_qs or (request.path and len(request.path) > 1):
+        from urllib.parse import unquote
+        decoded_target = unquote(unquote(f'{request.path} {raw_qs}'))
+        url_attack = detect_attack_payload(decoded_target)
+        if url_attack:
+            ip = get_client_ip(request)
+            try:
+                AdminModel.record_login_log(None, f'waf:{(request.path or "/")[:32]}', 'hack_attempt', ip, parse_device_label(ua), ua, success=False)
+            except Exception:
+                pass
+            return _neon_json_response(
+                {'success': False, 'error': '检测到恶意注入载荷，请求已被安全防火墙拦截'},
+                403,
+                f'{url_attack} (URL)',
+                decoded_target,
+            )
+
     if request.path.startswith('/api/'):
         if not (session.get('is_admin') and request.path.startswith('/api/admin/security')):
             ip = get_client_ip(request)

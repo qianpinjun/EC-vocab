@@ -994,6 +994,36 @@ class RealDatabaseSecurityTestSuite(unittest.TestCase):
         t_ov = c_t.get('/api/teacher/overview').get_json()
         self.assertEqual(t_ov['active_class_name'], 'G8-4/5/6 S班 (Ms. Monica)')
 
+    # ------------------------------------------------------------------
+    # Global sqlmap / Automated Scanner & URL Query SQLi WAF
+    # ------------------------------------------------------------------
+    def test_17_sqlmap_scanner_and_query_waf(self):
+        c = self.app.test_client()
+
+        # 1. sqlmap User-Agent blocked immediately (403 + Neon Shield + logged as hack_attempt)
+        r_scan = c.get('/api/auth/reg_policy', headers={'User-Agent': 'sqlmap/1.10.12.44#dev (https://sqlmap.org)'})
+        self.assertEqual(r_scan.status_code, 403)
+        self.assertTrue(r_scan.get_json().get('neon_easter_egg'))
+
+        # 2. SQLi in URL query string blocked immediately even with normal browser UA
+        r_qs1 = c.get("/api/auth/reg_policy?id=1' UNION SELECT 1,2,3--", headers={'User-Agent': 'Mozilla/5.0 Chrome/131.0'})
+        self.assertEqual(r_qs1.status_code, 403)
+        self.assertTrue(r_qs1.get_json().get('neon_easter_egg'))
+
+        r_qs2 = c.get("/api/auth/reg_policy?q=1%20AND%20PG_SLEEP(5)", headers={'User-Agent': 'Mozilla/5.0 Chrome/131.0'})
+        self.assertEqual(r_qs2.status_code, 403)
+
+        # 3. Normal legitimate request passes cleanly (200)
+        r_ok = c.get('/api/auth/reg_policy', headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0'})
+        self.assertEqual(r_ok.status_code, 200)
+
+        # 4. Verify Admin login logs recorded the sqlmap & WAF hack_attempt entries
+        self._login(self.client_admin, 'admin', os.environ['ADMIN_PASSWORD'])
+        logs = self.client_admin.get('/api/admin/login_logs?limit=20').get_json()['logs']
+        evs = [(l['username'], l['event_type']) for l in logs]
+        self.assertIn(('scanner:sqlmap', 'hack_attempt'), evs)
+        self.assertIn(('waf:/api/auth/reg_policy', 'hack_attempt'), evs)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
