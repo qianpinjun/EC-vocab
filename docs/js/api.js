@@ -1026,7 +1026,10 @@ const API = {
                         is_admin: Boolean(res.user.is_admin),
                         is_teacher: Boolean(res.user.is_teacher),
                         class_id: res.user.class_id ?? null,
-                        class_name: res.user.class_name || ''
+                        class_name: res.user.class_name || '',
+                        can_access_g8hw: Boolean(res.user.can_access_g8hw),
+                        student_id: res.user.student_id || '',
+                        g8hw_tier: res.user.g8hw_tier || ''
                     }
                 };
             }
@@ -1107,7 +1110,10 @@ const API = {
                         is_admin: Boolean(res.user?.is_admin),
                         is_teacher: Boolean(res.user?.is_teacher),
                         class_id: res.user?.class_id ?? null,
-                        class_name: res.user?.class_name || ''
+                        class_name: res.user?.class_name || '',
+                        can_access_g8hw: Boolean(res.user?.can_access_g8hw),
+                        student_id: res.user?.student_id || '',
+                        g8hw_tier: res.user?.g8hw_tier || ''
                     },
                     message: res.message || `欢迎回来，${disp}！`
                 };
@@ -2548,6 +2554,61 @@ const API = {
             if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请通过云端服务端登录账号');
             const q = studentId ? `?student_id=${encodeURIComponent(studentId)}` : '';
             return await edgeFetch(`/hub/messages/${encodeURIComponent(msgId)}${q}`, { method: 'DELETE' });
+        }
+    },
+    g8hw: {
+        async bootstrap() {
+            if (!getEdgeUrl() || !getEdgeToken()) throw new Error('请先登录授权账号');
+            return await edgeFetch('/g8hw/bootstrap', { method: 'GET' });
+        },
+        async getAdminAccounts() {
+            return await edgeFetch('/g8hw/admin/accounts', { method: 'GET' });
+        },
+        async saveClass(payload) {
+            return await edgeFetch('/g8hw/admin/classes', { method: 'POST', body: JSON.stringify(payload) });
+        },
+        async deleteClass(id) {
+            return await edgeFetch(`/g8hw/admin/classes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        },
+        async createTeacher(payload) {
+            return await edgeFetch('/g8hw/admin/teachers', { method: 'POST', body: JSON.stringify(payload) });
+        },
+        async updateTeacher(id, payload) {
+            return await edgeFetch(`/g8hw/admin/teachers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
+        },
+        async importStudents(students) {
+            return await edgeFetch('/g8hw/admin/students/import', { method: 'POST', body: JSON.stringify({ students }) });
+        },
+        async deleteUser(id) {
+            return await edgeFetch(`/g8hw/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        },
+        async listAssignments() {
+            return await edgeFetch('/g8hw/assignments', { method: 'GET' });
+        },
+        async getAssignment(id) {
+            return await edgeFetch(`/g8hw/assignments/${encodeURIComponent(id)}`, { method: 'GET' });
+        },
+        async createAssignment(payload) {
+            return await edgeFetch('/g8hw/assignments', { method: 'POST', body: JSON.stringify(payload) });
+        },
+        async updateAssignment(id, payload) {
+            return await edgeFetch(`/g8hw/assignments/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
+        },
+        async deleteAssignment(id) {
+            return await edgeFetch(`/g8hw/assignments/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        },
+        async saveProgress(id, answers) {
+            return await edgeFetch(`/g8hw/assignments/${encodeURIComponent(id)}/save`, { method: 'POST', body: JSON.stringify({ answers }) });
+        },
+        async submitAssignment(id, answers) {
+            return await edgeFetch(`/g8hw/assignments/${encodeURIComponent(id)}/submit`, { method: 'POST', body: JSON.stringify({ answers }) });
+        },
+        async getTeacherAnalytics(classId = '', assignmentId = '') {
+            const params = new URLSearchParams();
+            if (classId) params.set('class_id', String(classId));
+            if (assignmentId) params.set('assignment_id', String(assignmentId));
+            const qs = params.toString() ? `?${params.toString()}` : '';
+            return await edgeFetch(`/g8hw/teacher/analytics${qs}`, { method: 'GET' });
         }
     }
 };

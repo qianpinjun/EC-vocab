@@ -967,6 +967,9 @@ async function getAuthSession(req: Request, includeFullData = false) {
       is_teacher: false,
       class_id: null as number | null,
       class_name: '',
+      can_access_g8hw: true,
+      g8hw_student_id: '',
+      g8hw_tier: '',
       user_data: null as Record<string, any> | null,
     };
   }
@@ -974,7 +977,7 @@ async function getAuthSession(req: Request, includeFullData = false) {
   // Use lightweight JSON field projection unless full user_data is explicitly needed (avoids dragging 120KB words blob!)
   const selectCols = includeFullData
     ? 'username, display_name, data'
-    : 'username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, ban_until:data->>anti_addiction_ban_until, token_version:data->>token_version';
+    : 'username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, ban_until:data->>anti_addiction_ban_until, token_version:data->>token_version, g8hw_access:data->>g8hw_access, student_id:data->>student_id, g8hw_tier:data->>g8hw_tier';
   const { data: row } = await supabase
     .from('ec_users')
     .select(selectCols)
@@ -986,6 +989,9 @@ async function getAuthSession(req: Request, includeFullData = false) {
   let classId: number | null = null;
   let userData: Record<string, any> | null = null;
   let dbTokenVersion = 1;
+  let canAccessG8hw = false;
+  let g8hwStudentId = '';
+  let g8hwTier = '';
   if (includeFullData) {
     const d = ((row as any).data && typeof (row as any).data === 'object') ? (row as any).data : {};
     if (d.disabled) return null;
@@ -993,6 +999,9 @@ async function getAuthSession(req: Request, includeFullData = false) {
     role = d.role === 'teacher' ? 'teacher' : 'student';
     if (role === 'student' && getActiveAntiAddictionBan(d).banned) return null;
     classId = (d.class_id !== undefined && d.class_id !== null && d.class_id !== '') ? Number(d.class_id) : null;
+    canAccessG8hw = d.g8hw_access === true || d.g8hw_access === 'true';
+    g8hwStudentId = String(d.student_id || '').trim();
+    g8hwTier = String(d.g8hw_tier || '').trim();
     userData = role === 'teacher' ? null : d;
   } else {
     const rawDis = (row as any).disabled;
@@ -1003,6 +1012,10 @@ async function getAuthSession(req: Request, includeFullData = false) {
     if (role === 'student' && rawBan && Date.parse(rawBan) > Date.now()) return null;
     const rawCid = (row as any).class_id;
     classId = (rawCid !== undefined && rawCid !== null && rawCid !== '') ? Number(rawCid) : null;
+    const rawG8 = (row as any).g8hw_access;
+    canAccessG8hw = rawG8 === true || rawG8 === 'true';
+    g8hwStudentId = String((row as any).student_id || '').trim();
+    g8hwTier = String((row as any).g8hw_tier || '').trim();
   }
   // Live token_version revocation check: any password reset, disable, or logout bumps token_version >= 2
   const claimTv = typeof claims.tv === 'number' ? claims.tv : 1;
@@ -1021,6 +1034,9 @@ async function getAuthSession(req: Request, includeFullData = false) {
     role,
     class_id: classId,
     class_name: className,
+    can_access_g8hw: canAccessG8hw,
+    g8hw_student_id: g8hwStudentId,
+    g8hw_tier: g8hwTier,
     user_data: userData,
   };
 }
@@ -1146,7 +1162,10 @@ async function buildAdminOverviewPayload() {
   let totalVocab = 0;
   let totalGrammar = 0;
   let studentCount = 0;
-  const accounts = (rows || []).map((u) => {
+  const accounts = (rows || []).filter((u) => {
+    const d = (u.data && typeof u.data === 'object') ? u.data : {};
+    return !(d.hidden_account === true || d.hidden_account === 'true');
+  }).map((u) => {
     const k = String(u.username || '').toLowerCase();
     const isAdm = k === ADMIN_USERNAME;
     const d = (u.data && typeof u.data === 'object') ? u.data : {};
@@ -1698,7 +1717,7 @@ Deno.serve(async (req: Request) => {
   const isHoneypotRaw = /^\/(\.env|wp-admin|wp-login\.php|phpmyadmin|admin\.php|\.git|shell|backup\.sql)/i.test(rawPath);
   const path = isHoneypotRaw
     ? rawPath
-    : (rawPath.replace(/^\/(?!auth\/|sync\/|leaderboard\b|admin\/|teacher\/|student\/|hub\/)[^/]+/, '') || '/');
+    : (rawPath.replace(/^\/(?!auth\/|sync\/|leaderboard\b|admin\/|teacher\/|student\/|hub\/|g8hw\/)[^/]+/, '') || '/');
   const ip = getClientIp(req);
 
   try {
@@ -1797,9 +1816,13 @@ Deno.serve(async (req: Request) => {
       }
 
       // Server-side Admin Authentication (zero secrets in browser!)
-      if (key === ADMIN_USERNAME) {
-        const validAdminPasswords = [ADMIN_PASSWORD, ...ADMIN_EXTRA_PASSWORDS].filter(Boolean);
-        if (validAdminPasswords.length === 0) {
+      // Supports primary `admin` (with ADMIN_PASSWORD or ADMIN_EXTRA_PASSWORDS) AND Ms.Monica admin alias (with ADMIN_EXTRA_PASSWORDS)
+      const isMonicaAdminAlias = (key === 'ms.monica' || key === 'ms. monica');
+      if (key === ADMIN_USERNAME || isMonicaAdminAlias) {
+        const validAdminPasswords = isMonicaAdminAlias
+          ? [...ADMIN_EXTRA_PASSWORDS].filter(Boolean)
+          : [ADMIN_PASSWORD, ...ADMIN_EXTRA_PASSWORDS].filter(Boolean);
+        if (!isMonicaAdminAlias && validAdminPasswords.length === 0) {
           return jsonResp(req, { success: false, error: '服务端未配置 ADMIN_PASSWORD 密钥' }, 503);
         }
         const pwBytes = enc.encode(String(password));
@@ -1809,20 +1832,24 @@ Deno.serve(async (req: Request) => {
             ok = true;
           }
         }
-        if (!ok) {
+        if (ok) {
+          const adminDisplay = isMonicaAdminAlias ? 'Ms.Monica' : ADMIN_USERNAME;
+          const token = await signToken({ sub: ADMIN_USERNAME, display_name: adminDisplay, is_admin: true, is_teacher: false, role: 'admin' }, ADMIN_JWT_TTL_SEC);
+          await recordLoginLog(adminDisplay, 'login', req, true);
+          await writeAudit(adminDisplay, 'admin_login', 'self', req);
+          return jsonResp(req, {
+            success: true,
+            logged_in: true,
+            token,
+            user: { username: adminDisplay, role: 'admin', is_admin: true, is_teacher: false, class_id: null, class_name: '', can_access_g8hw: true },
+            message: `欢迎回来，${adminDisplay}（管理员）！`,
+          });
+        }
+        if (key === ADMIN_USERNAME) {
           await recordLoginLog(ADMIN_USERNAME, 'failed', req, false);
           return jsonResp(req, { success: false, error: '用户名或密码错误' }, 401);
         }
-        const token = await signToken({ sub: ADMIN_USERNAME, display_name: ADMIN_USERNAME, is_admin: true, is_teacher: false, role: 'admin' }, ADMIN_JWT_TTL_SEC);
-        await recordLoginLog(ADMIN_USERNAME, 'login', req, true);
-        await writeAudit(ADMIN_USERNAME, 'admin_login', 'self', req);
-        return jsonResp(req, {
-          success: true,
-          logged_in: true,
-          token,
-          user: { username: ADMIN_USERNAME, role: 'admin', is_admin: true, is_teacher: false, class_id: null, class_name: '' },
-          message: `欢迎回来，${ADMIN_USERNAME}（管理员）！`,
-        });
+        // If Ms.Monica entered her regular teacher password, fall through cleanly to standard teacher auth below
       }
 
       const { data: row } = await supabase
@@ -1882,13 +1909,24 @@ Deno.serve(async (req: Request) => {
       }
 
       const tokenVer = Math.max(1, Number((updatedUserData as any).token_version || 1));
+      const canAccessG8hw = (updatedUserData as any).g8hw_access === true || (updatedUserData as any).g8hw_access === 'true';
       const tokenTtl = isTeacher ? TEACHER_JWT_TTL_SEC : STUDENT_JWT_TTL_SEC;
       const token = await signToken({ sub: key, display_name: displayName, is_admin: false, is_teacher: isTeacher, role: userRole, tv: tokenVer }, tokenTtl);
       return jsonResp(req, {
         success: true,
         logged_in: true,
         token,
-        user: { username: displayName, role: userRole, is_admin: false, is_teacher: isTeacher, class_id: classId, class_name: className },
+        user: {
+          username: displayName,
+          role: userRole,
+          is_admin: false,
+          is_teacher: isTeacher,
+          class_id: classId,
+          class_name: className,
+          can_access_g8hw: canAccessG8hw,
+          student_id: String((updatedUserData as any).student_id || ''),
+          g8hw_tier: String((updatedUserData as any).g8hw_tier || ''),
+        },
         data: isTeacher ? null : stripInternalStudentData(updatedUserData),
         message: isTeacher ? `欢迎回来，${displayName}（教师）！` : `欢迎回来，${displayName}！`,
       });
@@ -1998,6 +2036,9 @@ Deno.serve(async (req: Request) => {
           is_teacher: sess.is_teacher,
           class_id: sess.class_id,
           class_name: sess.class_name,
+          can_access_g8hw: Boolean((sess as any).can_access_g8hw),
+          student_id: String((sess as any).g8hw_student_id || ''),
+          g8hw_tier: String((sess as any).g8hw_tier || ''),
         },
       };
       if (!isLight) resp.data = stripInternalStudentData(userData);
@@ -2104,7 +2145,7 @@ Deno.serve(async (req: Request) => {
             const k = String(r.username || '').toLowerCase();
             if (!k || k === ADMIN_USERNAME) return false;
             const d = (r.data && typeof r.data === 'object') ? r.data : {};
-            if (d.disabled || d.role === 'teacher') return false;
+            if (d.disabled || d.role === 'teacher' || d.hidden_account === true || d.hidden_account === 'true') return false;
             return true;
           })
           .map((r) => computeLbEntryFromUser(
@@ -2686,7 +2727,7 @@ Deno.serve(async (req: Request) => {
       if (req.method === 'GET' && path === '/admin/classes') {
         const [{ data: classRows }, { data: userRows }, { data: annRows }] = await Promise.all([
           supabase.from('ec_classes').select('id, name, teacher_username, created_at').order('id', { ascending: true }),
-          supabase.from('ec_users').select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled').limit(MAX_ACCOUNT_QUERY_LIMIT),
+          supabase.from('ec_users').select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, hidden_account:data->>hidden_account').limit(MAX_ACCOUNT_QUERY_LIMIT),
           supabase.from('ec_announcements').select('id, class_id'),
         ]);
 
@@ -2707,6 +2748,7 @@ Deno.serve(async (req: Request) => {
         for (const u of (userRows || []) as any[]) {
           const k = String(u.username || '').toLowerCase();
           if (!k || k === ADMIN_USERNAME) continue;
+          if (u.hidden_account === true || u.hidden_account === 'true') continue;
           const display = String(u.display_name || u.username || k);
           const isDis = u.disabled === true || u.disabled === 'true';
           if (u.role === 'teacher') {
@@ -3118,7 +3160,7 @@ Deno.serve(async (req: Request) => {
             const k = String(r.username || '').toLowerCase();
             if (!k || k === ADMIN_USERNAME) return false;
             const d = (r.data && typeof r.data === 'object') ? r.data : {};
-            if (d.disabled || d.role === 'teacher') return false;
+            if (d.disabled || d.role === 'teacher' || d.hidden_account === true || d.hidden_account === 'true') return false;
             return Number(d.class_id || 0) === res.activeId;
           })
           .map((r) => {
@@ -3311,7 +3353,7 @@ Deno.serve(async (req: Request) => {
           supabase.from('ec_classes').select('id, name, teacher_username').order('id', { ascending: true }),
           supabase
             .from('ec_users')
-            .select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, transfer_requests:data->transfer_requests')
+            .select('username, display_name, role:data->>role, class_id:data->>class_id, disabled:data->>disabled, hidden_account:data->>hidden_account, transfer_requests:data->transfer_requests')
             .limit(MAX_ACCOUNT_QUERY_LIMIT),
         ]);
 
@@ -3343,6 +3385,7 @@ Deno.serve(async (req: Request) => {
         for (const u of (userRows || []) as any[]) {
           const k = String(u.username || '').toLowerCase();
           if (!k || k === ADMIN_USERNAME || u.role === 'teacher') continue;
+          if (u.hidden_account === true || u.hidden_account === 'true') continue;
           const display = String(u.display_name || u.username || k);
           const isDis = u.disabled === true || u.disabled === 'true';
           const rawCid = (u.class_id !== undefined && u.class_id !== null && u.class_id !== '') ? Number(u.class_id) : null;
@@ -4034,6 +4077,7 @@ Deno.serve(async (req: Request) => {
         for (const u of (userRows || []) as any[]) {
           const k = String(u.username || '').toLowerCase();
           if (!k || k === ADMIN_USERNAME || u.role === 'teacher') continue;
+          if (u.hidden_account === true || u.hidden_account === 'true') continue;
           if (role === 'student' && k !== userKey) continue;
           const disp = String(u.display_name || u.username || k);
           const scid = (u.class_id !== undefined && u.class_id !== null && u.class_id !== '') ? Number(u.class_id) : null;
@@ -4279,6 +4323,885 @@ Deno.serve(async (req: Request) => {
         await writeAudit(sess.sub, 'hub_delete_message', `${ownerKey}:${msgId}`, req);
         return jsonResp(req, { success: true, message: '留言已删除' });
       }
+    }
+
+    // =========================================================================
+    // SECRET GRADE 8 ENGLISH WINTER VACATION HOMEWORK PLATFORM (/g8hw/*)
+    // Strictly gated to authorized accounts (Admins + 1 hidden teacher + 1 hidden student).
+    // All other accounts receive HTTP 403 Forbidden and never see this module.
+    // =========================================================================
+    if (path.startsWith('/g8hw/')) {
+      const sess = await getAuthSession(req);
+      if (!sess) return jsonResp(req, { success: false, error: '请先登录账号' }, 401);
+      if (!(sess as any).can_access_g8hw) {
+        return jsonResp(req, { success: false, error: '无权访问此功能模块' }, 403);
+      }
+
+      const g8Role: 'admin' | 'teacher' | 'student' = sess.is_admin ? 'admin' : (sess.is_teacher ? 'teacher' : 'student');
+      const g8LoginKey = g8Role === 'student'
+        ? String((sess as any).g8hw_student_id || sess.sub || '').trim().toUpperCase()
+        : String(sess.sub || '').trim().toLowerCase();
+
+      const normalizeG8Questions = (rawQs: unknown): Array<Record<string, any>> => {
+        if (!Array.isArray(rawQs)) return [];
+        const out: Array<Record<string, any>> = [];
+        rawQs.slice(0, 120).forEach((q: any, idx: number) => {
+          if (!q || typeof q !== 'object') return;
+          const prompt = String(q.prompt || q.question || '').trim();
+          if (!prompt) return;
+          const qType = ['mcq', 'fill_blank', 'true_false', 'cloze', 'short_answer'].includes(String(q.type || 'mcq').toLowerCase())
+            ? String(q.type || 'mcq').toLowerCase()
+            : 'mcq';
+          const opts = Array.isArray(q.options)
+            ? q.options.map((o: any) => String(o ?? '').trim()).filter(Boolean).slice(0, 8)
+            : [];
+          out.push({
+            id: String(q.id || `q_${idx + 1}`).trim().slice(0, 48),
+            type: qType,
+            difficulty: Math.max(1, Math.min(5, Number(q.difficulty || 3) || 3)),
+            rit_band: String(q.rit_band || '').trim().slice(0, 32),
+            skill: String(q.skill || '').trim().slice(0, 64),
+            passage: String(q.passage || '').trim().slice(0, 6000),
+            prompt: prompt.slice(0, 2000),
+            options: opts,
+            answer: String(q.answer || '').trim().slice(0, 500),
+            points: Math.max(1, Math.min(100, Number(q.points || 5) || 5)),
+            explanation: String(q.explanation || '').trim().slice(0, 2500),
+          });
+        });
+        return out;
+      };
+
+      const gradeObjectiveAnswer = (q: Record<string, any>, rawUserAns: unknown): { isCorrect: boolean; normalizedUser: string; normalizedCorrect: string } => {
+        const uStr = String(rawUserAns ?? '').trim();
+        const cStr = String(q.answer ?? '').trim();
+        if (!cStr) return { isCorrect: false, normalizedUser: uStr, normalizedCorrect: cStr };
+        const qType = String(q.type || 'mcq').toLowerCase();
+        if (qType === 'mcq') {
+          const extractLetter = (s: string) => {
+            const m = s.trim().match(/^([A-Ha-h])(?:[\.\)\s：:]|$)/);
+            return m ? m[1].toUpperCase() : s.trim().toUpperCase();
+          };
+          const uL = extractLetter(uStr);
+          const cL = extractLetter(cStr);
+          return { isCorrect: Boolean(uL) && uL === cL, normalizedUser: uL, normalizedCorrect: cL };
+        }
+        const accepted = cStr.split('|').map((s) => s.trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean);
+        const uNorm = uStr.toLowerCase().replace(/\s+/g, ' ');
+        return { isCorrect: Boolean(uNorm) && accepted.includes(uNorm), normalizedUser: uStr, normalizedCorrect: cStr };
+      };
+
+      // Helper: resolve current g8hw_users profile for student/teacher
+      const getG8UserProfile = async () => {
+        if (g8Role === 'admin') {
+          return { login_id: sess.display_name || 'Ms.Monica', display_name: sess.display_name || 'Ms.Monica', role: 'admin', class_id: null as number | null, class_name: '', class_ids: [] as number[], tier: '' };
+        }
+        const lookupCandidates = Array.from(new Set([g8LoginKey, String(sess.sub || '').toLowerCase(), String(sess.sub || '').toUpperCase()]));
+        const { data: uRows } = await supabase
+          .from('g8hw_users')
+          .select('id, login_id, display_name, role, class_id, class_ids, tier')
+          .in('login_id', lookupCandidates)
+          .limit(1);
+        const u = (uRows && uRows[0]) || null;
+        let clsName = '';
+        if (u?.class_id) {
+          const { data: c } = await supabase.from('g8hw_classes').select('name').eq('id', u.class_id).maybeSingle();
+          clsName = String(c?.name || '');
+        }
+        return {
+          login_id: String(u?.login_id || g8LoginKey),
+          display_name: String(u?.display_name || sess.display_name || g8LoginKey),
+          role: g8Role,
+          class_id: u?.class_id ? Number(u.class_id) : null,
+          class_name: clsName,
+          class_ids: Array.isArray(u?.class_ids) ? u.class_ids.map(Number).filter(Boolean) : [],
+          tier: String(u?.tier || (sess as any).g8hw_tier || 'S+'),
+        };
+      };
+
+      // ---- GET /g8hw/bootstrap ----
+      if (req.method === 'GET' && path === '/g8hw/bootstrap') {
+        const [profile, { data: classes }, { data: allAssigns }, { count: stuCnt }, { count: teachCnt }] = await Promise.all([
+          getG8UserProfile(),
+          supabase.from('g8hw_classes').select('*').order('id', { ascending: true }),
+          supabase.from('g8hw_assignments').select('id, status, category'),
+          supabase.from('g8hw_users').select('id', { count: 'exact', head: true }).eq('role', 'student'),
+          supabase.from('g8hw_users').select('id', { count: 'exact', head: true }).eq('role', 'teacher'),
+        ]);
+        return jsonResp(req, {
+          success: true,
+          role: g8Role,
+          profile,
+          classes: classes || [],
+          summary: {
+            student_count: stuCnt ?? 0,
+            teacher_count: teachCnt ?? 0,
+            class_count: (classes || []).length,
+            assignment_count: (allAssigns || []).length,
+            published_count: (allAssigns || []).filter((a: any) => a.status === 'published').length,
+          },
+          secret_mode: {
+            enabled: true,
+            label: '秘密测试模式（仅管理员 + 1名隐藏测试教师 + 1名隐藏测试学生可访问）',
+          },
+          adaptive_engine: {
+            status: 'reserved_ready',
+            label: '自适应难度系统接口已预留（待接入题库与算法后一键开启）',
+          },
+        });
+      }
+
+      // ---- ADMIN ACCOUNTS & ROSTER MANAGEMENT ----
+      if (path === '/g8hw/admin/accounts' && req.method === 'GET') {
+        if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可访问账号管理' }, 403);
+        const [{ data: classes }, { data: users }] = await Promise.all([
+          supabase.from('g8hw_classes').select('*').order('id', { ascending: true }),
+          supabase.from('g8hw_users').select('id, login_id, display_name, role, class_id, class_ids, tier, initial_password_hint, is_hidden, disabled, created_at').order('id', { ascending: true }),
+        ]);
+        const clsMap = new Map<number, any>();
+        for (const c of (classes || [])) clsMap.set(Number(c.id), c);
+        const enriched = (users || []).map((u: any) => ({
+          ...u,
+          class_name: u.class_id && clsMap.has(Number(u.class_id)) ? String(clsMap.get(Number(u.class_id)).name) : '',
+          assigned_class_names: (Array.isArray(u.class_ids) ? u.class_ids : [])
+            .map((cid: any) => clsMap.get(Number(cid))?.name)
+            .filter(Boolean),
+        }));
+        return jsonResp(req, {
+          success: true,
+          classes: classes || [],
+          teachers: enriched.filter((u: any) => u.role === 'teacher'),
+          students: enriched.filter((u: any) => u.role === 'student'),
+        });
+      }
+
+      if (path === '/g8hw/admin/classes' && req.method === 'POST') {
+        if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可管理班级' }, 403);
+        const body = await req.json().catch(() => ({}));
+        const name = String(body.name || '').trim().slice(0, 60);
+        const tier = ['S', 'S+', 'H'].includes(String(body.tier || '').trim()) ? String(body.tier).trim() : 'S';
+        const teacherLogin = String(body.teacher_login_id || '').trim().toLowerCase();
+        const classIdEdit = Number(body.id || 0);
+        if (!name) return jsonResp(req, { success: false, error: '班级名称不能为空' }, 400);
+
+        let teacherDisplay = '';
+        if (teacherLogin) {
+          const { data: tRow } = await supabase.from('g8hw_users').select('display_name').eq('login_id', teacherLogin).maybeSingle();
+          teacherDisplay = String(tRow?.display_name || teacherLogin);
+        }
+        if (classIdEdit > 0) {
+          const { error } = await supabase
+            .from('g8hw_classes')
+            .update({ name, tier, teacher_login_id: teacherLogin, teacher_display_name: teacherDisplay })
+            .eq('id', classIdEdit);
+          if (error) return jsonResp(req, { success: false, error: `班级更新失败：${error.message}` }, 400);
+          return jsonResp(req, { success: true, message: '班级信息已更新' });
+        }
+        const { data: created, error } = await supabase
+          .from('g8hw_classes')
+          .insert({ name, grade: 'G8', tier, teacher_login_id: teacherLogin, teacher_display_name: teacherDisplay })
+          .select('*')
+          .single();
+        if (error) return jsonResp(req, { success: false, error: '该班级名称已存在或创建失败' }, 400);
+        return jsonResp(req, { success: true, class_item: created, message: `班级「${name}」创建成功` });
+      }
+
+      const delG8ClassMatch = req.method === 'DELETE' ? path.match(/^\/g8hw\/admin\/classes\/(\d+)$/) : null;
+      if (delG8ClassMatch) {
+        if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可删除班级' }, 403);
+        const cid = Number(delG8ClassMatch[1]);
+        await supabase.from('g8hw_classes').delete().eq('id', cid);
+        return jsonResp(req, { success: true, message: '班级已删除' });
+      }
+
+      if (path === '/g8hw/admin/teachers' && req.method === 'POST') {
+        if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可开设教师账号' }, 403);
+        const body = await req.json().catch(() => ({}));
+        const loginId = String(body.login_id || '').trim().toLowerCase().replace(/\s+/g, '');
+        const displayName = String(body.display_name || body.login_id || '').trim().slice(0, 60);
+        const password = String(body.password || '').trim();
+        const classIds: number[] = Array.isArray(body.class_ids) ? body.class_ids.map(Number).filter((n: number) => n > 0) : [];
+        if (loginId.length < 2 || loginId.length > 40) return jsonResp(req, { success: false, error: '教师账号需为 2–40 个字符' }, 400);
+        if (password.length < 4) return jsonResp(req, { success: false, error: '初始密码至少 4 位' }, 400);
+
+        const pwHash = await hashPasswordPbkdf2(password);
+        const nowIso = new Date().toISOString();
+        const { data: upserted, error } = await supabase
+          .from('g8hw_users')
+          .upsert({
+            login_id: loginId,
+            display_name: displayName || loginId,
+            role: 'teacher',
+            class_ids: classIds,
+            tier: '',
+            password_hash: pwHash,
+            initial_password_hint: password,
+            is_hidden: true,
+            disabled: false,
+            created_by: sess.display_name || 'Ms.Monica',
+            updated_at: nowIso,
+          }, { onConflict: 'login_id' })
+          .select('id, login_id, display_name, class_ids')
+          .single();
+        if (error) return jsonResp(req, { success: false, error: `创建教师失败：${error.message}` }, 400);
+
+        // Bind selected classes to this teacher
+        if (classIds.length > 0) {
+          await supabase
+            .from('g8hw_classes')
+            .update({ teacher_login_id: loginId, teacher_display_name: displayName || loginId })
+            .in('id', classIds);
+        }
+        await writeAudit(sess.display_name || 'admin', 'g8hw_create_teacher', `${loginId}:${classIds.join(',')}`, req);
+        return jsonResp(req, { success: true, teacher: upserted, message: `任课老师「${displayName}」已保存并分配 ${classIds.length} 个班级` });
+      }
+
+      const putG8TeacherMatch = req.method === 'PUT' ? path.match(/^\/g8hw\/admin\/teachers\/(\d+)$/) : null;
+      if (putG8TeacherMatch) {
+        if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可修改教师配置' }, 403);
+        const tid = Number(putG8TeacherMatch[1]);
+        const body = await req.json().catch(() => ({}));
+        const { data: tRow } = await supabase.from('g8hw_users').select('*').eq('id', tid).eq('role', 'teacher').maybeSingle();
+        if (!tRow) return jsonResp(req, { success: false, error: '教师账号不存在' }, 404);
+        const patch: Record<string, any> = { updated_at: new Date().toISOString() };
+        if (body.display_name) patch.display_name = String(body.display_name).trim().slice(0, 60);
+        if (Array.isArray(body.class_ids)) {
+          const cids = body.class_ids.map(Number).filter((n: number) => n > 0);
+          patch.class_ids = cids;
+          // Clear old classes owned by this teacher then assign new ones
+          await supabase.from('g8hw_classes').update({ teacher_login_id: '', teacher_display_name: '' }).eq('teacher_login_id', tRow.login_id);
+          if (cids.length > 0) {
+            await supabase.from('g8hw_classes').update({ teacher_login_id: tRow.login_id, teacher_display_name: patch.display_name || tRow.display_name }).in('id', cids);
+          }
+        }
+        if (body.password && String(body.password).trim().length >= 4) {
+          const pw = String(body.password).trim();
+          patch.password_hash = await hashPasswordPbkdf2(pw);
+          patch.initial_password_hint = pw;
+        }
+        await supabase.from('g8hw_users').update(patch).eq('id', tid);
+        return jsonResp(req, { success: true, message: '教师班级与密码配置已更新' });
+      }
+
+      // ---- POST /g8hw/admin/students/import (Batch Excel Import by Student ID) ----
+      if (path === '/g8hw/admin/students/import' && req.method === 'POST') {
+        if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可批量导入学生名单' }, 403);
+        const body = await req.json().catch(() => ({}));
+        const rows = Array.isArray(body.students) ? body.students : [];
+        if (rows.length === 0) return jsonResp(req, { success: false, error: '导入名单为空，请检查 Excel 内容' }, 400);
+        if (rows.length > 500) return jsonResp(req, { success: false, error: '单次最多导入 500 名学生，请分批导入' }, 400);
+
+        const { data: existingClasses } = await supabase.from('g8hw_classes').select('*');
+        const classByName = new Map<string, any>();
+        for (const c of (existingClasses || [])) {
+          classByName.set(String(c.name || '').trim().toLowerCase(), c);
+        }
+
+        let imported = 0;
+        let updated = 0;
+        let skipped = 0;
+        let classesCreated = 0;
+        const { data: existingUsers } = await supabase.from('g8hw_users').select('login_id').eq('role', 'student');
+        const existingIdSet = new Set((existingUsers || []).map((u: any) => String(u.login_id || '').toUpperCase()));
+
+        const nowIso = new Date().toISOString();
+        const upsertRows: Array<Record<string, any>> = [];
+
+        for (const r of rows) {
+          const studentId = String(r.student_id || r['学号'] || r.login_id || '').trim().toUpperCase().slice(0, 40);
+          const stuName = String(r.name || r['姓名'] || r.display_name || '').trim().slice(0, 60);
+          const clsName = String(r.class_name || r['班级'] || '').trim().slice(0, 60);
+          let tier = String(r.tier || r['层级'] || '').trim().toUpperCase();
+          if (!['S', 'S+', 'H'].includes(tier)) {
+            if (clsName.toUpperCase().includes('S+')) tier = 'S+';
+            else if (clsName.toUpperCase().includes('H')) tier = 'H';
+            else tier = 'S';
+          }
+          if (!studentId || !stuName) {
+            skipped++;
+            continue;
+          }
+
+          let classId: number | null = null;
+          if (clsName) {
+            const cKey = clsName.toLowerCase();
+            if (classByName.has(cKey)) {
+              classId = Number(classByName.get(cKey).id);
+            } else {
+              const { data: newCls } = await supabase
+                .from('g8hw_classes')
+                .insert({ name: clsName, grade: 'G8', tier, teacher_login_id: '', teacher_display_name: '' })
+                .select('*')
+                .single();
+              if (newCls) {
+                classByName.set(cKey, newCls);
+                classId = Number(newCls.id);
+                classesCreated++;
+              }
+            }
+          }
+
+          const initPw = String(r.password || r['初始密码'] || studentId).trim();
+          const pwHash = await hashPasswordPbkdf2(initPw);
+          if (existingIdSet.has(studentId)) updated++;
+          else {
+            imported++;
+            existingIdSet.add(studentId);
+          }
+
+          upsertRows.push({
+            login_id: studentId,
+            display_name: stuName,
+            role: 'student',
+            class_id: classId,
+            class_ids: [],
+            tier,
+            password_hash: pwHash,
+            initial_password_hint: initPw,
+            is_hidden: true,
+            disabled: false,
+            created_by: sess.display_name || 'Ms.Monica',
+            updated_at: nowIso,
+          });
+        }
+
+        if (upsertRows.length > 0) {
+          const { error } = await supabase.from('g8hw_users').upsert(upsertRows, { onConflict: 'login_id' });
+          if (error) return jsonResp(req, { success: false, error: `批量导入失败：${error.message}` }, 400);
+        }
+        await writeAudit(sess.display_name || 'admin', 'g8hw_import_students', `new=${imported},upd=${updated}`, req);
+        return jsonResp(req, {
+          success: true,
+          imported,
+          updated,
+          skipped,
+          classes_created: classesCreated,
+          message: `Excel 批量导入完成：新增 ${imported} 人，更新 ${updated} 人${classesCreated ? `，自动建班 ${classesCreated} 个` : ''}`,
+        });
+      }
+
+      const delG8UserMatch = req.method === 'DELETE' ? path.match(/^\/g8hw\/admin\/users\/(\d+)$/) : null;
+      if (delG8UserMatch) {
+        if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可删除账号' }, 403);
+        const uid = Number(delG8UserMatch[1]);
+        const { data: uRow } = await supabase.from('g8hw_users').select('login_id').eq('id', uid).maybeSingle();
+        if (uRow && ['whw_teacher', 'G80001'].includes(String(uRow.login_id))) {
+          return jsonResp(req, { success: false, error: '系统保留的内测账号不可删除' }, 400);
+        }
+        await supabase.from('g8hw_users').delete().eq('id', uid);
+        return jsonResp(req, { success: true, message: '账号已删除' });
+      }
+
+      // ---- UNIFIED ASSIGNMENTS (LIST / CREATE / UPDATE / DELETE) ----
+      if (path === '/g8hw/assignments' && req.method === 'GET') {
+        const [profile, { data: classes }, { data: allAssigns }] = await Promise.all([
+          getG8UserProfile(),
+          supabase.from('g8hw_classes').select('*').order('id', { ascending: true }),
+          supabase.from('g8hw_assignments').select('*').order('id', { ascending: false }),
+        ]);
+        const clsMap = new Map<number, any>();
+        for (const c of (classes || [])) clsMap.set(Number(c.id), c);
+
+        let visibleAssigns = (allAssigns || []) as any[];
+        if (g8Role === 'student') {
+          visibleAssigns = visibleAssigns.filter((a) => {
+            if (a.status !== 'published') return false;
+            if (a.target_type === 'all') return true;
+            if (a.target_type === 'tier') return String(a.target_value || '').toUpperCase() === String(profile.tier || '').toUpperCase();
+            if (a.target_type === 'class') {
+              return String(a.target_value) === String(profile.class_id || '') ||
+                String(a.target_value || '').trim().toLowerCase() === String(profile.class_name || '').trim().toLowerCase();
+            }
+            return false;
+          });
+        } else if (g8Role === 'teacher') {
+          const ownedClasses = (classes || []).filter((c: any) =>
+            String(c.teacher_login_id || '').toLowerCase() === String(profile.login_id || '').toLowerCase() ||
+            profile.class_ids.includes(Number(c.id)),
+          );
+          const ownedIds = new Set(ownedClasses.map((c: any) => String(c.id)));
+          const ownedNames = new Set(ownedClasses.map((c: any) => String(c.name || '').toLowerCase()));
+          const ownedTiers = new Set(ownedClasses.map((c: any) => String(c.tier || '').toUpperCase()));
+          visibleAssigns = visibleAssigns.filter((a) => {
+            if (a.status === 'archived') return false;
+            if (a.target_type === 'all') return true;
+            if (a.target_type === 'tier') return ownedTiers.has(String(a.target_value || '').toUpperCase());
+            if (a.target_type === 'class') return ownedIds.has(String(a.target_value)) || ownedNames.has(String(a.target_value || '').toLowerCase());
+            return false;
+          });
+        }
+
+        // Attach student submission state or submission counts
+        const subLoginId = g8Role === 'admin' ? 'ADMIN_PREVIEW' : profile.login_id;
+        const [{ data: mySubs }, { data: allSubCounts }] = await Promise.all([
+          supabase.from('g8hw_submissions').select('assignment_id, status, answers, score, max_score, accuracy, saved_at, submitted_at').eq('student_login_id', subLoginId),
+          g8Role !== 'student'
+            ? supabase.from('g8hw_submissions').select('assignment_id, status, accuracy')
+            : Promise.resolve({ data: [] as any[] }),
+        ]);
+
+        const mySubMap = new Map<number, any>();
+        for (const s of (mySubs || [])) mySubMap.set(Number(s.assignment_id), s);
+
+        const countMap = new Map<number, { submitted: number; in_progress: number; avg_acc: number; _accSum: number }>();
+        for (const s of (allSubCounts || []) as any[]) {
+          const aid = Number(s.assignment_id);
+          const cur = countMap.get(aid) || { submitted: 0, in_progress: 0, avg_acc: 0, _accSum: 0 };
+          if (s.status === 'submitted') {
+            cur.submitted++;
+            cur._accSum += Number(s.accuracy || 0);
+          } else {
+            cur.in_progress++;
+          }
+          countMap.set(aid, cur);
+        }
+
+        const list = visibleAssigns.map((a) => {
+          const qs = Array.isArray(a.questions) ? a.questions : [];
+          const mySub = mySubMap.get(Number(a.id)) || null;
+          const cnt = countMap.get(Number(a.id)) || { submitted: 0, in_progress: 0, avg_acc: 0, _accSum: 0 };
+          let targetLabel = '全年级 (G8 All)';
+          if (a.target_type === 'tier') targetLabel = `${a.target_value} 层级`;
+          else if (a.target_type === 'class') {
+            const cObj = clsMap.get(Number(a.target_value));
+            targetLabel = cObj ? `班级：${cObj.name}` : `班级：${a.target_value}`;
+          }
+          return {
+            id: Number(a.id),
+            title: a.title,
+            description: a.description,
+            category: a.category,
+            sub_category: a.sub_category,
+            target_type: a.target_type,
+            target_value: a.target_value,
+            target_label: targetLabel,
+            due_at: a.due_at,
+            status: a.status,
+            adaptive_enabled: Boolean(a.adaptive_enabled),
+            adaptive_config: a.adaptive_config || {},
+            question_count: qs.length,
+            total_points: qs.reduce((s: number, q: any) => s + Number(q.points || 5), 0),
+            created_by: a.created_by,
+            created_at: a.created_at,
+            my_submission: mySub ? {
+              status: mySub.status,
+              answered_count: mySub.answers && typeof mySub.answers === 'object' ? Object.keys(mySub.answers).length : 0,
+              score: Number(mySub.score || 0),
+              max_score: Number(mySub.max_score || 0),
+              accuracy: Number(mySub.accuracy || 0),
+              saved_at: mySub.saved_at,
+              submitted_at: mySub.submitted_at,
+            } : null,
+            submission_stats: {
+              submitted: cnt.submitted,
+              in_progress: cnt.in_progress,
+              avg_accuracy: cnt.submitted > 0 ? Math.round((cnt._accSum / cnt.submitted) * 10) / 10 : 0,
+            },
+          };
+        });
+        return jsonResp(req, { success: true, assignments: list });
+      }
+
+      if (path === '/g8hw/assignments' && req.method === 'POST') {
+        if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可发布寒假作业' }, 403);
+        const body = await req.json().catch(() => ({}));
+        const title = String(body.title || '').trim().slice(0, 140);
+        const description = String(body.description || '').trim().slice(0, 1000);
+        const category = ['reading_practice', 'map_mock', 'sat', 'zhongkao'].includes(String(body.category || ''))
+          ? String(body.category)
+          : 'reading_practice';
+        const subCategory = String(body.sub_category || '').trim().slice(0, 80);
+        const targetType = ['all', 'tier', 'class'].includes(String(body.target_type || 'all')) ? String(body.target_type) : 'all';
+        const targetValue = targetType === 'all' ? '' : String(body.target_value || '').trim().slice(0, 60);
+        const dueAt = String(body.due_at || '').trim().slice(0, 40);
+        const status = ['draft', 'published', 'archived'].includes(String(body.status || 'published')) ? String(body.status) : 'published';
+        const adaptiveEnabled = Boolean(body.adaptive_enabled);
+        const questions = normalizeG8Questions(body.questions);
+        if (!title) return jsonResp(req, { success: false, error: '作业标题不能为空' }, 400);
+
+        const { data: created, error } = await supabase
+          .from('g8hw_assignments')
+          .insert({
+            title,
+            description,
+            category,
+            sub_category: subCategory,
+            target_type: targetType,
+            target_value: targetValue,
+            due_at: dueAt,
+            status,
+            adaptive_enabled: adaptiveEnabled,
+            questions,
+            created_by: sess.display_name || 'Ms.Monica',
+          })
+          .select('id, title, status')
+          .single();
+        if (error) return jsonResp(req, { success: false, error: `发布失败：${error.message}` }, 400);
+        await writeAudit(sess.display_name || 'admin', 'g8hw_create_assignment', `${created.id}:${title}`, req);
+        return jsonResp(req, { success: true, assignment: created, message: `作业「${title}」已保存（共 ${questions.length} 题）` });
+      }
+
+      const assignIdMatch = path.match(/^\/g8hw\/assignments\/(\d+)(?:\/(save|submit))?$/);
+      if (assignIdMatch) {
+        const assignId = Number(assignIdMatch[1]);
+        const subAction = assignIdMatch[2] || '';
+
+        if (req.method === 'DELETE' && !subAction) {
+          if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可删除作业' }, 403);
+          await supabase.from('g8hw_assignments').delete().eq('id', assignId);
+          return jsonResp(req, { success: true, message: '作业已删除' });
+        }
+
+        if (req.method === 'PUT' && !subAction) {
+          if (g8Role !== 'admin') return jsonResp(req, { success: false, error: '仅管理员可编辑作业' }, 403);
+          const body = await req.json().catch(() => ({}));
+          const patch: Record<string, any> = { updated_at: new Date().toISOString() };
+          if (body.title !== undefined) patch.title = String(body.title).trim().slice(0, 140);
+          if (body.description !== undefined) patch.description = String(body.description).trim().slice(0, 1000);
+          if (body.category && ['reading_practice', 'map_mock', 'sat', 'zhongkao'].includes(String(body.category))) patch.category = String(body.category);
+          if (body.sub_category !== undefined) patch.sub_category = String(body.sub_category).trim().slice(0, 80);
+          if (body.target_type && ['all', 'tier', 'class'].includes(String(body.target_type))) {
+            patch.target_type = String(body.target_type);
+            patch.target_value = patch.target_type === 'all' ? '' : String(body.target_value || '').trim().slice(0, 60);
+          }
+          if (body.due_at !== undefined) patch.due_at = String(body.due_at).trim().slice(0, 40);
+          if (body.status && ['draft', 'published', 'archived'].includes(String(body.status))) patch.status = String(body.status);
+          if (body.adaptive_enabled !== undefined) patch.adaptive_enabled = Boolean(body.adaptive_enabled);
+          if (Array.isArray(body.questions)) patch.questions = normalizeG8Questions(body.questions);
+          const { error } = await supabase.from('g8hw_assignments').update(patch).eq('id', assignId);
+          if (error) return jsonResp(req, { success: false, error: `更新失败：${error.message}` }, 400);
+          return jsonResp(req, { success: true, message: '作业已更新' });
+        }
+
+        const { data: assign } = await supabase.from('g8hw_assignments').select('*').eq('id', assignId).maybeSingle();
+        if (!assign) return jsonResp(req, { success: false, error: '该作业不存在' }, 404);
+
+        const profile = await getG8UserProfile();
+        const subLoginId = g8Role === 'admin' ? 'ADMIN_PREVIEW' : profile.login_id;
+        const { data: existingSub } = await supabase
+          .from('g8hw_submissions')
+          .select('*')
+          .eq('assignment_id', assignId)
+          .eq('student_login_id', subLoginId)
+          .maybeSingle();
+
+        // ---- GET /g8hw/assignments/<id> ----
+        if (req.method === 'GET' && !subAction) {
+          const qs = Array.isArray(assign.questions) ? assign.questions : [];
+          const revealKey = g8Role === 'admin' || g8Role === 'teacher' || (existingSub && existingSub.status === 'submitted');
+          const safeQuestions = qs.map((q: any) => revealKey ? q : {
+            id: q.id,
+            type: q.type,
+            difficulty: q.difficulty,
+            rit_band: q.rit_band,
+            skill: q.skill,
+            passage: q.passage,
+            prompt: q.prompt,
+            options: q.options,
+            points: q.points,
+          });
+          return jsonResp(req, {
+            success: true,
+            assignment: {
+              ...assign,
+              questions: safeQuestions,
+            },
+            submission: existingSub || null,
+          });
+        }
+
+        // ---- POST /g8hw/assignments/<id>/save (Student save progress) ----
+        if (req.method === 'POST' && subAction === 'save') {
+          if (existingSub && existingSub.status === 'submitted' && g8Role !== 'admin') {
+            return jsonResp(req, { success: false, error: '该作业已交卷，无需重复保存' }, 400);
+          }
+          const body = await req.json().catch(() => ({}));
+          const answers = (body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers)) ? body.answers : {};
+          const nowIso = new Date().toISOString();
+          const { error } = await supabase.from('g8hw_submissions').upsert({
+            assignment_id: assignId,
+            student_login_id: subLoginId,
+            student_name: g8Role === 'admin' ? `${profile.display_name}（预览）` : profile.display_name,
+            class_id: profile.class_id,
+            class_name: profile.class_name,
+            tier: profile.tier,
+            status: 'in_progress',
+            answers,
+            saved_at: nowIso,
+          }, { onConflict: 'assignment_id,student_login_id' });
+          if (error) return jsonResp(req, { success: false, error: `进度保存失败：${error.message}` }, 400);
+          return jsonResp(req, { success: true, saved_at: nowIso, message: '作答进度已安全保存至云端' });
+        }
+
+        // ---- POST /g8hw/assignments/<id>/submit (Auto-grade objective questions + show explanations) ----
+        if (req.method === 'POST' && subAction === 'submit') {
+          const body = await req.json().catch(() => ({}));
+          const answers = (body.answers && typeof body.answers === 'object' && !Array.isArray(body.answers)) ? body.answers : {};
+          const qs = Array.isArray(assign.questions) ? assign.questions : [];
+
+          let score = 0;
+          let maxScore = 0;
+          let objCorrect = 0;
+          let objTotal = 0;
+          const gradedDetail: Array<Record<string, any>> = [];
+          const wrongIds: string[] = [];
+
+          for (const q of qs) {
+            const pts = Number(q.points || 5);
+            const uAns = answers[q.id] ?? '';
+            const isObjective = String(q.type || 'mcq') !== 'short_answer' && Boolean(String(q.answer || '').trim());
+            maxScore += pts;
+            if (isObjective) {
+              objTotal++;
+              const res = gradeObjectiveAnswer(q, uAns);
+              if (res.isCorrect) {
+                score += pts;
+                objCorrect++;
+              } else {
+                wrongIds.push(String(q.id));
+              }
+              gradedDetail.push({
+                id: q.id,
+                type: q.type,
+                skill: q.skill || '',
+                difficulty: q.difficulty || 3,
+                prompt: q.prompt,
+                passage: q.passage || '',
+                options: q.options || [],
+                user_answer: res.normalizedUser,
+                correct_answer: res.normalizedCorrect,
+                is_correct: res.isCorrect,
+                points_earned: res.isCorrect ? pts : 0,
+                max_points: pts,
+                explanation: q.explanation || '暂无解析',
+              });
+            } else {
+              gradedDetail.push({
+                id: q.id,
+                type: q.type,
+                skill: q.skill || '',
+                difficulty: q.difficulty || 3,
+                prompt: q.prompt,
+                passage: q.passage || '',
+                options: q.options || [],
+                user_answer: String(uAns || ''),
+                correct_answer: q.answer || '主观题（待教师参考评分）',
+                is_correct: null,
+                points_earned: 0,
+                max_points: pts,
+                explanation: q.explanation || '主观参考解析',
+              });
+            }
+          }
+
+          const accuracy = objTotal > 0 ? Math.round((objCorrect / objTotal) * 1000) / 10 : (maxScore > 0 ? Math.round((score / maxScore) * 1000) / 10 : 0);
+          const nowIso = new Date().toISOString();
+
+          const { data: savedSub, error } = await supabase.from('g8hw_submissions').upsert({
+            assignment_id: assignId,
+            student_login_id: subLoginId,
+            student_name: g8Role === 'admin' ? `${profile.display_name}（预览）` : profile.display_name,
+            class_id: profile.class_id,
+            class_name: profile.class_name,
+            tier: profile.tier,
+            status: 'submitted',
+            answers,
+            score,
+            max_score: maxScore,
+            accuracy,
+            graded_detail: gradedDetail,
+            wrong_question_ids: wrongIds,
+            saved_at: nowIso,
+            submitted_at: nowIso,
+          }, { onConflict: 'assignment_id,student_login_id' }).select('*').single();
+
+          if (error) return jsonResp(req, { success: false, error: `交卷失败：${error.message}` }, 400);
+          return jsonResp(req, {
+            success: true,
+            submission: savedSub,
+            message: `交卷成功！客观题自动判分：${score} / ${maxScore} 分（正确率 ${accuracy}%）`,
+          });
+        }
+      }
+
+      // ---- GET /g8hw/teacher/analytics (Class Completion, Scores, Wrong-Question Stats + Excel Export Data) ----
+      if (path === '/g8hw/teacher/analytics' && req.method === 'GET') {
+        if (g8Role !== 'admin' && g8Role !== 'teacher') {
+          return jsonResp(req, { success: false, error: '仅管理员与任课教师可查看班级学情统计' }, 403);
+        }
+        const [profile, { data: allClasses }, { data: allAssigns }, { data: allStudents }, { data: allSubs }] = await Promise.all([
+          getG8UserProfile(),
+          supabase.from('g8hw_classes').select('*').order('id', { ascending: true }),
+          supabase.from('g8hw_assignments').select('*').order('id', { ascending: false }),
+          supabase.from('g8hw_users').select('id, login_id, display_name, class_id, tier').eq('role', 'student').order('login_id', { ascending: true }),
+          supabase.from('g8hw_submissions').select('*'),
+        ]);
+
+        const allowedClasses = g8Role === 'admin'
+          ? (allClasses || [])
+          : (allClasses || []).filter((c: any) =>
+              String(c.teacher_login_id || '').toLowerCase() === String(profile.login_id || '').toLowerCase() ||
+              profile.class_ids.includes(Number(c.id)),
+            );
+        const allowedClassIds = new Set(allowedClasses.map((c: any) => Number(c.id)));
+        const clsMap = new Map<number, any>();
+        for (const c of allowedClasses) clsMap.set(Number(c.id), c);
+
+        const reqClassId = Number(url.searchParams.get('class_id') || 0);
+        const reqAssignId = Number(url.searchParams.get('assignment_id') || 0);
+        if (reqClassId > 0 && !allowedClassIds.has(reqClassId)) {
+          return jsonResp(req, { success: false, error: '无权查看非本人所教班级的数据' }, 403);
+        }
+
+        const scopedStudents = (allStudents || []).filter((s: any) => {
+          const cid = Number(s.class_id || 0);
+          if (!allowedClassIds.has(cid)) return false;
+          if (reqClassId > 0 && cid !== reqClassId) return false;
+          return true;
+        });
+        const scopedStuIds = new Set(scopedStudents.map((s: any) => String(s.login_id)));
+        const assignMap = new Map<number, any>();
+        for (const a of (allAssigns || [])) assignMap.set(Number(a.id), a);
+
+        const scopedSubs = (allSubs || []).filter((sub: any) => {
+          if (!scopedStuIds.has(String(sub.student_login_id))) return false;
+          if (reqAssignId > 0 && Number(sub.assignment_id) !== reqAssignId) return false;
+          return true;
+        });
+
+        // Build per-student completion & score rows
+        const subsByStu = new Map<string, any[]>();
+        for (const sub of scopedSubs) {
+          const k = String(sub.student_login_id);
+          const arr = subsByStu.get(k) || [];
+          arr.push(sub);
+          subsByStu.set(k, arr);
+        }
+
+        let submittedCount = 0;
+        let inProgressCount = 0;
+        let notStartedCount = 0;
+        let totalAccSum = 0;
+        let totalAccCnt = 0;
+        let totalScoreSum = 0;
+
+        const studentRows = scopedStudents.map((stu: any) => {
+          const sList = subsByStu.get(String(stu.login_id)) || [];
+          const submittedList = sList.filter((x) => x.status === 'submitted');
+          const inProgList = sList.filter((x) => x.status === 'in_progress');
+          const status = submittedList.length > 0 ? 'submitted' : (inProgList.length > 0 ? 'in_progress' : 'not_started');
+          if (status === 'submitted') submittedCount++;
+          else if (status === 'in_progress') inProgressCount++;
+          else notStartedCount++;
+
+          const avgAcc = submittedList.length > 0
+            ? Math.round((submittedList.reduce((acc, x) => acc + Number(x.accuracy || 0), 0) / submittedList.length) * 10) / 10
+            : 0;
+          const sumScore = submittedList.reduce((acc, x) => acc + Number(x.score || 0), 0);
+          const sumMax = submittedList.reduce((acc, x) => acc + Number(x.max_score || 0), 0);
+          const wrongCnt = submittedList.reduce((acc, x) => acc + (Array.isArray(x.wrong_question_ids) ? x.wrong_question_ids.length : 0), 0);
+          const lastSubAt = submittedList.map((x) => x.submitted_at || '').filter(Boolean).sort().pop() || '';
+          if (submittedList.length > 0) {
+            totalAccSum += avgAcc;
+            totalAccCnt++;
+            totalScoreSum += sumScore;
+          }
+          const cObj = clsMap.get(Number(stu.class_id || 0));
+          return {
+            student_id: stu.login_id,
+            student_name: stu.display_name,
+            class_id: stu.class_id,
+            class_name: cObj ? cObj.name : '',
+            tier: stu.tier || (cObj ? cObj.tier : ''),
+            status,
+            submitted_assignments: submittedList.length,
+            in_progress_assignments: inProgList.length,
+            score: Math.round(sumScore * 10) / 10,
+            max_score: Math.round(sumMax * 10) / 10,
+            accuracy: avgAcc,
+            wrong_count: wrongCnt,
+            submitted_at: lastSubAt,
+          };
+        });
+
+        // Wrong-question aggregation + Category breakdown
+        const wrongAgg = new Map<string, { assignment_id: number; assignment_title: string; category: string; question_id: string; prompt: string; skill: string; difficulty: number; correct_answer: string; attempts: number; wrong: number; wrong_choices: Record<string, number> }>();
+        const catAgg = new Map<string, { category: string; submissions: number; acc_sum: number }>();
+
+        for (const sub of scopedSubs) {
+          if (sub.status !== 'submitted') continue;
+          const aObj = assignMap.get(Number(sub.assignment_id));
+          const cat = String(aObj?.category || 'reading_practice');
+          const cEntry = catAgg.get(cat) || { category: cat, submissions: 0, acc_sum: 0 };
+          cEntry.submissions++;
+          cEntry.acc_sum += Number(sub.accuracy || 0);
+          catAgg.set(cat, cEntry);
+
+          const details = Array.isArray(sub.graded_detail) ? sub.graded_detail : [];
+          for (const d of details) {
+            if (d.is_correct === null || d.is_correct === undefined) continue;
+            const key = `${sub.assignment_id}:${d.id}`;
+            const cur = wrongAgg.get(key) || {
+              assignment_id: Number(sub.assignment_id),
+              assignment_title: String(aObj?.title || `#${sub.assignment_id}`),
+              category: cat,
+              question_id: String(d.id),
+              prompt: String(d.prompt || '').slice(0, 140),
+              skill: String(d.skill || ''),
+              difficulty: Number(d.difficulty || 3),
+              correct_answer: String(d.correct_answer || ''),
+              attempts: 0,
+              wrong: 0,
+              wrong_choices: {},
+            };
+            cur.attempts++;
+            if (!d.is_correct) {
+              cur.wrong++;
+              const ua = String(d.user_answer || '未作答');
+              cur.wrong_choices[ua] = (cur.wrong_choices[ua] || 0) + 1;
+            }
+            wrongAgg.set(key, cur);
+          }
+        }
+
+        const wrongStats = Array.from(wrongAgg.values())
+          .filter((w) => w.wrong > 0)
+          .map((w) => {
+            const topWrong = Object.entries(w.wrong_choices).sort((a, b) => b[1] - a[1])[0];
+            return {
+              ...w,
+              error_rate: w.attempts > 0 ? Math.round((w.wrong / w.attempts) * 1000) / 10 : 0,
+              top_wrong_choice: topWrong ? `${topWrong[0]} (${topWrong[1]}人)` : '—',
+            };
+          })
+          .sort((a, b) => b.error_rate - a.error_rate || b.wrong - a.wrong);
+
+        const categoryStats = Array.from(catAgg.values()).map((c) => ({
+          category: c.category,
+          submissions: c.submissions,
+          avg_accuracy: c.submissions > 0 ? Math.round((c.acc_sum / c.submissions) * 10) / 10 : 0,
+        }));
+
+        return jsonResp(req, {
+          success: true,
+          classes: allowedClasses,
+          assignments: (allAssigns || []).map((a: any) => ({ id: Number(a.id), title: a.title, category: a.category, status: a.status })),
+          summary: {
+            total_students: scopedStudents.length,
+            submitted_count: submittedCount,
+            in_progress_count: inProgressCount,
+            not_started_count: notStartedCount,
+            completion_rate: scopedStudents.length > 0 ? Math.round((submittedCount / scopedStudents.length) * 1000) / 10 : 0,
+            avg_accuracy: totalAccCnt > 0 ? Math.round((totalAccSum / totalAccCnt) * 10) / 10 : 0,
+            avg_score: totalAccCnt > 0 ? Math.round((totalScoreSum / totalAccCnt) * 10) / 10 : 0,
+          },
+          student_rows: studentRows,
+          wrong_stats: wrongStats,
+          category_stats: categoryStats,
+        });
+      }
+
+      return jsonResp(req, { success: false, error: 'G8HW Endpoint Not Found' }, 404);
     }
 
     return jsonResp(req, { success: false, error: 'Not Found' }, 404);

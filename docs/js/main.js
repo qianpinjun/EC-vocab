@@ -142,6 +142,7 @@ function switchMode(mode, subTab = 'vocab', opts = {}) {
     const hubWs = document.getElementById('hubWorkspace');
     const adminWs = document.getElementById('adminWorkspace');
     const teacherWs = document.getElementById('teacherWorkspace');
+    const g8hwWs = document.getElementById('g8hwWorkspace');
     const navButtons = document.querySelectorAll('#mainNav .segment-btn');
 
     if (mode !== 'grammar' && window.GrammarVideoPlayer) {
@@ -165,6 +166,7 @@ function switchMode(mode, subTab = 'vocab', opts = {}) {
     if (hubWs) hubWs.style.display = mode === 'hub' ? 'block' : 'none';
     if (adminWs) adminWs.style.display = mode === 'admin' ? 'block' : 'none';
     if (teacherWs) teacherWs.style.display = mode === 'teacher' ? 'block' : 'none';
+    if (g8hwWs) g8hwWs.style.display = mode === 'g8hw' ? 'block' : 'none';
 
     saveActiveTab(mode, subTab);
 
@@ -201,6 +203,8 @@ function switchMode(mode, subTab = 'vocab', opts = {}) {
         AdminModule.loadAll();
     } else if (mode === 'teacher' && window.TeacherModule) {
         TeacherModule.loadAll();
+    } else if (mode === 'g8hw' && window.G8HWModule) {
+        G8HWModule.load();
     }
 }
 
@@ -403,6 +407,8 @@ function setAuthenticatedUI(user) {
     if (user) {
         const isAdmin = Boolean(user.is_admin);
         const isTeacher = Boolean(!isAdmin && (user.is_teacher || user.role === 'teacher'));
+        const canG8HW = Boolean(isAdmin || user.can_access_g8hw);
+        const isSecretG8Only = Boolean(!isAdmin && user.can_access_g8hw);
         if (authGate) authGate.style.display = 'none';
         if (mainNav) mainNav.style.display = 'flex';
         if (userHeaderBox) userHeaderBox.style.display = 'flex';
@@ -417,6 +423,8 @@ function setAuthenticatedUI(user) {
         if (portalBtnAdmin) portalBtnAdmin.style.display = isAdmin ? 'flex' : 'none';
         if (navBtnTeacher) navBtnTeacher.style.display = isTeacher ? 'inline-flex' : 'none';
         if (portalBtnTeacher) portalBtnTeacher.style.display = isTeacher ? 'flex' : 'none';
+        const navBtnG8HW = document.getElementById('navBtnG8HW');
+        if (navBtnG8HW) navBtnG8HW.style.display = canG8HW ? 'inline-flex' : 'none';
         const navBtnHub = document.getElementById('navBtnHub');
         if (navBtnHub) navBtnHub.style.display = (isAdmin || isTeacher) ? 'none' : 'inline-flex';
         const btnGuide = document.getElementById('btnOpenGuide');
@@ -445,9 +453,12 @@ function setAuthenticatedUI(user) {
                 savedTab.mode === 'ranking' ||
                 (savedTab.mode === 'hub' && !isAdmin && !isTeacher) ||
                 (savedTab.mode === 'admin' && isAdmin) ||
-                (savedTab.mode === 'teacher' && isTeacher)
+                (savedTab.mode === 'teacher' && isTeacher) ||
+                (savedTab.mode === 'g8hw' && canG8HW)
             );
-            if (canUseTab) {
+            if (isSecretG8Only) {
+                switchMode('g8hw');
+            } else if (canUseTab) {
                 switchMode(savedTab.mode, savedTab.subTab || 'vocab');
             } else if (isAdmin) {
                 switchMode('admin');
@@ -476,6 +487,8 @@ function setAuthenticatedUI(user) {
         if (portalBtnAdmin) portalBtnAdmin.style.display = 'none';
         if (navBtnTeacher) navBtnTeacher.style.display = 'none';
         if (portalBtnTeacher) portalBtnTeacher.style.display = 'none';
+        const navBtnG8HW = document.getElementById('navBtnG8HW');
+        if (navBtnG8HW) navBtnG8HW.style.display = 'none';
         if (annBox) annBox.style.display = 'none';
     }
 }
@@ -529,7 +542,7 @@ async function checkAuthAndBoot() {
             setAuthenticatedUI(res.user);
             if (!res.user.is_admin && !res.user.is_teacher && res.user.role !== 'teacher') {
                 VocabModule.loadLists().catch(() => {});
-                if (window.OnboardingModule) OnboardingModule.maybeStartForUser(res.user, false);
+                if (window.OnboardingModule && !res.user.can_access_g8hw) OnboardingModule.maybeStartForUser(res.user, false);
             }
             return;
         }
@@ -591,7 +604,7 @@ function initAuth() {
                 showToast(res.message || '登录成功', 'success');
                 if (!res.user.is_admin && !res.user.is_teacher && res.user.role !== 'teacher') {
                     VocabModule.loadLists().catch(() => {});
-                    if (window.OnboardingModule) OnboardingModule.maybeStartForUser(res.user, false);
+                    if (window.OnboardingModule && !res.user.can_access_g8hw) OnboardingModule.maybeStartForUser(res.user, false);
                 }
             } catch (err) {
                 showToast(err.message, 'error');

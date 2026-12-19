@@ -9,7 +9,7 @@
     <link rel="shortcut icon" href="/favicon.ico?v=20261210c">
     <link rel="apple-touch-icon" sizes="180x180" href="/static/img/apple-touch-icon.png?v=20261210c">
     <meta name="theme-color" content="#1b4332">
-    <link rel="stylesheet" href="/static/css/style.css?v=20261216d">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261219a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" media="print" onload="this.media='all'">
@@ -60,6 +60,7 @@
                     <button class="segment-btn" id="navBtnHub" data-mode="hub" style="display: none;">资料与留言</button>
                     <button class="segment-btn" id="navBtnTeacher" data-mode="teacher" style="display: none;">教师工作台</button>
                     <button class="segment-btn" id="navBtnAdmin" data-mode="admin" style="display: none;">管理后台</button>
+                    <button class="segment-btn" id="navBtnG8HW" data-mode="g8hw" style="display: none; border-color: #d4af37;">八年级寒假作业</button>
                 </nav>
 
                 <div id="userHeaderBox" style="display: none; align-items: center; gap: 10px;">
@@ -106,8 +107,8 @@
 
                 <form id="formLogin" class="form-compact">
                     <div class="field-group">
-                        <label>用户名或邮箱</label>
-                        <input type="text" id="loginUsername" class="form-input" placeholder="输入用户名或邮箱" required autocomplete="username">
+                        <label>用户名 / 邮箱 / 学号</label>
+                        <input type="text" id="loginUsername" class="form-input" placeholder="输入用户名、邮箱或学号" required autocomplete="username">
                     </div>
                     <div class="field-group">
                         <label>密码</label>
@@ -1742,6 +1743,8 @@ dialogue 对话，对白"></textarea>
                     </div>
                 </div>
             </div>
+            <!-- Secret Grade 8 Winter Vacation Homework Platform (Strictly gated to Admins + 2 Hidden Beta Accounts) -->
+            <div id="g8hwWorkspace" style="display: none;"></div>
         </main>
 
         <!-- Reusable Animated Video Player Shell -->
@@ -2110,7 +2113,9 @@ dialogue 对话，对白"></textarea>
     <script defer src="/static/js/hub.js?v=20261216c"></script>
     <script defer src="/static/js/activity_tracker.js?v=20261218b"></script>
     <script defer src="/static/js/onboarding.js?v=20261201a"></script>
+    <script defer src="/static/js/vendor/xlsx.full.min.js?v=20261219a"></script>
+    <script defer src="/static/js/g8hw.js?v=20261219a"></script>
     <script defer src="/static/js/neon_shield.js?v=20261218a"></script>
-    <script defer src="/static/js/main.js?v=20261216d"></script>
+    <script defer src="/static/js/main.js?v=20261219a"></script>
 </body>
 </html>

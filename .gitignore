@@ -6,6 +6,10 @@ data/.secret_key
 data/.admin_password
 data/.admin_extra_passwords
 data/.teacher_password
+data/.gemini_api_key
+data/gemini_api_key.txt
+video_production/
+EC_Language_Lab_5min_Intro.mp4
 data/*.db-wal
 data/*.db-shm
 .env

@@ -621,6 +621,60 @@ const API = {
             const q = studentId ? `?student_id=${encodeURIComponent(studentId)}` : '';
             return await fetchJson(`/hub/messages/${encodeURIComponent(msgId)}${q}`, { method: 'DELETE' });
         }
+    },
+    g8hw: {
+        async bootstrap() {
+            return await fetchJson('/g8hw/bootstrap');
+        },
+        async getAdminAccounts() {
+            return await fetchJson('/g8hw/admin/accounts');
+        },
+        async saveClass(payload) {
+            return await fetchJson('/g8hw/admin/classes', { method: 'POST', body: JSON.stringify(payload) });
+        },
+        async deleteClass(id) {
+            return await fetchJson(`/g8hw/admin/classes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        },
+        async createTeacher(payload) {
+            return await fetchJson('/g8hw/admin/teachers', { method: 'POST', body: JSON.stringify(payload) });
+        },
+        async updateTeacher(id, payload) {
+            return await fetchJson(`/g8hw/admin/teachers/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
+        },
+        async importStudents(students) {
+            return await fetchJson('/g8hw/admin/students/import', { method: 'POST', body: JSON.stringify({ students }) });
+        },
+        async deleteUser(id) {
+            return await fetchJson(`/g8hw/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        },
+        async listAssignments() {
+            return await fetchJson('/g8hw/assignments');
+        },
+        async getAssignment(id) {
+            return await fetchJson(`/g8hw/assignments/${encodeURIComponent(id)}`);
+        },
+        async createAssignment(payload) {
+            return await fetchJson('/g8hw/assignments', { method: 'POST', body: JSON.stringify(payload) });
+        },
+        async updateAssignment(id, payload) {
+            return await fetchJson(`/g8hw/assignments/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
+        },
+        async deleteAssignment(id) {
+            return await fetchJson(`/g8hw/assignments/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        },
+        async saveProgress(id, answers) {
+            return await fetchJson(`/g8hw/assignments/${encodeURIComponent(id)}/save`, { method: 'POST', body: JSON.stringify({ answers }) });
+        },
+        async submitAssignment(id, answers) {
+            return await fetchJson(`/g8hw/assignments/${encodeURIComponent(id)}/submit`, { method: 'POST', body: JSON.stringify({ answers }) });
+        },
+        async getTeacherAnalytics(classId = '', assignmentId = '') {
+            const params = new URLSearchParams();
+            if (classId) params.set('class_id', String(classId));
+            if (assignmentId) params.set('assignment_id', String(assignmentId));
+            const qs = params.toString() ? `?${params.toString()}` : '';
+            return await fetchJson(`/g8hw/teacher/analytics${qs}`);
+        }
     }
 };
 
