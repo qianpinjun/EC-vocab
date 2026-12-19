@@ -5284,9 +5284,10 @@ html.ec-auth-checking #ecBootSplash {
 }
 .vg-meteor-rock {
     position: absolute;
-    min-width: 140px;
-    max-width: 210px;
-    padding: 0.45rem 0.8rem;
+    z-index: 2;
+    min-width: 148px;
+    max-width: 230px;
+    padding: 0.48rem 0.9rem;
     border-radius: 999px;
     background: rgba(255, 254, 251, 0.96);
     color: #1c1917;
@@ -5296,11 +5297,47 @@ html.ec-auth-checking #ecBootSplash {
     flex-direction: column;
     align-items: center;
     text-align: center;
-    transition: transform 0.2s ease, opacity 0.2s ease;
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.vg-meteor-lock-pill {
+    display: none;
+    position: absolute;
+    top: -11px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #10b981;
+    color: #ffffff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.45);
 }
 .vg-meteor-rock.is-locked-target {
+    z-index: 20;
     border-color: #34d399;
-    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.35), 0 8px 20px rgba(0, 0, 0, 0.4);
+    border-width: 2.5px;
+    transform: scale(1.04);
+    box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.34), 0 10px 24px rgba(0, 0, 0, 0.48);
+}
+.vg-meteor-rock.is-locked-target .vg-meteor-lock-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+}
+.vg-meteor-rock.is-secondary-meteor {
+    z-index: 2;
+    opacity: 0.72;
+    transform: scale(0.92);
+    border-color: rgba(216, 176, 82, 0.75);
+}
+.vg-meteor-rock.is-secondary-meteor:hover {
+    opacity: 0.94;
+    transform: scale(0.97);
 }
 .vg-meteor-rock.is-blasted {
     transform: scale(1.25);
@@ -5320,13 +5357,52 @@ html.ec-auth-checking #ecBootSplash {
     justify-content: center;
     padding: 1.5rem;
     text-align: center;
-    z-index: 5;
+    z-index: 30;
+}
+.vg-meteor-target-banner {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    margin-top: 0.7rem;
+    padding: 0.55rem 0.85rem;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #ecfdf5 0%, #f8faf9 100%);
+    border: 1.5px solid #a7f3d0;
+    color: #064e3b;
+}
+.vg-target-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    background: #10b981;
+    color: #fff;
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+.vg-target-word {
+    font-family: var(--font-serif);
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: #1b4332;
+}
+.vg-target-ph {
+    font-size: 0.8rem;
+    color: #57534e;
+}
+.vg-target-hint {
+    margin-left: auto;
+    font-size: 0.78rem;
+    color: #047857;
+    font-weight: 500;
 }
 .vg-tap-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.6rem;
-    margin-top: 0.75rem;
+    margin-top: 0.6rem;
 }
 .vg-tap-btn {
     padding: 0.72rem 0.85rem;
@@ -5342,6 +5418,11 @@ html.ec-auth-checking #ecBootSplash {
 .vg-tap-btn:hover {
     border-color: #1b4332;
     background: #eef7f2;
+}
+.vg-tap-btn.is-wrong-choice {
+    border-color: #dc2626;
+    background: #fef2f2;
+    color: #991b1b;
 }
 .vg-type-bar {
     display: flex;

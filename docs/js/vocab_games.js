@@ -41,6 +41,8 @@ const VocabGamesModule = {
     meteorSpawnAccum: 0,
     meteorItems: [],
     meteorNextId: 1,
+    meteorLockedId: null,
+    meteorManualLockId: null,
     meteorScore: 0,
     meteorCombo: 0,
     meteorLives: 3,
@@ -72,6 +74,8 @@ const VocabGamesModule = {
             this.matchTimerInterval = null;
         }
         this.meteorRunning = false;
+        this.meteorLockedId = null;
+        this.meteorManualLockId = null;
         if (this.meteorRafId) {
             cancelAnimationFrame(this.meteorRafId);
             this.meteorRafId = null;
@@ -648,20 +652,23 @@ const VocabGamesModule = {
         this.meteorRunning = true;
         this.meteorItems = [];
         this.meteorNextId = 1;
+        this.meteorLockedId = null;
+        this.meteorManualLockId = null;
         this.meteorScore = 0;
         this.meteorCombo = 0;
         this.meteorLives = 3;
         this.meteorWave = 1;
         this.meteorDefeated = 0;
-        this.meteorShuffledPool = this.shuffle(words);
+        this.meteorShuffledPool = this.shuffle(words.filter(w => w && w.word && w.meaning));
         this.meteorPoolIdx = 0;
-        this.meteorSpawnAccum = 9999; // spawn first meteor immediately
+        this.meteorSpawnAccum = 0;
         this.meteorLastFrame = performance.now();
 
         const lobby = document.getElementById('vocabGamesLobby');
         const matchArena = document.getElementById('matchGameArena');
         const meteorArena = document.getElementById('meteorGameArena');
         const overBox = document.getElementById('meteorGameOver');
+        const targetBanner = document.getElementById('meteorTargetBanner');
         const tapBar = document.getElementById('meteorTapChoices');
         const typeBar = document.getElementById('meteorTypeControls');
         const modePill = document.getElementById('meteorModeBadge');
@@ -670,6 +677,7 @@ const VocabGamesModule = {
         if (matchArena) matchArena.style.display = 'none';
         if (meteorArena) meteorArena.style.display = 'block';
         if (overBox) overBox.style.display = 'none';
+        if (targetBanner) targetBanner.style.display = this.meteorMode === 'tap' ? 'flex' : 'none';
         if (tapBar) tapBar.style.display = this.meteorMode === 'tap' ? 'grid' : 'none';
         if (typeBar) typeBar.style.display = this.meteorMode === 'type' ? 'flex' : 'none';
         if (modePill) modePill.textContent = this.meteorMode === 'type' ? '拼写拦截模式 (Gravity)' : '极速点选模式';
@@ -682,65 +690,183 @@ const VocabGamesModule = {
         }
 
         this.updateMeteorHud();
-        this.spawnMeteor();
-        this.refreshMeteorTapButtons();
+        this.spawnMeteor(true);
+        this.refreshMeteorTapButtons(true);
+        this.meteorLastFrame = performance.now();
         this.meteorRafId = requestAnimationFrame((ts) => this.meteorTick(ts));
     },
 
     nextMeteorWord() {
-        if (this.meteorPoolIdx >= this.meteorShuffledPool.length) {
-            this.meteorShuffledPool = this.shuffle(this.currentWords);
-            this.meteorPoolIdx = 0;
+        const activeSet = new Set(
+            this.meteorItems.map(m => String(m.wordObj?.word || '').trim().toLowerCase())
+        );
+        const validWords = this.currentWords.filter(w => w && w.word && w.meaning);
+        if (!validWords.length) return null;
+
+        for (let attempt = 0; attempt < Math.max(validWords.length, 8); attempt++) {
+            if (this.meteorPoolIdx >= this.meteorShuffledPool.length) {
+                this.meteorShuffledPool = this.shuffle(validWords);
+                this.meteorPoolIdx = 0;
+            }
+            const candidate = this.meteorShuffledPool[this.meteorPoolIdx++];
+            if (!candidate || !candidate.word || !candidate.meaning) continue;
+            const key = String(candidate.word).trim().toLowerCase();
+            if (!activeSet.has(key) || activeSet.size >= validWords.length) {
+                return candidate;
+            }
         }
-        return this.meteorShuffledPool[this.meteorPoolIdx++];
+        return validWords[0];
     },
 
-    spawnMeteor() {
+    spawnMeteor(force = false) {
         const sky = document.getElementById('meteorSky');
-        if (!sky || !this.meteorRunning) return;
+        if (!sky || !this.meteorRunning) return false;
         const maxActive = this.meteorMode === 'tap' ? 2 : 3;
-        if (this.meteorItems.length >= maxActive) return;
+        if (this.meteorItems.length >= maxActive) return false;
+
+        // Enforce strict vertical stagger so two meteors NEVER spawn side-by-side at the same y
+        if (!force && this.meteorItems.some(m => m.y < 104)) {
+            return false;
+        }
 
         const w = this.nextMeteorWord();
-        if (!w) return;
-        const skyW = Math.max(280, sky.clientWidth - 190);
-        const x = Math.round(16 + Math.random() * Math.max(40, skyW - 32));
-        const speed = (this.meteorMode === 'type' ? 24 : 30) + Math.min(35, (this.meteorWave - 1) * 6);
+        if (!w) return false;
+
+        const speed = (this.meteorMode === 'type' ? 24 : 29) + Math.min(32, (this.meteorWave - 1) * 5.5);
         const id = this.meteorNextId++;
 
         const el = document.createElement('div');
         el.className = 'vg-meteor-rock';
         el.setAttribute('data-meteor-id', String(id));
-        el.style.left = `${x}px`;
-        el.style.top = '-44px';
+        el.setAttribute('data-meteor-word', String(w.word || '').trim().toLowerCase());
+        el.style.visibility = 'hidden';
+        el.style.left = '0px';
+        el.style.top = '-999px';
         el.innerHTML = this.meteorMode === 'type'
             ? `<span class="vg-meteor-label">${this.esc(w.meaning)}</span>`
-            : `<span class="vg-meteor-word">${this.esc(w.word)}</span>${w.phonetic ? `<span class="vg-meteor-ph">${this.esc(w.phonetic)}</span>` : ''}`;
+            : `<span class="vg-meteor-lock-pill">🎯 锁定目标</span><span class="vg-meteor-word">${this.esc(w.word)}</span>${w.phonetic ? `<span class="vg-meteor-ph">${this.esc(w.phonetic)}</span>` : ''}`;
         sky.appendChild(el);
 
-        this.meteorItems.push({ id, wordObj: w, x, y: -44, speed, el });
-        if (this.meteorMode === 'tap') this.refreshMeteorTapButtons();
+        // Measure actual rendered size so horizontal anti-overlap math is exact
+        const pillW = Math.max(150, Math.min(260, el.offsetWidth || 190));
+        const pillH = Math.max(52, el.offsetHeight || 62);
+        const skyW = Math.max(300, sky.clientWidth || 720);
+        const padX = 16;
+        const maxLeft = Math.max(padX, skyW - pillW - padX);
+
+        // Build candidate horizontal slots across the sky and pick one with zero horizontal overlap
+        const numSlots = 11;
+        const candidates = [];
+        for (let i = 0; i < numSlots; i++) {
+            const cx = Math.round(padX + ((maxLeft - padX) * i) / (numSlots - 1));
+            let minGap = Infinity;
+            for (const m of this.meteorItems) {
+                const mw = m.w || 190;
+                const gap = Math.max(m.x - (cx + pillW), cx - (m.x + mw));
+                if (gap < minGap) minGap = gap;
+            }
+            candidates.push({ cx, minGap });
+        }
+
+        let x;
+        if (this.meteorItems.length === 0) {
+            // Pick a clean balanced lane for the first meteor
+            const safePool = candidates.slice(1, candidates.length - 1);
+            x = (safePool[Math.floor(Math.random() * safePool.length)] || candidates[0]).cx;
+        } else {
+            const separated = candidates.filter(c => c.minGap >= 36);
+            if (separated.length > 0) {
+                x = separated[Math.floor(Math.random() * separated.length)].cx;
+            } else {
+                // Narrow screen fallback: pick the farthest horizontal lane (vertical stagger >= 104px already prevents 2D overlap)
+                candidates.sort((a, b) => b.minGap - a.minGap);
+                x = candidates[0].cx;
+            }
+        }
+
+        const startY = -Math.round(pillH * 0.25);
+        el.style.left = `${x}px`;
+        el.style.top = `${startY}px`;
+        el.style.visibility = '';
+
+        if (this.meteorMode === 'tap') {
+            el.title = '点击可手动切换锁定此词';
+            el.addEventListener('click', () => {
+                if (!this.meteorRunning) return;
+                if (!this.meteorItems.some(m => m.id === id)) return;
+                this.meteorManualLockId = id;
+                this.refreshMeteorTapButtons(true);
+            });
+        }
+
+        this.meteorItems.push({ id, wordObj: w, x, y: startY, w: pillW, h: pillH, speed, el });
+        if (this.meteorMode === 'tap') this.refreshMeteorTapButtons(false);
+        return true;
     },
 
-    refreshMeteorTapButtons() {
+    getLockedMeteor() {
+        if (!this.meteorItems.length) return null;
+        if (this.meteorManualLockId != null) {
+            const manual = this.meteorItems.find(m => m.id === this.meteorManualLockId);
+            if (manual) return manual;
+            this.meteorManualLockId = null;
+        }
+        return this.meteorItems.reduce((a, b) => (b.y > a.y ? b : a), this.meteorItems[0]);
+    },
+
+    refreshMeteorTapButtons(forceRebuild = false) {
         const bar = document.getElementById('meteorTapChoices');
+        const banner = document.getElementById('meteorTargetBanner');
         if (!bar || this.meteorMode !== 'tap') return;
-        // Target the lowest (most urgent) meteor on screen
-        if (!this.meteorItems.length) {
+
+        const target = this.getLockedMeteor();
+        if (!target) {
+            this.meteorLockedId = null;
             bar.innerHTML = '';
+            if (banner) banner.innerHTML = '';
             return;
         }
-        const lowest = this.meteorItems.reduce((a, b) => (b.y > a.y ? b : a), this.meteorItems[0]);
-        this.meteorItems.forEach(m => m.el.classList.toggle('is-locked-target', m.id === lowest.id));
 
-        const targetWord = lowest.wordObj;
-        const distractors = this.shuffle(
-            this.currentWords.filter(w => w.word.toLowerCase() !== targetWord.word.toLowerCase())
-        ).slice(0, 3);
+        this.meteorItems.forEach(m => {
+            const isTarget = m.id === target.id;
+            m.el.classList.toggle('is-locked-target', isTarget);
+            m.el.classList.toggle('is-secondary-meteor', !isTarget);
+        });
+
+        const targetWord = target.wordObj;
+        if (banner) {
+            banner.innerHTML = `
+                <span class="vg-target-chip"><i class="fa-solid fa-crosshairs"></i> 当前锁定</span>
+                <strong class="vg-target-word">${this.esc(targetWord.word)}</strong>
+                ${targetWord.phonetic ? `<span class="vg-target-ph">${this.esc(targetWord.phonetic)}</span>` : ''}
+                <span class="vg-target-hint">选择下方对应中文释义发射拦截</span>
+            `;
+        }
+
+        // Keep existing 4 buttons stable if the locked target did NOT change (prevents mid-click reshuffling!)
+        if (!forceRebuild && this.meteorLockedId === target.id && bar.querySelectorAll('.vg-tap-btn').length === 4) {
+            return;
+        }
+        this.meteorLockedId = target.id;
+
+        const targetKey = String(targetWord.word || '').trim().toLowerCase();
+        const targetMeaningKey = String(targetWord.meaning || '').trim().toLowerCase();
+        const usedMeanings = new Set([targetMeaningKey]);
+        const distractors = [];
+        const pool = this.shuffle(this.currentWords);
+        for (const w of pool) {
+            if (!w || !w.word || !w.meaning) continue;
+            const wKey = String(w.word).trim().toLowerCase();
+            const mKey = String(w.meaning).trim().toLowerCase();
+            if (wKey === targetKey || !mKey || usedMeanings.has(mKey)) continue;
+            usedMeanings.add(mKey);
+            distractors.push(w);
+            if (distractors.length >= 3) break;
+        }
         const choices = this.shuffle([targetWord, ...distractors]);
 
         bar.innerHTML = choices.map(c => `
-            <button type="button" class="vg-tap-btn" data-tap-word="${this.esc(c.word.toLowerCase())}">
+            <button type="button" class="vg-tap-btn" data-tap-word="${this.esc(String(c.word || '').trim().toLowerCase())}" data-target-id="${target.id}">
                 ${this.esc(c.meaning)}
             </button>
         `).join('');
@@ -748,19 +874,25 @@ const VocabGamesModule = {
         bar.querySelectorAll('.vg-tap-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const pickedWord = btn.getAttribute('data-tap-word');
-                this.handleMeteorTapChoice(lowest, pickedWord, btn.textContent.trim());
+                this.handleMeteorTapChoice(target.id, pickedWord, btn.textContent.trim(), btn);
             });
         });
     },
 
-    handleMeteorTapChoice(meteor, pickedWordLower, chosenMeaningText) {
-        if (!this.meteorRunning || !meteor) return;
-        const correctLower = meteor.wordObj.word.toLowerCase();
+    handleMeteorTapChoice(targetMeteorId, pickedWordLower, chosenMeaningText, btnEl = null) {
+        if (!this.meteorRunning) return;
+        const meteor = this.meteorItems.find(m => m.id === targetMeteorId);
+        if (!meteor) return; // Guard against stale clicks right after meteor disappeared
+        const correctLower = String(meteor.wordObj.word || '').trim().toLowerCase();
         if (pickedWordLower === correctLower) {
             this.destroyMeteor(meteor, true);
         } else {
             this.meteorCombo = 0;
             this.meteorLives = Math.max(0, this.meteorLives - 1);
+            if (btnEl) {
+                btnEl.classList.add('is-wrong-choice');
+                setTimeout(() => btnEl && btnEl.classList.remove('is-wrong-choice'), 380);
+            }
             if (window.sounds) sounds.playWrong();
             if (meteor.wordObj.id) API.quiz.submitAnswer(meteor.wordObj.id, false).catch(() => {});
             if (window.API && API.tracking && typeof API.tracking.recordQuestion === 'function') {
@@ -802,6 +934,8 @@ const VocabGamesModule = {
 
     destroyMeteor(meteor, scored = true) {
         this.meteorItems = this.meteorItems.filter(m => m.id !== meteor.id);
+        if (this.meteorLockedId === meteor.id) this.meteorLockedId = null;
+        if (this.meteorManualLockId === meteor.id) this.meteorManualLockId = null;
         if (meteor.el) {
             meteor.el.classList.add('is-blasted');
             setTimeout(() => meteor.el && meteor.el.remove(), 220);
@@ -829,9 +963,11 @@ const VocabGamesModule = {
         }
         this.updateMeteorHud();
         if (this.meteorItems.length === 0 && this.meteorRunning) {
-            this.spawnMeteor();
+            this.meteorSpawnAccum = 0;
+            this.spawnMeteor(true);
+            if (this.meteorMode === 'tap') this.refreshMeteorTapButtons(true);
         } else if (this.meteorMode === 'tap') {
-            this.refreshMeteorTapButtons();
+            this.refreshMeteorTapButtons(true);
         }
     },
 
@@ -841,24 +977,38 @@ const VocabGamesModule = {
         this.meteorLastFrame = ts;
 
         const sky = document.getElementById('meteorSky');
-        const floorY = sky ? Math.max(220, sky.clientHeight - 48) : 300;
+        const skyH = sky ? Math.max(240, sky.clientHeight || 300) : 300;
+        const maxActive = this.meteorMode === 'tap' ? 2 : 3;
+        const spawnInterval = Math.max(2200, 3800 - (this.meteorWave - 1) * 240);
 
-        this.meteorSpawnAccum += dt * 1000;
-        const spawnInterval = Math.max(1900, 3800 - (this.meteorWave - 1) * 260);
-        if (this.meteorSpawnAccum >= spawnInterval) {
-            this.meteorSpawnAccum = 0;
-            this.spawnMeteor();
+        if (this.meteorItems.length >= maxActive) {
+            // Keep accumulator gently primed so the replacement spawns smoothly ~1.2s after a clear
+            this.meteorSpawnAccum = Math.min(this.meteorSpawnAccum, spawnInterval * 0.65);
+        } else {
+            this.meteorSpawnAccum += dt * 1000;
+            if (this.meteorSpawnAccum >= spawnInterval) {
+                const spawned = this.spawnMeteor(false);
+                if (spawned) {
+                    this.meteorSpawnAccum = 0;
+                } else {
+                    // Deferred waiting for vertical clearance; retry cleanly on subsequent frames
+                    this.meteorSpawnAccum = spawnInterval;
+                }
+            }
         }
 
         const missed = [];
         for (const m of this.meteorItems) {
             m.y += m.speed * dt;
             if (m.el) m.el.style.top = `${Math.round(m.y)}px`;
+            const floorY = Math.max(190, skyH - (m.h || 56) + 6);
             if (m.y >= floorY) missed.push(m);
         }
 
         for (const m of missed) {
             this.meteorItems = this.meteorItems.filter(x => x.id !== m.id);
+            if (this.meteorLockedId === m.id) this.meteorLockedId = null;
+            if (this.meteorManualLockId === m.id) this.meteorManualLockId = null;
             if (m.el) m.el.remove();
             this.meteorCombo = 0;
             this.meteorLives = Math.max(0, this.meteorLives - 1);
@@ -885,7 +1035,11 @@ const VocabGamesModule = {
                 this.endMeteorGame();
                 return;
             }
-            if (this.meteorMode === 'tap') this.refreshMeteorTapButtons();
+            if (this.meteorItems.length === 0) {
+                this.meteorSpawnAccum = 0;
+                this.spawnMeteor(true);
+            }
+            if (this.meteorMode === 'tap') this.refreshMeteorTapButtons(true);
         }
 
         this.meteorRafId = requestAnimationFrame((nextTs) => this.meteorTick(nextTs));
