@@ -188,33 +188,38 @@ const G8HWModule = (() => {
             : isTeacher ? `任课教师 · ${esc(state.profile?.display_name || '')}`
             : `学号 ${esc(state.profile?.login_id || '')} · ${esc(state.profile?.class_name || '')} (${esc(state.profile?.tier || 'S+')})`;
 
+        const roleIcon = isAdmin ? 'fa-user-shield' : isTeacher ? 'fa-chalkboard-user' : 'fa-user-graduate';
+
         root.innerHTML = `
             <div class="g8hw-shell">
-                <div class="g8hw-masthead content-card">
+                <div class="g8hw-hero">
                     <div class="g8hw-masthead-top">
                         <div>
                             <div class="g8hw-badges-row">
                                 <span class="g8hw-secret-pill"><i class="fa-solid fa-lock"></i> 保密内测 · 仅管理员与 2 个隐藏测试号可见</span>
-                                <span class="g8hw-adaptive-pill"><i class="fa-solid fa-sliders"></i> 自适应难度系统接口已预留</span>
+                                <span class="g8hw-adaptive-pill"><i class="fa-solid fa-wand-magic-sparkles"></i> 自适应难度系统接口已预留</span>
                             </div>
                             <h2 class="g8hw-title">八年级英语寒假作业平台</h2>
                             <p class="g8hw-sub">Grade 8 Winter Vacation English Portal · Reading Practice · MAP 风格模拟 · SAT · 中考英语</p>
                         </div>
                         <div class="g8hw-role-card">
-                            <span class="g8hw-role-kicker">当前身份</span>
-                            <strong>${roleLabel}</strong>
+                            <div class="g8hw-role-avatar"><i class="fa-solid ${roleIcon}"></i></div>
+                            <div class="g8hw-role-info">
+                                <span class="g8hw-role-kicker">当前身份 · ACTIVE ROLE</span>
+                                <strong>${roleLabel}</strong>
+                            </div>
                         </div>
                     </div>
-                    <div class="g8hw-tab-bar" id="g8hwTabBar">
-                        ${tabs.map(t => `
-                            <button type="button" class="g8hw-tab-btn ${state.activeTab === t.id ? 'active' : ''}" data-g8-tab="${t.id}">
-                                <i class="fa-solid ${t.icon}"></i> ${t.label}
-                            </button>
-                        `).join('')}
-                        <button type="button" class="btn btn-secondary btn-sm" id="g8hwRefreshBtn" style="margin-left:auto;">
-                            <i class="fa-solid fa-rotate-right"></i> 刷新
+                </div>
+                <div class="g8hw-tab-strip" id="g8hwTabBar">
+                    ${tabs.map(t => `
+                        <button type="button" class="g8hw-tab-btn ${state.activeTab === t.id ? 'active' : ''}" data-g8-tab="${t.id}">
+                            <i class="fa-solid ${t.icon}"></i> ${t.label}
                         </button>
-                    </div>
+                    `).join('')}
+                    <button type="button" class="btn btn-secondary btn-sm" id="g8hwRefreshBtn" style="margin-left:auto;">
+                        <i class="fa-solid fa-rotate-right"></i> 刷新数据
+                    </button>
                 </div>
                 <div id="g8hwTabContent"></div>
             </div>
@@ -284,10 +289,22 @@ const G8HWModule = (() => {
 
         el.innerHTML = `
             <div class="g8hw-kpi-row">
-                <div class="g8hw-kpi-card"><span>八年级班级数</span><strong>${state.classes.length}</strong></div>
-                <div class="g8hw-kpi-card"><span>任课教师账号</span><strong>${state.teachers.length}</strong></div>
-                <div class="g8hw-kpi-card"><span>已导入学生名单</span><strong>${state.students.length}</strong></div>
-                <div class="g8hw-kpi-card"><span>学生登录方式</span><strong style="font-size:1.1rem;">学号登录 (Student ID)</strong></div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-emerald"><i class="fa-solid fa-school"></i></div>
+                    <div class="g8hw-kpi-body"><span>八年级班级数</span><strong>${state.classes.length}</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-blue"><i class="fa-solid fa-chalkboard-user"></i></div>
+                    <div class="g8hw-kpi-body"><span>任课教师账号</span><strong>${state.teachers.length}</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-amber"><i class="fa-solid fa-user-graduate"></i></div>
+                    <div class="g8hw-kpi-body"><span>已导入学生名单</span><strong>${state.students.length}</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-plum"><i class="fa-solid fa-id-card"></i></div>
+                    <div class="g8hw-kpi-body"><span>学生登录方式</span><strong style="font-size:1.05rem;">学号登录 (Student ID)</strong></div>
+                </div>
             </div>
 
             <div class="g8hw-grid-2">
@@ -369,10 +386,17 @@ const G8HWModule = (() => {
                         </table>
                     </div>
 
-                    <div class="g8hw-upload-zone">
-                        <input type="file" id="g8StudentExcelInput" accept=".xlsx,.xls,.csv" class="form-input">
+                    <div class="g8hw-dropzone" id="g8StudentDropzone">
+                        <label class="g8hw-dropzone-label" for="g8StudentExcelInput">
+                            <div class="g8hw-dropzone-icon"><i class="fa-solid fa-file-excel"></i></div>
+                            <div class="g8hw-dropzone-text">
+                                <strong>${state.pendingExcelStudents.length ? `已解析 ${state.pendingExcelStudents.length} 名学生（点击可重新选择）` : '点击选择或拖拽学生名单 Excel 文件'}</strong>
+                                <span>支持 .xlsx / .xls / .csv · 自动识别学号、姓名、班级与层级</span>
+                            </div>
+                        </label>
+                        <input type="file" id="g8StudentExcelInput" accept=".xlsx,.xls,.csv" style="display:none;">
                         <button type="button" class="btn btn-primary" id="btnConfirmImportStudents" ${state.pendingExcelStudents.length ? '' : 'disabled'}>
-                            <i class="fa-solid fa-upload"></i> 确认导入 (${state.pendingExcelStudents.length} 人)
+                            <i class="fa-solid fa-cloud-arrow-up"></i> 确认导入 (${state.pendingExcelStudents.length} 人)
                         </button>
                     </div>
                     ${state.pendingExcelStudents.length ? `
@@ -471,8 +495,7 @@ const G8HWModule = (() => {
             showToast('学生名单 Excel 模板已下载', 'success');
         });
 
-        document.getElementById('g8StudentExcelInput')?.addEventListener('change', async (e) => {
-            const file = e.target.files?.[0];
+        const handleStudentExcelFile = async (file) => {
             if (!file) return;
             try {
                 const rawRows = await parseSpreadsheetFile(file);
@@ -490,7 +513,19 @@ const G8HWModule = (() => {
                 }
                 renderAccountsTab();
             } catch (err) { showToast(`解析失败：${err.message}`, 'error'); }
-        });
+        };
+
+        document.getElementById('g8StudentExcelInput')?.addEventListener('change', (e) => handleStudentExcelFile(e.target.files?.[0]));
+        const dz = document.getElementById('g8StudentDropzone');
+        if (dz) {
+            dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('is-dragover'); });
+            dz.addEventListener('dragleave', () => dz.classList.remove('is-dragover'));
+            dz.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dz.classList.remove('is-dragover');
+                handleStudentExcelFile(e.dataTransfer?.files?.[0]);
+            });
+        }
 
         document.getElementById('btnConfirmImportStudents')?.addEventListener('click', async () => {
             if (!state.pendingExcelStudents.length) return;
@@ -551,6 +586,7 @@ const G8HWModule = (() => {
                     </div>
 
                     <form id="g8hwPublishForm" class="form-compact">
+                        <div class="g8hw-step-label"><span class="g8hw-step-num">1</span> 基本信息与四大板块</div>
                         <div class="field-group">
                             <label>作业标题</label>
                             <input type="text" id="g8AsgTitle" class="form-input" placeholder="如：Week 1 · SAT 词汇阅读与语用寒假作业" required>
@@ -570,6 +606,7 @@ const G8HWModule = (() => {
                                 <input type="text" id="g8AsgSubCat" class="form-input" placeholder="如：Vocabulary & Reading / 完形填空">
                             </div>
                         </div>
+                        <div class="g8hw-step-label" style="margin-top:0.5rem;"><span class="g8hw-step-num">2</span> 分发对象与截止设置</div>
                         <div class="g8hw-form-row">
                             <div class="field-group">
                                 <label>分配方式</label>
@@ -641,7 +678,7 @@ const G8HWModule = (() => {
                     </div>
                     <div class="g8hw-asg-list">
                         ${state.assignments.length ? state.assignments.map(a => `
-                            <div class="g8hw-asg-item">
+                            <div class="g8hw-asg-item cat-${esc(a.category)}">
                                 <div class="g8hw-asg-top">
                                     <div>
                                         ${catBadge(a.category)}
@@ -911,10 +948,22 @@ const G8HWModule = (() => {
 
         el.innerHTML = `
             <div class="g8hw-kpi-row">
-                <div class="g8hw-kpi-card"><span>待完成寒假作业</span><strong>${state.assignments.length}</strong></div>
-                <div class="g8hw-kpi-card"><span>已完成交卷</span><strong style="color:#059669;">${doneCnt}</strong></div>
-                <div class="g8hw-kpi-card"><span>已保存进度</span><strong style="color:#d97706;">${progCnt}</strong></div>
-                <div class="g8hw-kpi-card"><span>跨设备云端续答</span><strong style="font-size:1rem;">手机 / 电脑实时同步</strong></div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-emerald"><i class="fa-solid fa-list-check"></i></div>
+                    <div class="g8hw-kpi-body"><span>寒假作业总数</span><strong>${state.assignments.length}</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-emerald"><i class="fa-solid fa-circle-check"></i></div>
+                    <div class="g8hw-kpi-body"><span>已完成交卷</span><strong style="color:#059669;">${doneCnt}</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-amber"><i class="fa-solid fa-clock-rotate-left"></i></div>
+                    <div class="g8hw-kpi-body"><span>已保存进度</span><strong style="color:#d97706;">${progCnt}</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-blue"><i class="fa-solid fa-mobile-screen-button"></i></div>
+                    <div class="g8hw-kpi-body"><span>跨设备云端续答</span><strong style="font-size:1rem;">手机 / 电脑实时同步</strong></div>
+                </div>
             </div>
 
             <div class="content-card g8hw-card">
@@ -944,7 +993,7 @@ const G8HWModule = (() => {
                                 ? `<span class="g8hw-status-pill st-progress">作答中 · 已答 ${sub.answered_count}/${a.question_count} 题</span>`
                                 : `<span class="g8hw-status-pill st-draft">未开始</span>`;
                         return `
-                            <div class="g8hw-stu-card">
+                            <div class="g8hw-stu-card cat-${esc(a.category)}">
                                 <div class="g8hw-asg-top">
                                     <div>${catBadge(a.category)} ${a.adaptive_enabled ? '<span class="g8hw-mini-tag" style="background:#dbeafe;color:#1e40af;">自适应接口</span>' : ''}</div>
                                     ${statusBadge}
@@ -1090,6 +1139,10 @@ const G8HWModule = (() => {
                         <button type="button" class="btn btn-secondary btn-sm" id="btnSaveExamProgress"><i class="fa-regular fa-floppy-disk"></i> 保存进度</button>
                         <button type="button" class="btn btn-primary btn-sm" id="btnSubmitExam"><i class="fa-solid fa-check-double"></i> 交卷判分</button>
                     </div>
+                </div>
+
+                <div class="g8hw-exam-progress-bar">
+                    <div class="g8hw-exam-progress-fill" style="width:${qs.length ? Math.round((answeredCount / qs.length) * 100) : 0}%;"></div>
                 </div>
 
                 ${asg.adaptive_enabled ? `
@@ -1266,10 +1319,22 @@ const G8HWModule = (() => {
             </div>
 
             <div class="g8hw-kpi-row">
-                <div class="g8hw-kpi-card"><span>所教班级学生数</span><strong>${sum.total_students || 0}</strong></div>
-                <div class="g8hw-kpi-card"><span>已完成 / 完成率</span><strong style="color:#059669;">${sum.submitted_count || 0} 人 (${sum.completion_rate || 0}%)</strong></div>
-                <div class="g8hw-kpi-card"><span>班级平均正确率</span><strong>${sum.avg_accuracy || 0}%</strong></div>
-                <div class="g8hw-kpi-card"><span>高频错题数</span><strong style="color:#dc2626;">${wrongStats.length} 题</strong></div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-emerald"><i class="fa-solid fa-users"></i></div>
+                    <div class="g8hw-kpi-body"><span>所教班级学生数</span><strong>${sum.total_students || 0}</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-emerald"><i class="fa-solid fa-clipboard-check"></i></div>
+                    <div class="g8hw-kpi-body"><span>已完成 / 完成率</span><strong style="color:#059669;">${sum.submitted_count || 0} 人 (${sum.completion_rate || 0}%)</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-blue"><i class="fa-solid fa-chart-line"></i></div>
+                    <div class="g8hw-kpi-body"><span>班级平均正确率</span><strong>${sum.avg_accuracy || 0}%</strong></div>
+                </div>
+                <div class="g8hw-kpi-card">
+                    <div class="g8hw-kpi-icon ic-crimson"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                    <div class="g8hw-kpi-body"><span>高频错题数</span><strong style="color:#dc2626;">${wrongStats.length} 题</strong></div>
+                </div>
             </div>
 
             ${catStats.length ? `
@@ -1339,7 +1404,7 @@ const G8HWModule = (() => {
                                     <td><strong>${esc(w.assignment_title)}</strong></td>
                                     <td>${catBadge(w.category)} <div class="g8hw-muted" style="margin-top:3px;">${esc(w.skill || '综合')} · Lv.${w.difficulty}</div></td>
                                     <td style="max-width:340px;">${esc(w.prompt)}</td>
-                                    <td><strong style="color:#dc2626;">${w.error_rate}%</strong></td>
+                                    <td><span class="g8hw-err-heat ${w.error_rate >= 50 ? 'hi' : w.error_rate >= 25 ? 'mid' : 'lo'}">${w.error_rate}%</span></td>
                                     <td>${w.wrong} / ${w.attempts}</td>
                                     <td><code>${esc(w.top_wrong_choice)}</code></td>
                                     <td><strong style="color:#059669;">${esc(w.correct_answer)}</strong></td>
